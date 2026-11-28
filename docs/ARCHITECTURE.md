@@ -1,0 +1,297 @@
+# Syrion Architecture
+
+**Status:** Phase 0 proposal · **Last updated:** 2026-11-28 · **Owner:** Jose Paulo Timbang
+
+Syrion is a personal digital intelligence assistant. Its principle is **local-first,
+cloud-assisted, human-controlled**: intelligence runs on the owner's PC, cloud models are used only
+with explicit per-request consent, and no agent can authorize its own actions.
+
+Related: [SECURITY.md](SECURITY.md) · [THREAT_MODEL.md](THREAT_MODEL.md) ·
+[ROADMAP.md](ROADMAP.md) · [DEPLOYMENT.md](DEPLOYMENT.md) · [decisions/](decisions/)
+
+---
+
+## 1. Discovery findings (2026-11-28)
+
+These facts were measured on the development machine, not taken from the brief.
+
+| Area | Finding | Consequence |
+|---|---|---|
+| CPU | AMD Ryzen 7 3700X, 8 cores / 16 threads | The brief said 3800; equivalent class. CPU offload is viable but slow. |
+| RAM | 48 GB | Room for CPU-offloaded model layers and a local vector index. |
+| GPU | RTX 2070 Super, 8 GB VRAM, driver 610.88 | **~5.1 GB already used at idle** by desktop apps (browsers, Discord, Overwolf, BlueStacks, Docker, Riot). Realistic free VRAM ≈ 3 GB. |
+| Disk | C: 468 GB free, H: 158 GB free | Ample for models, index, backups. |
+| Privileges | User is in Administrators, sessions are not elevated | The runtime will use a separate standard account (see §6). |
+| Ollama | 0.40.16, bound to `127.0.0.1:11434`; only `llama3.1:8b` (Q4_K_M) installed | Safe default binding. Candidate models must be pulled and benchmarked. |
+| Toolchain | Node 24.13, npm 11.8, Python 3.14.3, uv 0.13.9, Git 2.53, Docker 29.6, WSL 2.7 | No `gh`, PHP or Composer locally — PHP is developed in a container; CI status is checked in the GitHub UI. |
+| Obsidian | Installed | Vault path to be configured by the owner. |
+| Job Finder | `JPTWeb01/job-finder`: Python (`requests`, `python-dotenv`), daily GitHub Actions cron, writes `data/matches.json` and `reports/*.md`, pushes to the portfolio API. No HTTP API. | Integrate by adapter, not rewrite (§9). Shares the owner's Groq free quota. |
+| Hosting | Hostinger Premium shared: PHP 8.x per site, MySQL, SSH (port 65002), cron, LiteSpeed. **No Node.js apps, no Python services, no Docker, no persistent sockets.** Shared by five live sites; 40 entry processes; plan expires 2027-01-14. | Remote side is limited to static files + PHP + MySQL, and must stay portable. |
+
+## 2. System overview
+
+```mermaid
+flowchart LR
+    subgraph Device["Owner's phone / laptop"]
+        B["Browser<br/>Syrion dashboard (PWA)"]
+    end
+
+    subgraph Host["Hostinger (untrusted courier)"]
+        S["Static dashboard<br/>(Next.js export)"]
+        R["PHP relay API"]
+        M[("MySQL<br/>encrypted envelopes,<br/>short TTL")]
+        R --- M
+    end
+
+    subgraph PC["Owner's Windows PC (trusted)"]
+        RT["Syrion Runtime<br/>(Python, restricted user)"]
+        L["Local dashboard<br/>127.0.0.1"]
+        O["Ollama<br/>127.0.0.1:11434"]
+        DB[("SQLite<br/>state + audit")]
+        V["Obsidian vault<br/>(allowlisted dirs)"]
+        RT --- O
+        RT --- DB
+        RT --- V
+        L --- RT
+    end
+
+    C["Groq / Gemini<br/>(per-request approval)"]
+
+    B -- "HTTPS" --> S
+    B -- "HTTPS (E2E-encrypted payloads)" --> R
+    RT -- "outbound HTTPS poll" --> R
+    RT -. "approved requests only" .-> C
+```
+
+At home, the owner uses the **local dashboard** served by the runtime on `127.0.0.1` with full
+streaming and no relay. Away from home, the owner uses the **remote dashboard** on Hostinger; the
+runtime polls the relay outbound, so no inbound port on the home network is ever opened.
+
+## 3. Trust boundaries
+
+| Zone | Trust | Why |
+|---|---|---|
+| Runtime process on the PC | **Trusted** | Holds keys, enforces the Permission Gateway, verifies approvals, writes the audit log. |
+| Owner's authenticator (passkey) | **Trusted** | The only thing that can produce a valid approval signature. |
+| Browser running the dashboard | Partially trusted | Renders requests and collects approvals; its code is served by an untrusted host (see THREAT_MODEL T-03). |
+| Hostinger relay, database, files | **Untrusted** | Shared hosting, one OS account across five sites (two WordPress installs). Treated as a courier that may be read or modified. |
+| LLMs (local and cloud) | **Untrusted output** | Model output is a proposal, never an authorization. |
+| Documents, notes, web pages, transcripts | **Untrusted input** | May contain prompt injection; cannot create or widen approvals. |
+| Cloud AI providers | Third party | Receive only what the owner approved, per request. |
+
+**Core rule:** authorization is decided only inside the runtime, from a passkey signature over the
+exact operation. Nothing the relay, a model, or a document says can grant permission
+([ADR-0004](decisions/0004-passkey-signed-approvals.md)).
+
+## 4. Components
+
+### 4.1 Syrion Runtime (local, Python)
+
+One process, organized as internal packages with strict import boundaries. Separate processes are
+introduced only where isolation is needed (risky tools, voice).
+
+| Package | Responsibility |
+|---|---|
+| `api` | FastAPI app on `127.0.0.1` for the local dashboard: REST + WebSocket streaming, Host/Origin validation. |
+| `gateway` | Permission Gateway: operation canonicalization, approval lifecycle, signature verification, atomic consumption, emergency stop. |
+| `audit` | Append-only, hash-chained audit log in SQLite. |
+| `llm` | LLM Router, provider adapters (Ollama, Groq, Gemini), model registry, health, circuit breakers, usage/cost tracking. |
+| `agents` | Agent registry and orchestration. Agents call `llm` and `tools` only through public interfaces. |
+| `tools` | Allowlisted tool registry. Each tool declares a parameter schema, risk tier, data classes, reversibility, and an executor that runs only with a consumed approval. |
+| `integrations` | `obsidian`, `files`, `job_finder` adapters, each exposed as tools. |
+| `hardware` | CPU/RAM/GPU/VRAM/disk monitoring (NVML, `psutil`) and the resource guard. |
+| `relay_client` | Outbound polling, end-to-end envelope encryption, device-token auth. |
+| `storage` | SQLite access, migrations, backup/restore. |
+
+### 4.2 Dashboard (Next.js static export)
+
+One codebase, two deployments: served by the runtime on `127.0.0.1`, and as static files on
+Hostinger. It is a client-side application (`output: 'export'`) — no server rendering, because the
+host has no Node runtime. A transport layer picks the local API (REST + WebSocket) or the relay
+(polling) without changing feature code.
+
+### 4.3 Relay (PHP, Hostinger)
+
+A small, framework-free PHP 8.2 API ([ADR-0003](decisions/0003-plain-php-relay.md)). It
+authenticates the owner (passkey login, session cookie) and the runtime (device token), and stores
+opaque encrypted envelopes in short-lived queues:
+
+| Queue | Direction | Content (encrypted) |
+|---|---|---|
+| `inbox` | browser → runtime | Commands, chat messages, approval signatures, emergency stop |
+| `outbox` | runtime → browser | Response chunks, approval requests, events |
+| `status` | runtime → browser | Latest status snapshot (overwritten, not queued) |
+
+Envelopes are deleted after acknowledgement or TTL expiry. The relay never sees plaintext
+([ADR-0005](decisions/0005-end-to-end-relay-encryption.md)) and cannot authorize anything.
+
+### 4.4 Contracts
+
+FastAPI generates OpenAPI for the local API; TypeScript types are generated from it. Relay
+envelope formats are defined as JSON Schema in `packages/contracts` and validated in PHP, Python and
+TypeScript. The schema is the single source of truth across all three languages.
+
+## 5. Key flows
+
+### 5.1 Local conversation (no approval needed)
+
+The owner types a message → the router picks the configured local model → Ollama streams a reply.
+A direct conversation with a local model does not leave the PC and needs no approval.
+
+### 5.2 Agent-initiated operation (approval required)
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant G as Permission Gateway
+    participant U as Owner (dashboard + passkey)
+    participant T as Tool executor
+    A->>G: propose OperationRequest (tool, target, params, scope)
+    G->>G: validate schema, path policy, classification, stop flag
+    G->>U: approval card (all 12 fields) + challenge = SHA-256(canonical op)
+    U->>G: passkey assertion over challenge (or deny)
+    G->>G: verify signature, expiry, nonce; mark consumed atomically
+    G->>T: execute the frozen, approved operation only
+    T-->>G: result
+    G->>G: audit: proposed, approved, executed, result hash
+    G-->>A: result
+```
+
+The tool executes the **frozen operation that was approved**, not arguments re-supplied by the
+agent. Any change produces a different hash and therefore needs a new approval.
+
+### 5.3 Cloud escalation
+
+If a local model cannot do a task (context too large, capability missing, quality insufficient),
+the router **stops and explains why**. The owner can approve one cloud request — the card shows
+provider, model, exact payload, included files, purpose, and cost estimate — or decline and
+continue locally. There is no automatic fallback between providers
+([ADR-0009](decisions/0009-local-first-routing-no-silent-fallback.md)).
+
+### 5.4 Remote use through the relay
+
+The runtime polls about every 2 s while a remote session is active, backing off to about 30 s when
+idle. Long-polling is avoided because each held request occupies one of the 40 entry processes
+shared with five live sites. Replies arrive in chunks rather than token by token; full streaming is
+available only on the local dashboard.
+
+## 6. Local runtime on Windows
+
+- Runs as a dedicated **standard (non-admin) Windows account**, started by Task Scheduler at logon.
+- **Filesystem access is enforced twice:** by NTFS ACLs (the account can read only granted
+  folders) and by the gateway's path policy (canonical path, no `..`, symlink, junction or ADS
+  escapes, allowlisted roots only).
+- Secrets are stored in Windows Credential Manager under the runtime account, outside any folder a
+  tool can read.
+- No general shell tool. Commands exist only as specific allowlisted tools with fixed executables
+  and validated arguments, run in a separate low-privilege worker process.
+- **Resource guard:** before loading a model, check free VRAM and RAM. One large model loaded at a
+  time (`OLLAMA_MAX_LOADED_MODELS=1`, short `keep_alive`), and work is queued or refused gracefully
+  when resources are short. Containers are not relied on as a security boundary.
+
+## 7. AI provider architecture
+
+| Priority | Provider | Role | Default |
+|---|---|---|---|
+| 1 | Ollama (local) | Conversation, private data, local RAG, agent reasoning | On |
+| 2 | Groq | Fast cloud inference when approved | Off until a key is configured; per-request approval |
+| 3 | Gemini | Larger context and specialist tasks when approved | Off until a key is configured; per-request approval |
+
+The **LLM Router** is the only code that talks to providers. Its responsibilities: provider and
+model registration, capability metadata (context window, tool calling, structured output, vision),
+health checks, context-window validation, streaming, timeouts, bounded retries, rate-limit and
+quota handling, circuit breakers, normalized errors, and usage/cost tracking.
+
+**Model selection is evidence-based.** Candidates (`qwen3:4b`, `gemma3:4b`, `qwen3:8b`, and the
+installed `llama3.1:8b`) are benchmarked on this machine — tokens/s, time to first token, VRAM/CPU
+split at 4k/8k/16k context, tool-call and JSON compliance — with normal desktop apps open. Results:
+[`docs/benchmarks/`](benchmarks/). With ~3 GB VRAM free, a 4B model is the likely default and 8B
+models will run partly on CPU.
+
+SDKs (versions pinned in Phase 1 after checking current releases): Google's `google-genai` for
+Gemini; Groq's official `groq` SDK; Ollama's REST API.
+
+## 8. Data
+
+| Store | Location | Contents |
+|---|---|---|
+| SQLite (runtime) | PC, runtime data dir | Conversations, tasks, approvals, audit log, model registry, usage, settings |
+| Vector index | PC, runtime data dir | Embeddings of approved vault content (Phase 6) |
+| MySQL (relay) | Hostinger | Owner credential public keys, sessions, device token hash, encrypted envelopes with TTL |
+| Obsidian vault | PC, owner-chosen path | The owner's notes; Syrion reads and writes only with approval |
+
+Classification: **PUBLIC**, **PRIVATE**, **RESTRICTED**. RESTRICTED content is never readable by
+agents. PRIVATE content needs approval for every read, and separate approval before any cloud
+transmission. See [SECURITY.md §6](SECURITY.md#6-data-classification).
+
+## 9. Integrations
+
+**Obsidian** (Phase 6): the owner configures the vault path and the folders Syrion may see. Reads,
+searches and writes are tools behind the gateway. Write cards show destination, filename, full
+content, whether the file exists, and whether it would be overwritten. Indexing for RAG covers
+approved folders only, with source citations and classification filtering.
+
+**Job Finder** (Phase 8): stays a separate application. The adapter (a) reads `data/matches.json`
+and `reports/` from the local clone, read-only, and (b) can trigger its GitHub workflow
+(`workflow_dispatch`) as an approved operation. Job Finder's own agents run in GitHub Actions
+outside Syrion's gateway; that boundary is documented, not hidden. Syrion never applies to jobs.
+
+## 10. Voice (designed now, built in Phase 9)
+
+Push-to-talk in the browser → audio to the runtime (local, or E2E-encrypted via the relay) →
+Silero VAD + faster-whisper → the transcript is shown for review → the same router, agents and
+gateway as typed input → optional Piper TTS. No background recording, no stored raw audio by
+default, visible recording indicator, and size/duration limits. Voice is never an authentication
+factor; approvals still need the passkey.
+
+## 11. Technology stack
+
+| Layer | Choice | Notes |
+|---|---|---|
+| Dashboard | Next.js (App Router, static export), strict TypeScript, Tailwind CSS, shadcn/ui, PWA manifest | Static export because the host has no Node runtime |
+| Local API / runtime | Python 3.13 (pinned with uv), FastAPI, Pydantic, SQLite + Alembic | [ADR-0008](decisions/0008-python-version-pin.md) |
+| Orchestration | Plain typed state machines until Phase 7; LangGraph evaluated then | [ADR-0007](decisions/0007-defer-langgraph.md) |
+| Relay | PHP 8.2, PDO/MySQL, minimal Composer dependencies | [ADR-0003](decisions/0003-plain-php-relay.md) |
+| Auth | WebAuthn passkeys (library chosen in Phase 5) | [ADR-0004](decisions/0004-passkey-signed-approvals.md) |
+| Crypto (relay E2E) | X25519 + HKDF + AES-256-GCM (WebCrypto in browser, `cryptography` in Python) | [ADR-0005](decisions/0005-end-to-end-relay-encryption.md) |
+| Testing | pytest, Node test runner, Playwright + axe-core, PHPUnit | |
+| CI | GitHub Actions, least-privilege tokens | [ADR-0001](decisions/0001-repository-and-workflow.md) |
+
+Every dependency is justified when added, pinned, and scanned. Technologies are not added for
+popularity.
+
+## 12. Repository structure
+
+```
+syrion/
+├── apps/dashboard/              Next.js static export (served locally and by the relay host)
+├── services/
+│   ├── runtime/                 Python local runtime
+│   │   └── syrion_runtime/      api/ gateway/ audit/ llm/ agents/ tools/
+│   │                            integrations/{obsidian,files,job_finder}/
+│   │                            hardware/ relay_client/ storage/
+│   ├── relay/                   PHP relay (portable to any PHP 8 host)
+│   └── voice/                   Phase 9
+├── packages/contracts/          OpenAPI + JSON Schemas → generated types
+├── infrastructure/
+│   ├── hosting/hostinger/       .htaccess, deploy notes
+│   └── deployment/              install scripts, Task Scheduler definitions
+├── docs/                        this documentation, decisions/, benchmarks/
+├── scripts/                     dev and benchmark scripts
+├── tests/e2e/                   cross-component and Playwright tests
+└── .github/workflows/
+```
+
+The brief's separate `llm-router` and `agent-engine` services are packages inside the runtime: one
+process is simpler to secure and deploy, and the package boundaries still keep them independent.
+
+## 13. Known limitations
+
+- Remote use requires the PC to be on and the runtime running; the dashboard says so clearly when
+  it is offline.
+- Remote responses are chunked, not token-streamed.
+- E2E encryption protects data on the relay, but the dashboard code itself is served by the
+  untrusted host. A host-level attacker could serve modified JavaScript. This is mitigated, not
+  eliminated (THREAT_MODEL T-03).
+- Local model quality and speed are bounded by about 3 GB of free VRAM.
+- Groq's free quota is shared with the owner's other projects (Job Finder, pamangan.com).

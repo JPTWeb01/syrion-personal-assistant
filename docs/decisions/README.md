@@ -1,0 +1,17 @@
+# Architecture Decision Records
+
+Short records of significant decisions: context, decision, consequences. A decision is changed by
+adding a new record that supersedes the old one, never by rewriting history.
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-repository-and-workflow.md) | Own repository, monorepo, trunk-based workflow | Accepted |
+| [0002](0002-untrusted-relay-outbound-polling.md) | Hostinger relay is an untrusted courier; runtime polls outbound | Accepted |
+| [0003](0003-plain-php-relay.md) | Framework-free PHP relay | Accepted |
+| [0004](0004-passkey-signed-approvals.md) | Approvals are passkey signatures verified on the PC | Accepted |
+| [0005](0005-end-to-end-relay-encryption.md) | End-to-end encryption of relay payloads | Accepted |
+| [0006](0006-multi-item-approval-cards.md) | Multi-item approval cards with exact, individually approved items | Accepted |
+| [0007](0007-defer-langgraph.md) | Defer LangGraph to Phase 7 | Accepted |
+| [0008](0008-python-version-pin.md) | Pin the runtime to Python 3.13 with uv | Accepted |
+| [0009](0009-local-first-routing-no-silent-fallback.md) | Local-first routing with no silent provider fallback | Accepted |
+| [0010](0010-remote-dashboard-domain.md) | Remote dashboard at syrion.josepaulotimbang.com | Accepted |
