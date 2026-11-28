@@ -40,26 +40,30 @@ size limits.
 
 ### Layout on the server
 
+Verified from hPanel File Manager on 2026-11-28. The relay code follows the same pattern as the
+portfolio's `portfolio-api/`: a sibling of `public_html`, outside the web root.
+
 ```
-/home/<user>/
-├── syrion-relay/                 ← PHP code, config, vendor (NOT web-accessible)
+domains/josepaulotimbang.com/
+├── portfolio-api/                ← portfolio backend (existing)
+├── syrion-relay/                 ← Syrion PHP code, config, vendor (NOT web-accessible)
 │   ├── src/
-│   ├── config.php                ← DB credentials, read from outside the web root
+│   ├── config.php                ← DB credentials, outside the web root
 │   └── vendor/
-└── domains/josepaulotimbang.com/public_html/
+└── public_html/                  ← portfolio static site + devquiz/, wordpress/, api/
     └── syrion/                   ← subdomain document root
         ├── index.html, _next/…   ← static dashboard export
-        ├── api/index.php         ← thin front controller → requires ../../../../syrion-relay/src
+        ├── api/index.php         ← thin front controller → requires ../../../syrion-relay/src
         └── .htaccess             ← HTTPS, security headers, no directory listing, routing
 ```
 
-> **Important (verified 2026-11-28):** Hostinger places subdomain folders inside the parent
-> domain's `public_html`. josepaulotimbang.com's `deploy-frontend.yml` runs `rsync --delete` into
-> that `public_html`, excluding only `/devquiz`, `/wordpress` and `/api`, and `deploy-backend.yml`
-> also uses `rsync --delete`. **Before the first Syrion deploy, add `--exclude=/syrion` to those
-> workflows** (and check the backend's `WEB_PATH`), or the next portfolio deploy will wipe Syrion.
-> The same lesson applied to `cms.mycuddlycub.ca`. Alternatively, set the subdomain's document root
-> outside `public_html` if hPanel allows it.
+> **Shared `public_html` (resolved 2026-11-28):** Hostinger puts subdomain folders inside the
+> parent domain's `public_html`, which the portfolio's frontend deploy syncs with `rsync --delete`.
+> That deploy used to protect only `/devquiz`, `/wordpress` and `/api`. Since josepaulotimbang.com
+> commit `ce201dc` it may only delete inside top-level entries its own build produces, and it aborts
+> after a dry run if anything else would be deleted. So `public_html/syrion/` is safe with no
+> further change. The portfolio's backend deploy only writes to `public_html/api/` and
+> `portfolio-api/`, so it never touches `syrion/` or `syrion-relay/`.
 
 ### Deploy pipeline (GitHub Actions, on `main`)
 

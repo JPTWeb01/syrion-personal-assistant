@@ -12,4 +12,6 @@ Use the subdomain `syrion.josepaulotimbang.com` on the existing Hostinger accoun
 - The RP ID is tied to this domain. Moving to another domain later requires re-registering
   passkeys, and the docs will cover this.
 - Sibling subdomains could try cookie tossing, so all relay cookies use the `__Host-` prefix.
-- The portfolio's `rsync --delete` deploys must exclude `/syrion` (see DEPLOYMENT §2).
+- The folder `public_html/syrion/` sits inside the portfolio's deploy target. Since
+  josepaulotimbang.com commit `ce201dc` the portfolio deploy only deletes files its own build owns,
+  so the folder is protected (see DEPLOYMENT §2).
