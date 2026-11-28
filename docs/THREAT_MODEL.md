@@ -1,0 +1,104 @@
+# Syrion Threat Model
+
+**Status:** Phase 0 proposal · **Last updated:** 2026-11-28 · **Method:** asset- and
+boundary-driven, STRIDE per component, plus the OWASP Top 10 for LLM Applications for AI-specific
+threats.
+
+Controls referenced here are defined in [SECURITY.md](SECURITY.md). Components are described in
+[ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## 1. Assets
+
+| ID | Asset | Why it matters |
+|---|---|---|
+| A1 | Owner's files and Obsidian vault | Personal, career and business information |
+| A2 | Ability to act on the PC (write, delete, run tools) | Can cause damage or data loss |
+| A3 | API keys (Groq, Gemini) and device token | Financial cost, account abuse |
+| A4 | Passkey credentials and sessions | Control of Syrion |
+| A5 | Conversations, tasks and audit log | Private history; audit integrity |
+| A6 | Ability to send data off the PC (cloud AI, web, messages) | Privacy, reputation |
+| A7 | The five other websites on the shared hosting account | Must not be harmed by Syrion's load or compromise |
+| A8 | PC availability and usability | Syrion must not make the PC unusable |
+
+## 2. Adversaries
+
+| ID | Adversary | Capability |
+|---|---|---|
+| X1 | Remote internet attacker | Can reach the relay's public endpoints |
+| X2 | Attacker who compromises the shared hosting account, for example through a WordPress plugin on another site | Can read and modify the relay's files and database, and serve modified dashboard code |
+| X3 | Malicious content author | Plants instructions in web pages, documents, job postings or notes that Syrion reads |
+| X4 | Misbehaving model | Hallucinated, unsafe or manipulated tool proposals |
+| X5 | Compromised dependency | Malicious code in an npm, PyPI, Composer or Ollama model package |
+| X6 | Local malware or another local user | Process on the PC, possibly under the owner's account |
+| X7 | Device thief | Has the owner's unlocked or locked phone or laptop |
+
+**Out of scope:** an attacker with administrator or SYSTEM rights on the PC, which defeats every
+local control; nation-state compromise of hardware or the OS; physical coercion.
+
+## 3. Trust boundaries
+
+```
+ [Browser] ──TB1──► [Hostinger relay + static host] ◄──TB2── [Runtime]
+                                                            │
+                         TB3 (runtime ↔ OS/files) ──────────┤
+                         TB4 (runtime ↔ Ollama, localhost) ─┤
+                         TB5 (runtime ↔ cloud AI) ──────────┤
+                         TB6 (model output → gateway) ──────┤
+                         TB7 (documents/web → model context)┘
+```
+
+## 4. Threats and mitigations
+
+Risk = likelihood × impact *after* mitigation (L/M/H).
+
+| ID | Threat | Adversary / boundary | Mitigations | Residual |
+|---|---|---|---|---|
+| **T-01** | Hosting compromise lets the attacker read stored conversations and notes | X2 / TB1-2 | E2E encryption; relay holds ciphertext only; short TTLs; delete on acknowledgement | **L** (metadata such as timing and sizes is still visible) |
+| **T-02** | Hosting compromise lets the attacker inject commands or forge approvals | X2 / TB2 | Envelopes authenticated with the pairing key; the runtime verifies passkey signatures itself; sequence numbers prevent replay | **L** |
+| **T-03** | Hosting compromise serves **modified dashboard JavaScript** that shows one operation but asks the passkey to sign another, or leaks decrypted data in the browser | X2 / TB1 | (a) The runtime executes only operations **it** proposed; a signature can only approve an existing pending hash, not create new operations. (b) R2 operations can be marked local-only. (c) The runtime regularly fetches the deployed dashboard files and compares their hashes with its own release manifest; on a mismatch it stops accepting remote approvals and alerts the owner. (d) CSP and SRI on subresources. (e) The remote dashboard lives on a dedicated subdomain. | **M**. This is the main residual risk of a web-served E2E client. A targeted attacker could serve different code only to the owner's browser. Phase 5 will reassess whether a packaged PWA or a native shell is needed for remote R2 approvals. |
+| **T-04** | Brute force or credential stuffing against relay login | X1 / TB1 | Passkeys only (no passwords); rate limiting; lockout alerts | **L** |
+| **T-05** | Session theft (XSS, cookie tossing from a sibling subdomain) | X1, X2 / TB1 | Strict CSP, `__Host-` cookies, SameSite=Strict, HttpOnly, short sessions, CSRF tokens | **L** |
+| **T-06** | Relay load harms the other five sites | — / A7 | Adaptive polling (2 s active, 30 s idle), no long-polling, small payloads, TTL cleanup by cron, per-token rate limits | **L** |
+| **T-07** | Prompt injection in a document or web page makes an agent propose a harmful operation | X3 / TB7 | Every operation needs a card with provenance; content is labelled as data; RESTRICTED content is blocked by policy; R2 operations can't be batched | **M**. The owner could still approve a convincing malicious card. Mitigated by clear risk labelling and provenance. |
+| **T-08** | The model invents an approval, says "the user already agreed", or calls tools directly | X4 / TB6 | Agents cannot import executors; authorization comes only from a verified signature; tools run the frozen approved operation | **L** |
+| **T-09** | Parameter tampering between approval and execution (TOCTOU) | X4, X6 / TB3 | Hash binding; frozen operation; atomic consumption; paths re-resolved and re-checked at execution, and the operation fails if resolution changed | **L** |
+| **T-10** | Path traversal, symlink or junction escape out of allowed folders | X3, X4 / TB3 | Canonicalization, rejection of `..`, links, ADS and UNC paths, plus NTFS ACLs on the runtime account | **L** |
+| **T-11** | SSRF or DNS rebinding through web tools reaches the LAN, router or localhost services (Ollama) | X3, X4 / TB5 | HTTPS only; IP checks after resolution and at connect time; redirects revalidated; hosts shown on cards | **L** |
+| **T-12** | DNS rebinding against the local API from a malicious website | X1 / TB4 | `127.0.0.1` binding, Host and Origin validation, passkey session, no CORS wildcard | **L** |
+| **T-13** | Private data sent to the cloud without consent | X4 / TB5 | No silent fallback; a separate R2 approval per transmission; PRIVATE highlighted, RESTRICTED blocked; audit records the payload hash | **L** |
+| **T-14** | API key leak (frontend bundle, logs, repo) | X1, X5 / A3 | Keys only in Credential Manager; secret scanning; bundle test S-11; log redaction | **L** |
+| **T-15** | Runaway cloud cost | X4 / A3 | Paid usage off by default; per-request approval; spending caps; usage dashboard | **L** |
+| **T-16** | Malicious dependency or model file | X5 | Lockfiles, audit tools, minimal dependencies, SBOM, models pulled only from the official Ollama library and benchmarked before adoption | **M** (inherent supply-chain risk) |
+| **T-17** | RAG poisoning: a changed note persistently steers answers | X3 / TB7 | Source hashes, citations on every answer, re-review when hashes change, classification filtering | **M** |
+| **T-18** | Local malware calls the runtime API or reads its database | X6 | Separate runtime account, 127.0.0.1 binding plus session, data dir ACL'd to the runtime account, DPAPI-protected secrets | **M**. Malware running as the owner can still drive the owner's browser. Out of scope beyond these measures. |
+| **T-19** | Audit log tampering to hide actions | X6, X4 | Hash chain, `audit verify`, optional periodic export of the chain head to the owner's backup | **L** |
+| **T-20** | Stolen device approves operations | X7 | Passkeys need device unlock (biometric or PIN); devices revocable from the local dashboard; short sessions | **L** |
+| **T-21** | Resource exhaustion makes the PC unusable (VRAM, RAM, disk) | X4 / A8 | Resource guard, one large model at a time, queue or refuse, disk quotas for indexes and logs | **L** |
+| **T-22** | Voice transcript contains injected or misheard commands (Phase 9) | X3 / TB7 | Transcript is shown and editable before use, treated as untrusted, never an authentication factor | **L** |
+| **T-23** | Emergency stop bypassed or silently cleared | X4, X6 | Persisted flag checked on every operation; resume needs a passkey; tested by S-09 | **L** |
+| **T-24** | Job Finder acts outside Syrion's gateway | — | Documented boundary: Job Finder runs in its own GitHub Actions with its own limits; Syrion only reads its output and triggers runs with approval | **Accepted** |
+
+## 5. OWASP Top 10 for LLM Applications: coverage
+
+| Risk | Covered by |
+|---|---|
+| Prompt injection | T-07, T-08, T-22 |
+| Sensitive information disclosure | T-01, T-13, T-14 |
+| Supply chain | T-16 |
+| Data and model poisoning | T-16, T-17 |
+| Improper output handling | T-08, T-09, tool parameter validation |
+| Excessive agency | Permission Gateway, no standing permissions, no general shell |
+| System prompt leakage | No secrets in prompts; prompts are assumed disclosable |
+| Vector and embedding weaknesses | T-17, classification filtering before retrieval |
+| Misinformation | Citations, fact/assumption/opinion labelling (Research Agent) |
+| Unbounded consumption | T-15, T-21 |
+
+## 6. Open questions to revisit
+
+1. **T-03:** Is a packaged client (installed PWA with pinned assets, or a small native shell)
+   needed for remote R2 approvals? Decide in Phase 5 using the integrity-monitoring results.
+2. Should the relay move off shared hosting (for example to a small VPS or edge function) when the
+   Hostinger plan renews on 2027-01-14? The architecture allows either.
+3. How often should the audit chain head be exported, and where should backups be stored offline?

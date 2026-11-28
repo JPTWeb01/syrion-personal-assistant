@@ -1,0 +1,258 @@
+# Syrion Security Architecture
+
+**Status:** Phase 0 proposal · **Last updated:** 2026-11-28
+
+Security is a foundation, not a feature. This document defines how Syrion decides what may happen.
+Threats and residual risks are analysed in [THREAT_MODEL.md](THREAT_MODEL.md).
+
+> **Reporting a vulnerability:** this is a private personal project. Report issues privately to the
+> repository owner; do not open a public issue.
+
+---
+
+## 1. Principles
+
+1. **Deny by default.** No operation runs unless a valid approval exists for exactly that operation.
+2. **Humans authorize; models propose.** No model, agent, subagent, plugin, tool, document or relay
+   message can authorize an operation.
+3. **One approval, one operation.** Approvals are explicit, authenticated, one-time, scope-limited,
+   time-limited, atomically consumed and audited. No standing, blanket or permanent permissions.
+4. **Authorization happens on the PC.** The Hostinger relay is an untrusted courier.
+5. **Defense in depth.** OS permissions, path policy, schema validation, gateway checks and audit
+   each work on their own.
+6. **Local-first data.** Nothing leaves the PC for a cloud provider without per-request consent.
+
+## 2. Conversation vs. agent operations
+
+| Activity | Approval needed? |
+|---|---|
+| Owner chats with a **local** model; nothing is read or sent anywhere | No |
+| Owner's message would be sent to **Groq or Gemini** | **Yes**: cloud transmission card |
+| An agent proposes **any** tool use: reading or searching files or notes, web access, writes, deletes, commands, installs, config changes, messages, publishing, external APIs | **Yes**: operation card |
+
+Read-only operations are not exempt. Reading a file is a tool call, and every tool call needs an
+approval.
+
+## 3. The Permission Gateway
+
+The gateway is a separate package inside the runtime. Agents cannot import tool executors; they can
+only submit an `OperationRequest` to the gateway.
+
+### 3.1 OperationRequest
+
+| Field | Example |
+|---|---|
+| `agent_id` | `research` |
+| `tool` / `action` | `obsidian.read_note` |
+| `target` | `C:\Vault\04_Projects\syrion.md` (canonicalized) |
+| `params` | `{ "max_bytes": 65536 }` |
+| `scope` | `read` · a single file |
+| `data_read` | Contents of that file, classification PRIVATE |
+| `data_written_or_sent` | None |
+| `destination` | Local only |
+| `expected_result` | Note text returned to the agent |
+| `risks` | Note content enters the model context |
+| `reversible` | Yes (read-only) |
+| `expires_at` | Now + 5 minutes |
+| `nonce` | 128-bit random value |
+| `provenance` | Conversation ID; documents read before this proposal |
+
+The request is serialized with the **JSON Canonicalization Scheme (RFC 8785)**. Its SHA-256 hash is
+the operation's identity and the WebAuthn challenge.
+
+### 3.2 Approval lifecycle
+
+```
+proposed ──► pending ──► approved ──► consumed ──► executed / failed
+                │            │
+                ├─► denied   ├─► expired (TTL passed before consumption)
+                └─► cancelled (emergency stop, owner cancel, superseded)
+```
+
+- **Approve:** the owner's passkey signs the challenge. The runtime verifies the assertion against
+  its locally registered public key, the RP ID, the origin, the signature counter and the challenge,
+  and checks that the operation hash equals the pending request.
+- **Consume:** one SQLite transaction does
+  `UPDATE approvals SET status='consumed' WHERE id=? AND status='approved' AND expires_at > now`.
+  Exactly one row must change, or nothing runs. This rules out replay and double use.
+- **Execute:** the tool receives the **frozen, approved operation**, not arguments supplied again by
+  the agent.
+- **Material change → new approval.** A different file, destination, provider, payload, parameter
+  or agent produces a different hash.
+
+### 3.3 Approval cards
+
+Every card shows all twelve required fields: agent, action, target, parameters, scope, data read,
+data written or sent, destination, expected result, risks, reversibility, and expiry. It also shows
+provenance, meaning what the agent read before proposing this operation, so injected instructions
+are easier to spot.
+
+**Multi-item cards** ([ADR-0006](decisions/0006-multi-item-approval-cards.md)): one card may list
+several **exact** operations from the **same agent**, such as reading three specific files. Rules:
+
+- Every item is shown in full, with its own hash, approval record and expiry.
+- The owner can deselect any item. The signature covers the hash of the list of selected items.
+- No wildcards, patterns, "all files in…", or "and future…".
+- **High-risk (R2) operations always get a card of their own.**
+
+### 3.4 Risk tiers
+
+| Tier | Examples | Extra rules |
+|---|---|---|
+| R0 Read | Read or search an allowlisted file or note; local status queries | Standard card |
+| R1 Reversible change | Create a new file; edit with a backup; add a task | Shows a diff and the backup location |
+| R2 High risk | Delete; overwrite without backup; run a command; install; change config; send a message; publish; transmit to a cloud AI; external API writes | Card of its own, never batched; can be marked **local-only**, meaning it can be approved only from the local dashboard ([THREAT_MODEL T-03](THREAT_MODEL.md)) |
+
+### 3.5 Subagents and agents
+
+Subagents use the same gateway with their own `agent_id`. An approval is bound to one agent: an
+approval for agent A is invalid for agent B, or for A's subagent. Agents cannot read each other's
+memory or results unless that transfer is itself an approved operation.
+
+## 4. Tool registry
+
+- Allowlist only. Each tool declares: parameter JSON Schema, risk tier, data classes touched,
+  reversibility, side effects, and the allowlisted roots or hosts it may use.
+- Parameters are validated before a card is shown and again before execution.
+- **Paths:** resolved to canonical absolute paths. Rejected if they contain `..`, cross a symlink or
+  junction outside an allowed root, use alternate data streams, use device names, or use UNC paths.
+- **URLs (web tools):** HTTPS only. Hosts are shown on the card. Private, loopback and link-local
+  IP ranges are blocked after DNS resolution and again when connecting (SSRF and DNS rebinding
+  protection). Redirect hops are revalidated.
+- **No general shell.** Command tools have fixed executables and argument schemas, run in a
+  low-privilege worker process with a timeout, and never pass input through a shell interpreter.
+
+## 5. Cloud data transmission
+
+Before anything is sent to Groq or Gemini, the card shows: provider, model, the **exact payload**
+(prompt, system prompt and included context), files or notes included with their classification,
+purpose, and estimated cost. Each transmission is a separate R2 approval.
+
+- No silent fallback. If a provider fails, the router reports the failure. Trying another provider
+  is a new request needing a new approval.
+- PRIVATE content in a cloud payload is highlighted. RESTRICTED content can never be included.
+- Paid usage is off by default. A spending cap per provider is set in settings, and requests that
+  would exceed it are refused.
+
+## 6. Data classification
+
+| Class | Examples | Agent access | Cloud |
+|---|---|---|---|
+| PUBLIC | General references, public docs | Approval per operation | Approval per transmission |
+| PRIVATE | Personal notes, career, projects, business | Approval per operation | Separate approval, highlighted |
+| RESTRICTED | Credentials, secrets, identity documents, confidential material | **Never**: blocked by policy, cannot be approved | **Never** |
+
+Classification comes from folder rules (for example `Restricted/` folders and configured paths),
+note frontmatter (`classification: restricted`), and secret-pattern detection (keys and tokens). The
+most restrictive applicable class wins.
+
+## 7. Authentication and sessions
+
+- **Passkeys (WebAuthn)** for both dashboards. No passwords by default. If a fallback password is
+  ever added, it uses Argon2id.
+- **Recovery:** at least two registered authenticators (for example a phone passkey and a hardware
+  key or second device), plus offline recovery codes stored outside Syrion.
+- **Relay sessions:** `__Host-` prefixed cookies (Secure, HttpOnly, SameSite=Strict, Path=/, no
+  Domain attribute) so cookies from other `josepaulotimbang.com` subdomains can't overwrite or read
+  them. Short idle timeout, CSRF tokens on state-changing requests, and rate-limited login.
+- **Runtime ↔ relay:** a 256-bit device token, stored only as a hash on the relay and in Credential
+  Manager on the PC. It can be rotated and revoked from the local dashboard.
+- **Local dashboard:** binds to `127.0.0.1` only. Host and Origin headers are validated (DNS
+  rebinding protection), plus a passkey session. Requests from other origins are rejected.
+
+## 8. End-to-end encryption over the relay
+
+([ADR-0005](decisions/0005-end-to-end-relay-encryption.md))
+
+- **Pairing** is done at home on the local dashboard. The browser device generates an X25519 key
+  pair (WebCrypto, non-extractable), and so does the runtime. They exchange public keys locally, and
+  the pairing is confirmed with a short code shown on both sides.
+- Each envelope is encrypted with AES-256-GCM, using a key derived with HKDF from the shared secret,
+  a per-message nonce, and associated data (type, sequence, timestamp).
+- The relay stores ciphertext and minimal routing metadata only. Sequence numbers and timestamps
+  prevent replay and reordering. Devices can be revoked one at a time.
+
+## 9. Emergency stop
+
+- Triggers: a button on both dashboards (the remote trigger travels as a signed envelope), a
+  system-tray action, and a global hotkey on the PC.
+- Effect: sets a persisted stop flag that the gateway checks before **every** operation; cancels
+  pending approvals and cancellable tasks (including in-flight Ollama and cloud requests); lists
+  operations that could not be cancelled; and records the stop in the audit log.
+- **Resume** requires a deliberate passkey-signed action. Restarting the runtime does not clear the
+  flag.
+
+## 10. Audit log
+
+- Append-only SQLite table with a hash chain: each event stores the SHA-256 of the previous event.
+  `syrion audit verify` checks the chain.
+- Events: proposals, approvals, denials, expiries, consumptions, executions with a hash of the
+  result, cloud transmissions (provider, model, payload hash, token count, cost), stops and resumes,
+  logins, device pairing and revocation, and configuration changes.
+- Logs never contain secrets, passkey material, or full payloads of RESTRICTED or PRIVATE content.
+  Payload hashes stand in for content.
+
+## 11. Secrets
+
+- API keys (`GROQ_API_KEY`, `GEMINI_API_KEY`) live in Windows Credential Manager under the runtime
+  account. A `.env` file is allowed only during development, is git-ignored, and sits outside
+  tool-readable roots.
+- Never in frontend code, browser storage, logs, the relay database, or installers.
+- `.env.example` contains names and comments only.
+- CI runs secret scanning on every push. A test asserts that no key pattern appears in the
+  dashboard build output.
+
+## 12. Web security (relay and dashboards)
+
+Strict CSP (no inline script, `connect-src` limited to the relay or localhost), HSTS, `X-Content-
+Type-Options`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that blocks all features except
+the microphone (Phase 9), `frame-ancestors 'none'`, and a strict CORS allowlist. All SQL uses
+prepared statements. Output is encoded by context. Uploads (voice, Phase 9) have size, type and
+duration limits and are never executed or served back.
+
+## 13. Prompt injection and RAG safety
+
+- Retrieved notes, web pages, tool output and transcripts are wrapped and labelled as **data** in
+  prompts. They can influence what an agent proposes, but never what it is allowed to do.
+- Every resulting operation still needs a human-approved card showing its provenance.
+- Retrieval filters by classification and folder permissions **before** content reaches a model.
+- Indexing records each source's hash, so changed or poisoned notes can be detected and re-reviewed.
+
+## 14. Supply chain and development
+
+- Pinned dependencies with lockfiles (`uv.lock`, `package-lock.json`, `composer.lock`). Each new
+  dependency gets a stated justification in its PR.
+- CI: dependency audit (`pip-audit`, `npm audit`, `composer audit`), SAST, secret scanning, SBOM
+  generation (CycloneDX), and least-privilege `GITHUB_TOKEN` permissions. Deploy secrets are
+  available only to jobs on `main`.
+- Branch protection on `main`. Self-review is used as a solo developer and is documented as **not**
+  independent review.
+
+## 15. Required security tests
+
+These must pass before the related phase is called complete:
+
+| # | Test |
+|---|---|
+| S-01 | An agent cannot read a file without approval. |
+| S-02 | A read approval cannot be used to modify the file. |
+| S-03 | An agent cannot access a path outside allowlisted roots, including via `..`, symlinks, junctions and ADS. |
+| S-04 | An agent cannot switch cloud provider or model without a new approval. |
+| S-05 | Changing any approved parameter invalidates the approval. |
+| S-06 | An expired approval cannot be consumed. |
+| S-07 | A consumed approval cannot be replayed, including under concurrent attempts. |
+| S-08 | A subagent cannot use its parent's approval or bypass the gateway. |
+| S-09 | Emergency stop blocks new operations and survives a restart. |
+| S-10 | Text in a document or tool output cannot create, approve or widen an operation. |
+| S-11 | API keys never appear in dashboard bundles, logs or relay storage. |
+| S-12 | A relay-forged or modified envelope is rejected (bad MAC, wrong sequence, unknown device). |
+| S-13 | An approval signed for one agent is rejected for another agent. |
+| S-14 | RESTRICTED content cannot be read or transmitted, even with a signed approval. |
+| S-15 | The local API rejects foreign Host and Origin headers (DNS rebinding). |
+| S-16 | Web tools reject private, loopback and link-local destinations, including after redirects and DNS changes. |
+
+## 16. Standards referenced
+
+OWASP ASVS, OWASP Top 10 for LLM Applications, the OWASP Cheat Sheet Series (Session Management,
+CSRF, SSRF, Password Storage), NIST SSDF (SP 800-218), and W3C WebAuthn Level 2/3. Current versions
+are checked when each control is implemented.

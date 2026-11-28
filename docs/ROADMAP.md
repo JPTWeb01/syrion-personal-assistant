@@ -1,0 +1,153 @@
+# Syrion Roadmap
+
+**Status:** Phase 0 proposal · **Last updated:** 2026-11-28
+
+Each phase ships on short-lived branches through pull requests. A phase is complete only when its
+exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
+Estimates are in focused working sessions and are rough.
+
+| Phase | Release | Theme | Est. sessions |
+|---|---|---|---|
+| 0 | — | Discovery and architecture | 1–2 |
+| 1 | v0.1 | Foundation | 3–4 |
+| 2 | v0.2 | Security and permissions | 4–5 |
+| 3 | v0.3 | Local AI | 3 |
+| 4 | v0.4 | Cloud AI | 2–3 |
+| 5 | v0.5 | Remote dashboard and deployment | 4–5 |
+| 6 | v0.6 | Obsidian | 3 |
+| 7 | v0.7 | Specialized agents | 5+ |
+| 8 | v0.8 | Job Finder | 1–2 |
+| 9 | v0.9 | Voice | 3–4 |
+| 10 | v1.0 | Stability and release | 3–4 |
+
+The order follows the master prompt, with one change: the **remote relay comes after cloud AI**,
+because the gateway and router must exist before anything can be reached remotely. Releases were
+renumbered so each phase has one version.
+
+---
+
+## Phase 0: Discovery and architecture
+
+- [x] Inspect the workspace, toolchain, hardware and existing repositories
+- [x] Give Syrion its own repository (it previously sat inside the pamangan.com repo)
+- [x] Inspect Job Finder
+- [x] Confirm Hostinger constraints (from earlier verified deployments)
+- [x] ARCHITECTURE, SECURITY, THREAT_MODEL, ROADMAP, DEPLOYMENT, decision records
+- [ ] Ollama benchmarks on this machine → [`benchmarks/`](benchmarks/)
+- [ ] Owner creates the private GitHub repository `JPTWeb01/syrion`; push; enable branch protection
+
+**Exit:** docs reviewed and merged, benchmark results recorded, default local model proposed.
+
+## Phase 1: Foundation (v0.1)
+
+- Monorepo layout (ARCHITECTURE §12), editor config, lint and format (Ruff, ESLint, Prettier,
+  PHP-CS-Fixer)
+- `services/runtime`: uv project pinned to Python 3.13, FastAPI skeleton on 127.0.0.1, settings
+  model, SQLite + Alembic, health endpoint, structured logging with redaction
+- `apps/dashboard`: Next.js static export, strict TypeScript, Tailwind and shadcn/ui, a design
+  system (tokens, type scale, spacing, light and dark themes, reduced motion), responsive app shell
+  (mobile-first navigation, semantic landmarks), and labelled demo-data states
+- `packages/contracts`: OpenAPI → TypeScript generation
+- CI: lint, typecheck, tests, build, migration check, dependency audit, secret scan, SBOM
+- `.env.example`, contributor docs
+
+**Exit:** CI green; the dashboard passes axe (WCAG 2.2 AA) at 360/768/1280/1920 px; no
+horizontal scroll on mobile.
+
+## Phase 2: Security and permissions (v0.2)
+
+- Permission Gateway: OperationRequest, RFC 8785 canonicalization, approval state machine, atomic
+  consumption
+- Local passkey registration and login; passkey-signed approvals
+- Approval cards (single and multi-item), risk tiers, provenance
+- Tool registry with schemas and path policy; first tools: `files.read`, `files.list` (allowlisted
+  roots)
+- Hash-chained audit log, `audit verify`, audit center UI
+- Emergency stop (UI, tray, hotkey), persisted flag, passkey resume
+- Runtime Windows account and ACL setup script
+
+**Exit:** S-01 to S-03 and S-05 to S-15 pass. **No agent execution is built until this phase
+passes.**
+
+## Phase 3: Local AI (v0.3)
+
+- LLM Router: provider interface, model registry with capability metadata, health, timeouts,
+  retries, circuit breaker, normalized errors, usage tracking
+- Ollama adapter (streaming, tools, structured output); default model from the Phase 0 benchmarks
+- Resource guard and hardware monitor (NVML, psutil); system status panel with **real** values
+- Command interface: streaming chat, history, model indicator
+
+**Exit:** router and adapter tests pass; the resource guard refuses loads when VRAM is too low; the
+UI shows no fabricated metrics.
+
+## Phase 4: Cloud AI (v0.4)
+
+- Groq and Gemini adapters through the router (official SDKs, versions checked when added)
+- Cloud transmission cards, cost estimates, spending caps, usage dashboard
+- Escalation flow: the router explains the limitation and the owner approves or declines; no
+  silent fallback
+
+**Exit:** S-04 passes; tests prove that a provider failure never triggers another provider.
+
+## Phase 5: Remote dashboard and deployment (v0.5)
+
+- PHP relay: passkey login, sessions, device token, envelope queues, TTL cron, rate limits
+- E2E pairing and envelope encryption (browser WebCrypto ↔ runtime)
+- Transport abstraction in the dashboard (local WebSocket vs relay polling)
+- Dashboard integrity monitor (THREAT_MODEL T-03) and local-only R2 policy
+- GitHub Actions deploy to `syrion.josepaulotimbang.com`, the mobile experience, an offline-state UI
+
+**Exit:** S-12 passes; end-to-end remote chat and approval from a phone; relay load measured;
+T-03 reassessed.
+
+## Phase 6: Obsidian (v0.6)
+
+- Vault configuration and folder allowlist, classification rules
+- Tools: search, read, create, edit (with diff and backup), all through the gateway
+- Indexing (parsing, chunking, local embeddings, metadata), RAG with citations and classification
+  filtering
+
+**Exit:** S-10 and S-14 pass on vault content; RAG answers cite their sources.
+
+## Phase 7: Specialized agents (v0.7)
+
+- Agent registry; decide on LangGraph ([ADR-0007](decisions/0007-defer-langgraph.md))
+- Agents: Productivity, Research, Career, Developer, Business Intelligence, Learning, each with
+  its own tool allowlist
+- Agent center UI: status, tasks, history, errors
+
+**Exit:** S-08 and S-13 pass for every agent; each agent has tests for its tools and refusals.
+
+## Phase 8: Job Finder (v0.8)
+
+- Read-only adapter for `data/matches.json` and reports; approved `workflow_dispatch` trigger
+- The Career Agent uses Job Finder data; application tracking stays manual
+
+**Exit:** Job Finder is unchanged and still works on its own; adapter tests pass.
+
+## Phase 9: Voice (v0.9)
+
+- Push-to-talk, Silero VAD, faster-whisper (local), transcript review, Piper TTS
+- Audio limits, temporary file cleanup, recording indicator, stop control
+
+**Exit:** T-22 controls are tested; no raw audio is kept after processing.
+
+## Phase 10: Stability and release (v1.0)
+
+- Security audit against this threat model; dependency and SBOM review
+- Performance work; backup and restore tests; migration tests
+- Windows installer and setup wizard (dependency checks, Ollama check, secure config, database
+  init, desktop entry), export and import of configuration, upgrade guide
+- Final documentation
+
+**Exit:** a fresh install on a second Windows PC restores from backup and passes the smoke tests.
+
+---
+
+## Workflow
+
+- Trunk-based on `main`, with branches `feat/`, `fix/`, `security/`, `docs/`.
+  [ADR-0001](decisions/0001-repository-and-workflow.md)
+- Conventional Commits, Semantic Versioning, a GitHub release per phase.
+- Every PR: tests, a review of its own diff, security notes, and doc updates when the architecture
+  changes.
