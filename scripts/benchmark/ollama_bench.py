@@ -290,8 +290,8 @@ def main() -> int:
     raw = {"ollama": version, "timestamp": stamp, "speed": speed, "capabilities": caps}
     (raw_dir / f"{stamp}.json").write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
-    print(f"Ollama {version} · {stamp}\n")
-    print("| Model | ctx | Load s | Mem GiB | On GPU | VRAM idle→loaded MiB | TTFT s | Gen tok/s "
+    print(f"Ollama {version} - {stamp}\n")
+    print("| Model | ctx | Load s | Mem GiB | On GPU | VRAM idle->loaded MiB | TTFT s | Gen tok/s "
           "| Prompt tok/s |")
     print("|---|---|---|---|---|---|---|---|---|")
     for s in speed:
@@ -299,7 +299,7 @@ def main() -> int:
             print(f"| {s['model']} | {s['num_ctx']} | error: {s['error']} ||||||| ")
             continue
         print(f"| {s['model']} | {s['num_ctx']} | {s['load_s']} | {s['model_mem_gib']} "
-              f"| {s['gpu_pct']}% | {s['vram_idle_mib']}→{s['vram_loaded_mib']} "
+              f"| {s['gpu_pct']}% | {s['vram_idle_mib']}->{s['vram_loaded_mib']}"
               f"| {s['short_ttft_s']} | {s['gen_tok_s']} | {s['prompt_tok_s']} |")
     print("\n| Model | JSON schema | Tool call | Reasoning |")
     print("|---|---|---|---|")
