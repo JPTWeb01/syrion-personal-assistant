@@ -33,7 +33,7 @@ renumbered so each phase has one version.
 - [x] Inspect Job Finder
 - [x] Confirm Hostinger constraints (from earlier verified deployments)
 - [x] ARCHITECTURE, SECURITY, THREAT_MODEL, ROADMAP, DEPLOYMENT, decision records
-- [ ] Ollama benchmarks on this machine → [`benchmarks/`](benchmarks/)
+- [x] Ollama benchmarks on this machine → [`benchmarks/2026-11-28-ollama.md`](benchmarks/2026-11-28-ollama.md); default `qwen3:4b`
 - [ ] Owner creates the private GitHub repository `JPTWeb01/syrion`; push; enable branch protection
 
 **Exit:** docs reviewed and merged, benchmark results recorded, default local model proposed.

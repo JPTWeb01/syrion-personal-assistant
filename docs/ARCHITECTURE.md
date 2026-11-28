@@ -205,8 +205,9 @@ quota handling, circuit breakers, normalized errors, and usage/cost tracking.
 **Model selection is evidence-based.** Candidates (`qwen3:4b`, `gemma3:4b`, `qwen3:8b`, and the
 installed `llama3.1:8b`) are benchmarked on this machine — tokens/s, time to first token, VRAM/CPU
 split at 4k/8k/16k context, tool-call and JSON compliance — with normal desktop apps open. Results:
-[`docs/benchmarks/`](benchmarks/). With ~3 GB VRAM free, a 4B model is the likely default and 8B
-models will run partly on CPU.
+[`docs/benchmarks/`](benchmarks/). **Default: `qwen3:4b` at 8k context** (~100 tok/s, fully on GPU,
+passes tool and JSON checks). `qwen3:8b` is offered for short-context quality; above ~7 GiB models
+spill to CPU and slow down 2–4×.
 
 SDKs (versions pinned in Phase 1 after checking current releases): Google's `google-genai` for
 Gemini; Groq's official `groq` SDK; Ollama's REST API.
