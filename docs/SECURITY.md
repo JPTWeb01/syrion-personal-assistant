@@ -172,14 +172,24 @@ most restrictive applicable class wins.
 - **Passkeys (WebAuthn)** for both dashboards. No passwords by default. If a fallback password is
   ever added, it uses Argon2id.
 - **Recovery:** at least two registered authenticators (for example a phone passkey and a hardware
-  key or second device), plus offline recovery codes stored outside Syrion.
+  key or second device), plus offline recovery codes stored outside Syrion (Phase 3). Until then,
+  `uv run syrion passkey enroll` on the PC is the recovery path: it prints a one-time code, valid
+  10 minutes, that adds a passkey at `http://localhost:8765/enroll/`. The same command adds the
+  first passkey, so nobody without a shell on the PC can enroll one. Register two.
 - **Relay sessions:** `__Host-` prefixed cookies (Secure, HttpOnly, SameSite=Strict, Path=/, no
   Domain attribute) so cookies from other `josepaulotimbang.com` subdomains can't overwrite or read
   them. Short idle timeout, CSRF tokens on state-changing requests, and rate-limited login.
 - **Runtime ↔ relay:** a 256-bit device token, stored only as a hash on the relay and in Credential
   Manager on the PC. It can be rotated and revoked from the local dashboard.
-- **Local dashboard:** binds to `127.0.0.1` only. Host and Origin headers are validated (DNS
-  rebinding protection), plus a passkey session. Requests from other origins are rejected.
+- **Local dashboard (ADR-0013):** the runtime binds to `127.0.0.1` only and serves the dashboard
+  itself at `http://localhost:8765`; page requests to `127.0.0.1` are redirected there because the
+  passkey RP ID is `localhost`. Host and Origin headers are validated (DNS rebinding protection).
+  State-changing requests need an allowed `Origin` and a JSON body of at most 64 KiB.
+- **Local sessions:** passkey login with user verification required. A 256-bit token in an
+  HttpOnly, SameSite=Strict cookie on `Path=/api`, stored only as a SHA-256 hash; 15 minutes idle,
+  8 hours absolute. No `Secure` flag or `__Host-` prefix, because the origin is loopback HTTP.
+  Revoking a passkey ends its sessions; the dashboard refuses to revoke the last one (the CLI
+  `syrion passkey revoke` can). 10 failed logins or enrollments in 5 minutes return 429.
 
 ## 8. End-to-end encryption over the relay
 
@@ -217,8 +227,13 @@ most restrictive applicable class wins.
   `approval.expired`, `approval.consumed`, `approval.refused` (a refused approve, deny, cancel or
   consume, with the step and reason code), `approval.integrity_error`, `operation.executed` (with a
   hash of the result) and `operation.failed`.
+- **Authentication events (Phase 2c):** `auth.enrollment_created`, `auth.enrollment_refused`,
+  `auth.passkey_registered`, `auth.passkey_revoked` (with the number of sessions ended),
+  `auth.login`, `auth.login_failed` (with a reason code), `auth.logout` and `auth.session_ended`
+  (idle, expired or revoked). Failures are logged with actor `unknown-client`; codes, tokens,
+  challenges and public keys are never logged.
 - **Added by later phases:** cloud transmissions (provider, model, payload hash, token count, cost),
-  stops and resumes, logins, device pairing and revocation, and configuration changes.
+  stops and resumes, device pairing and revocation, and configuration changes.
 - Events hold identifiers, hashes, tool names, risk tiers and reason codes only: never operation
   parameters, targets, file content, secrets or passkey material. Malformed identifiers from a
   caller are replaced (`invalid-agent-id`, or left empty) rather than written to the log. Event
@@ -249,6 +264,13 @@ Type-Options`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that block
 the microphone (Phase 9), `frame-ancestors 'none'`, and a strict CORS allowlist. All SQL uses
 prepared statements. Output is encoded by context. Uploads (voice, Phase 9) have size, type and
 duration limits and are never executed or served back.
+
+The local dashboard's pages are a static Next.js export that inlines a few bootstrap scripts. The
+runtime allows exactly those by SHA-256 hash, computed per HTML file, and nothing else inline:
+`script-src 'self' 'sha256-…'`, `style-src 'self'`, `connect-src 'self'`, `default-src 'none'`,
+and `'none'` for `base-uri`, `form-action` and `frame-ancestors`. The page CSP is also sent on 304
+revalidations, because browsers apply those headers to the cached page. API responses get
+`default-src 'none'` and `Cache-Control: no-store`.
 
 ## 13. Prompt injection and RAG safety
 
