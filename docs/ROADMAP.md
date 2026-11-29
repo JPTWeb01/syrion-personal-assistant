@@ -35,14 +35,15 @@ renumbered so each phase has one version.
 - [x] ARCHITECTURE, SECURITY, THREAT_MODEL, ROADMAP, DEPLOYMENT, decision records
 - [x] Ollama benchmarks on this machine → [`benchmarks/2026-11-28-ollama.md`](benchmarks/2026-11-28-ollama.md); default `qwen3:4b`
 - [x] Private GitHub repository [`JPTWeb01/syrion-personal-assistant`](https://github.com/JPTWeb01/syrion-personal-assistant) created and pushed
-- [ ] Enable branch protection on `main`
+- [x] Branch ruleset for `main` created (2026-11-28). GitHub does not enforce it on a private
+  repository without a paid plan; see [ADR-0001](decisions/0001-repository-and-workflow.md).
 
 **Exit:** docs reviewed and merged, benchmark results recorded, default local model proposed.
 
 ## Phase 1: Foundation (v0.1)
 
-- Monorepo layout (ARCHITECTURE §12), editor config, lint and format (Ruff, ESLint, Prettier,
-  PHP-CS-Fixer)
+- Monorepo layout (ARCHITECTURE §12), editor config, lint and format (Ruff, ESLint, Prettier).
+  PHP tooling moves to Phase 5, when the relay is written; npm workspaces instead of pnpm
 - `services/runtime`: uv project pinned to Python 3.13, FastAPI skeleton on 127.0.0.1, settings
   model, SQLite + Alembic, health endpoint, structured logging with redaction
 - `apps/dashboard`: Next.js static export, strict TypeScript, Tailwind and shadcn/ui, a design
