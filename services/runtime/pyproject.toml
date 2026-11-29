@@ -1,0 +1,63 @@
+[project]
+name = "syrion-runtime"
+version = "0.1.0"
+description = "Syrion local runtime: API, permission gateway, audit log and model routing."
+readme = "README.md"
+requires-python = "==3.13.*"
+license = { text = "Proprietary" }
+dependencies = [
+    "fastapi>=0.120",
+    "uvicorn>=0.38",
+    "pydantic>=2.12",
+    "pydantic-settings>=2.11",
+    "sqlalchemy>=2.0.44",
+    "alembic>=1.17",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16",
+    "mypy>=1.18",
+    "pip-audit>=2.9",
+    "pytest>=8.4",
+    "ruff>=0.14",
+]
+
+[project.scripts]
+syrion-runtime = "syrion_runtime.__main__:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/syrion_runtime"]
+
+[tool.uv]
+required-version = ">=0.13"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "B", "UP", "S", "N", "C4", "SIM", "RUF", "PT", "ASYNC", "BLE", "T20",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+"migrations/**" = ["N999"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+packages = ["syrion_runtime"]
+mypy_path = "src"
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+filterwarnings = ["error"]
