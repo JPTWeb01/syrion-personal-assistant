@@ -1,11 +1,9 @@
-import Link from "next/link";
-
+import { PendingApprovalsCount } from "@/components/approvals";
 import { PageHeader } from "@/components/page-header";
 import { RuntimeStatus } from "@/components/runtime-status";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { DEMO_AGENTS, DEMO_APPROVALS } from "@/lib/demo-data";
+import { DEMO_AGENTS } from "@/lib/demo-data";
 
 export default function HomePage() {
   return (
@@ -22,14 +20,8 @@ export default function HomePage() {
         </Card>
 
         <Card className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <CardTitle>Pending approvals</CardTitle>
-            <Badge tone="warning">Demo data</Badge>
-          </div>
-          <p className="text-3xl font-semibold tabular-nums">{DEMO_APPROVALS.length}</p>
-          <Link href="/approvals/" className={buttonVariants({ variant: "outline" })}>
-            Review approvals
-          </Link>
+          <CardTitle>Pending approvals</CardTitle>
+          <PendingApprovalsCount />
         </Card>
 
         <Card className="space-y-3 md:col-span-2 xl:col-span-1">

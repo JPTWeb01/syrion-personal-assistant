@@ -1,20 +1,7 @@
 /**
- * Sample data for the Phase 1 shell. Nothing here is real: agents, approvals and the audit log are
- * built in later phases (docs/ROADMAP.md). Pages that use it show a "Demo data" notice.
+ * Sample data for the Phase 1 shell. Nothing here is real: agents are built in a later phase
+ * (docs/ROADMAP.md). Pages that use it show a "Demo data" notice.
  */
-
-import type { BadgeTone } from "@/components/ui/badge";
-
-export type RiskTier = "R0" | "R1" | "R2" | "R3";
-
-type RiskRow = { readonly risk: RiskTier; readonly [field: string]: string };
-
-export const RISK_TONE: Record<RiskTier, BadgeTone> = {
-  R0: "neutral",
-  R1: "accent",
-  R2: "warning",
-  R3: "danger",
-};
 
 export const DEMO_AGENTS = [
   {
@@ -42,20 +29,3 @@ export const DEMO_AGENTS = [
     tools: 2,
   },
 ] as const;
-
-export const DEMO_APPROVALS = [
-  {
-    id: "apr-104",
-    summary: "Move 12 PDFs from Downloads to Documents/Invoices",
-    agent: "File organizer",
-    risk: "R2",
-    expires: "in 9 minutes",
-  },
-  {
-    id: "apr-103",
-    summary: "Send cover-letter draft for 'Junior Developer' to Groq (llama-3.3-70b)",
-    agent: "Job finder",
-    risk: "R2",
-    expires: "in 4 minutes",
-  },
-] as const satisfies readonly RiskRow[];

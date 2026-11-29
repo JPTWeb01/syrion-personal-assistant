@@ -27,7 +27,7 @@ export function safeNext(value: string | null): string {
  * browser refuses them. Until this has run (before hydration) the forms stay disabled, so an early
  * click can't submit the form natively and lose what was typed.
  */
-function usePasskeyReady(): { ready: boolean; problem: string | null } {
+export function usePasskeyReady(): { ready: boolean; problem: string | null } {
   const [state, setState] = useState<{ ready: boolean; problem: string | null }>({
     ready: false,
     problem: null,

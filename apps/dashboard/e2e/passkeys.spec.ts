@@ -35,6 +35,15 @@ function enrollmentCode(): string {
   return match[1];
 }
 
+/** Test only: three reads and one delete, proposed as an agent would (tests/seed_approvals.py). */
+function seedApprovals(): void {
+  execFileSync("uv", ["run", "--locked", "python", "-m", "tests.seed_approvals"], {
+    cwd: RUNTIME_DIR,
+    env: { ...process.env, ...RUNTIME_ENV },
+    encoding: "utf8",
+  });
+}
+
 let page: Page;
 
 test.beforeAll(async ({ browser }) => {
@@ -111,7 +120,63 @@ test("settings lists the passkey and won't revoke the only one", async () => {
   await expect(item.getByRole("button", { name: "Revoke" })).toBeDisabled();
 });
 
+test("approvals ask a signed-out visitor to sign in", async ({ browser }) => {
+  const stranger = await browser.newPage();
+  await stranger.goto("/approvals/");
+  await expect(stranger.getByText("Sign in to see pending approvals")).toBeVisible();
+  const response = await stranger.request.get("/api/approvals");
+  expect(response.status()).toBe(401);
+  await stranger.close();
+});
+
+test("one passkey signature approves exactly the selected requests", async () => {
+  seedApprovals();
+  await page.goto("/approvals/");
+  const reads = page.getByRole("region").filter({ hasText: "roadmap.md" });
+  const highRisk = page.getByRole("region").filter({ hasText: "old-draft.md" });
+  await expect(reads.getByText("3 requests")).toBeVisible();
+  await expect(highRisk.getByText(/High risk, and it can't be undone/)).toBeVisible();
+  // The R2 request is never on a card with others, so it has no checkbox.
+  await expect(highRisk.getByRole("checkbox")).toHaveCount(0);
+
+  await reads.getByText("All details").first().click();
+  await expect(reads.getByText("Data written or sent").first()).toBeVisible();
+
+  await reads.getByLabel(/budget\.md$/).uncheck();
+  await reads.getByRole("button", { name: "Approve 2 with passkey" }).click();
+  await expect(page.getByText("Approved 2 requests from research.")).toBeVisible();
+
+  // Only the deselected read and the delete are left.
+  const left = page.getByRole("region").filter({ hasText: "budget.md" });
+  await expect(left.getByText("1 request", { exact: true })).toBeVisible();
+  await expect(page.getByText("roadmap.md")).toHaveCount(0);
+});
+
+test("denying needs no passkey and records the reason", async () => {
+  const card = page.getByRole("region").filter({ hasText: "budget.md" });
+  await card.getByRole("button", { name: "Deny…" }).click();
+  await card.getByLabel("Reason (optional)").fill("Not that file");
+  await card.getByRole("button", { name: "Deny request" }).click();
+  await expect(page.getByText(/^Denied test\.read on /)).toBeVisible();
+  await expect(page.getByRole("region").filter({ hasText: "budget.md" })).toHaveCount(0);
+});
+
+test("a high-risk request is approved on its own", async () => {
+  const card = page.getByRole("region").filter({ hasText: "old-draft.md" });
+  await card.getByRole("button", { name: "Approve 1 with passkey" }).click();
+  await expect(page.getByText("Approved 1 request from research.")).toBeVisible();
+  await expect(page.getByText("Nothing is waiting for your decision.")).toBeVisible();
+
+  await page.goto("/audit/");
+  const table = page.getByRole("table");
+  await expect(table.getByText("approval.approved", { exact: true })).toHaveCount(3);
+  await expect(table.getByText("approval.denied", { exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Verify chain" }).click();
+  await expect(page.getByText("Chain intact")).toBeVisible();
+});
+
 test("signing out ends the session", async () => {
+  await page.goto("/settings/");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByText("Sign in to see your passkeys")).toBeVisible();
   // The cookie is gone and the server-side session is ended: the API refuses.

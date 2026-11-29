@@ -9,6 +9,10 @@ export type AuditEvent = Schemas["AuditEventResponse"];
 export type AuditPage = Schemas["AuditPageResponse"];
 export type AuditVerify = Schemas["AuditVerifyResponse"];
 export type RevokeResponse = Schemas["RevokeResponse"];
+export type Approval = Schemas["ApprovalResponse"];
+export type ApprovalItem = Schemas["ApprovalItemModel"];
+export type BundleOptions = Schemas["BundleOptionsResponse"];
+export type ApproveResponse = Schemas["ApproveResponse"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -83,6 +87,16 @@ export const api = {
   audit: (before?: number) =>
     request<AuditPage>("GET", `/api/audit?limit=50${before ? `&before=${before}` : ""}`),
   verifyAudit: () => request<AuditVerify>("GET", "/api/audit/verify"),
+  approvals: () => request<Approval[]>("GET", "/api/approvals"),
+  approvalOptions: (items: ApprovalItem[]) =>
+    request<BundleOptions>("POST", "/api/approvals/options", { items }),
+  approve: (items: ApprovalItem[], credential: unknown) =>
+    request<ApproveResponse>("POST", "/api/approvals/approve", { items, credential }),
+  deny: (item: ApprovalItem, reason: string) =>
+    request<void>("POST", `/api/approvals/${encodeURIComponent(item.approval_id)}/deny`, {
+      operation_hash: item.operation_hash,
+      reason,
+    }),
 };
 
 const MESSAGES: Record<string, string> = {
@@ -98,10 +112,25 @@ const MESSAGES: Record<string, string> = {
   not_found: "That passkey no longer exists or is already revoked.",
 };
 
+/** Refusals from the approval endpoints, which reuse some codes with another meaning. */
+const APPROVAL_MESSAGES: Record<string, string> = {
+  verification_failed: "The passkey signature didn't match these requests. Nothing was approved.",
+  not_found: "A request on this card no longer exists. Reload the list.",
+  hash_mismatch: "A request changed since it was shown. Reload the list and check it again.",
+  expired: "A request on this card expired. Nothing was approved.",
+  invalid_state: "A request on this card was already decided. Reload the list.",
+  mixed_agents: "One card can only hold requests from one agent.",
+  high_risk_bundled: "High-risk requests must be approved one at a time.",
+  invalid_bundle: "Select between 1 and 10 requests.",
+};
+
 /** A sentence for the person, never the raw error. */
-export function describeError(error: unknown): string {
-  if (error instanceof ApiError)
-    return MESSAGES[error.code] ?? `The runtime refused (${error.code}).`;
+export function describeError(error: unknown, context: "approval" | null = null): string {
+  if (error instanceof ApiError) {
+    const message =
+      (context === "approval" && APPROVAL_MESSAGES[error.code]) || MESSAGES[error.code];
+    return message ?? `The runtime refused (${error.code}).`;
+  }
   if (error instanceof DOMException && error.name === "NotAllowedError")
     return "The passkey prompt was cancelled or timed out.";
   if (error instanceof Error && error.name === "WebAuthnError") return error.message;
