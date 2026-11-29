@@ -48,3 +48,10 @@ scripts/benchmark/raw/
 .DS_Store
 Thumbs.db
 .claude/settings.local.json
+
+# Test output
+apps/dashboard/playwright-report/
+apps/dashboard/test-results/
+next-env.d.ts
+*.db-wal
+*.db-shm
