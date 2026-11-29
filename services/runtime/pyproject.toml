@@ -12,6 +12,7 @@ dependencies = [
     "pydantic-settings>=2.11",
     "sqlalchemy>=2.0.44",
     "alembic>=1.17",
+    "rfc8785>=0.1.4",
 ]
 
 [dependency-groups]
