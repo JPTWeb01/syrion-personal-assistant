@@ -1,6 +1,6 @@
 # Syrion Roadmap
 
-**Status:** Phase 0 proposal · **Last updated:** 2026-11-28
+**Status:** Phases 0–3 complete · **Last updated:** 2026-11-29
 
 Each phase ships on short-lived branches through pull requests. A phase is complete only when its
 exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
@@ -83,6 +83,18 @@ storage and S-12 in Phase 5. Evidence: [SECURITY.md §15](SECURITY.md#15-require
 
 **Exit:** router and adapter tests pass; the resource guard refuses loads when VRAM is too low; the
 UI shows no fabricated metrics.
+
+**Exit check (2026-11-29): passed.**
+- [x] Router and adapter tests pass: `services/runtime/tests/llm` (registry, router, breaker, Ollama
+  adapter, CLI) and the chat tests in `tests/chat`, all through a fake Ollama. An optional live
+  check runs with `SYRION_OLLAMA_TESTS=1`.
+- [x] The resource guard refuses loads when VRAM is too low:
+  `test_a_model_that_does_not_fit_is_refused_with_the_numbers`, the unreadable GPU and RAM tests,
+  `test_router_refuses_before_sending_and_never_swaps_the_model`, and the chat refusal test that
+  stores nothing (ADR-0019, ADR-0020).
+- [x] The UI shows no fabricated metrics: the system panel shows real readings or "Unavailable"
+  (ADR-0019). The only sample content left is the agent list on Home and Agents, labelled
+  "Demo data", which holds no metrics and is replaced in Phase 7.
 
 ## Phase 4: Cloud AI (v0.4)
 

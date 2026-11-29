@@ -6,8 +6,9 @@ Syrion is a local-first, cloud-assisted, human-controlled AI assistant. Its inte
 your own Windows PC (Ollama), it asks before using cloud models (Groq, Gemini), and every action an
 agent takes on your behalf needs your explicit, one-time approval.
 
-> **Status:** Phase 1 — foundation (v0.1). A local runtime skeleton and the dashboard shell with
-> demo data. No AI, agents or remote access yet.
+> **Status:** Phase 3 — local AI (v0.3). Passkey login, the Permission Gateway, the audit log and
+> the emergency stop are in place. You can chat with a local Ollama model from the dashboard, with
+> real hardware readings and a resource guard. No agents, cloud models or remote access yet.
 
 ## Repository
 
