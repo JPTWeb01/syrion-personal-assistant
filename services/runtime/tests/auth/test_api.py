@@ -102,6 +102,10 @@ def test_the_token_is_never_in_a_response_body(api: TestClient) -> None:
         ("GET", "/api/audit"),
         ("GET", "/api/audit/verify"),
         ("GET", "/api/system/status"),
+        ("GET", "/api/chat/conversations"),
+        ("GET", "/api/chat/conversations/" + "0" * 32),
+        ("POST", "/api/chat/conversations/" + "0" * 32 + "/delete"),
+        ("POST", "/api/chat/conversations/delete-all"),
         ("POST", "/api/passkeys/" + "0" * 32 + "/revoke"),
     ],
 )

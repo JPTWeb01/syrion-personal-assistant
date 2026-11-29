@@ -16,6 +16,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -301,3 +302,59 @@ class LlmUsage(Base):
     completion_tokens: Mapped[int] = mapped_column(Integer)
     load_ms: Mapped[int] = mapped_column(Integer)
     duration_ms: Mapped[int] = mapped_column(Integer)
+
+
+MESSAGE_ROLES = ("user", "assistant")
+MESSAGE_STATUSES = ("complete", "stopped", "error")
+
+
+class Conversation(Base):
+    """One chat in the dashboard. Kept until the owner deletes it (ADR-0020)."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (
+        CheckConstraint("length(id) = 32", name="ck_conversations_id_length"),
+        CheckConstraint("updated_at >= created_at", name="ck_conversations_times"),
+        Index("ix_conversations_updated_at", "updated_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    title: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[int] = mapped_column(Integer)  # Unix seconds, UTC
+    updated_at: Mapped[int] = mapped_column(Integer)
+
+
+class StoredMessage(Base):
+    """One message of a conversation. Deleting the conversation deletes its messages."""
+
+    __tablename__ = "chat_messages"
+    __table_args__ = (
+        CheckConstraint("seq >= 1", name="ck_chat_messages_seq"),
+        CheckConstraint(_in("role", MESSAGE_ROLES), name="ck_chat_messages_role"),
+        CheckConstraint(_in("status", MESSAGE_STATUSES), name="ck_chat_messages_status"),
+        CheckConstraint("length(content) <= 200000", name="ck_chat_messages_content_length"),
+        CheckConstraint(
+            "role = 'assistant' OR (model IS NULL AND tool_calls IS NULL AND status = 'complete')",
+            name="ck_chat_messages_user_fields",
+        ),
+        CheckConstraint(
+            "role = 'user' OR model IS NOT NULL", name="ck_chat_messages_assistant_model"
+        ),
+        CheckConstraint(
+            "(status = 'error') = (error_code IS NOT NULL)", name="ck_chat_messages_error_code"
+        ),
+        UniqueConstraint("conversation_id", "seq", name="uq_chat_messages_conversation_seq"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("conversations.id", ondelete="CASCADE")
+    )
+    seq: Mapped[int] = mapped_column(Integer)
+    role: Mapped[str] = mapped_column(String(16))
+    content: Mapped[str] = mapped_column(Text)
+    tool_calls: Mapped[str | None] = mapped_column(Text)  # JSON, shown only (agents: Phase 4)
+    model: Mapped[str | None] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(16))
+    error_code: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[int] = mapped_column(Integer)

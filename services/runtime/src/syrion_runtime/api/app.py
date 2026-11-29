@@ -13,11 +13,13 @@ from pydantic import BaseModel
 from syrion_runtime import __version__
 from syrion_runtime.api import approvals as approvals_api
 from syrion_runtime.api import auth as auth_api
+from syrion_runtime.api import chat as chat_api
 from syrion_runtime.api import stop as stop_api
 from syrion_runtime.api import system as system_api
 from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddleware
 from syrion_runtime.api.security import LocalOnlyMiddleware
 from syrion_runtime.auth import PasskeyApprovalVerifier, PasskeyAuth
+from syrion_runtime.chat import ChatStore
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
 from syrion_runtime.llm.factory import create_local_ai
 from syrion_runtime.settings import Settings, get_settings
@@ -61,8 +63,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             registry=ToolRegistry(file_tools(policy)),
             verifier=verifier,
         )
-        # The hardware monitor, the resource guard and the router (ADR-0019). Chat arrives in 3c.
+        # The hardware monitor, the resource guard and the router (ADR-0019).
         app.state.local_ai = create_local_ai(settings, engine)
+        # Dashboard chat history, kept until the owner deletes it (ADR-0020).
+        app.state.chat = ChatStore(engine)
         try:
             yield
         finally:
@@ -109,6 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     approvals_api.install(app)
     stop_api.install(app)
     system_api.install(app)
+    chat_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.
