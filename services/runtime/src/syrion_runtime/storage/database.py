@@ -29,10 +29,13 @@ def create_db_engine(database_url: str) -> Engine:
         # Let SQLAlchemy, not the sqlite3 module, decide when transactions begin.
         dbapi_connection.isolation_level = None
         cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.execute("PRAGMA synchronous=NORMAL")
+        # First, so every later statement waits for a competing connection instead of failing.
         cursor.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+        cursor.execute("PRAGMA foreign_keys=ON")
+        # WAL is persistent. Switching needs a lock, so only switch when the file is not WAL yet.
+        if cursor.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+            cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
         cursor.close()
 
     @event.listens_for(engine, "begin")
@@ -51,7 +54,18 @@ def alembic_config(database_url: str) -> Config:
 
 
 def upgrade_to_head(database_url: str) -> None:
+    """Migrate, then switch the file to WAL while nothing else is connected.
+
+    Changing the journal mode needs an exclusive lock that SQLite does not wait for, so doing it
+    here keeps concurrent connections from racing to make the switch.
+    """
     command.upgrade(alembic_config(database_url), "head")
+    engine = create_db_engine(database_url)
+    try:
+        with engine.connect():
+            pass  # the connect hook switches the file to WAL
+    finally:
+        engine.dispose()
 
 
 def ensure_data_dir(path: Path) -> None:
