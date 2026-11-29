@@ -379,7 +379,7 @@ $user = Get-LocalUser -Name $AccountName -ErrorAction SilentlyContinue
 Set-State ($null -ne $user) "account $AccountName exists" "create the standard account $AccountName" {
     New-LocalUser -Name $AccountName -Password (New-Password) -PasswordNeverExpires `
         -UserMayNotChangePassword -AccountNeverExpires `
-        -Description 'Runs the Syrion runtime. Created by Set-SyrionAccess.ps1.' | Out-Null
+        -Description 'Runs the Syrion runtime (Set-SyrionAccess.ps1)' | Out-Null  # at most 48
 }
 $RuntimeSid = Get-RuntimeSid
 if (Test-IsAdministrator $RuntimeSid) {
