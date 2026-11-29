@@ -7,6 +7,8 @@ const PAGES = [
   { path: "/approvals/", heading: "Approvals" },
   { path: "/audit/", heading: "Audit log" },
   { path: "/settings/", heading: "Settings" },
+  { path: "/login/", heading: "Sign in" },
+  { path: "/enroll/", heading: "Add a passkey" },
 ] as const;
 
 const SCHEMES = ["light", "dark"] as const;

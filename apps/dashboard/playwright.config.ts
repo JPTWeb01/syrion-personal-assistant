@@ -1,6 +1,12 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = 4173;
+/** The passkey tests run against the real runtime serving this build, on its own port. */
+export const RUNTIME_PORT = 8799;
 
 // The four widths from the brief: phone, tablet, laptop, desktop.
 const VIEWPORTS = [
@@ -9,6 +15,16 @@ const VIEWPORTS = [
   { name: "laptop-1280", width: 1280, height: 800 },
   { name: "desktop-1920", width: 1920, height: 1080 },
 ] as const;
+
+// A fresh, empty database for every run. Set once here; workers inherit it.
+process.env.SYRION_E2E_DATA_DIR ??= mkdtempSync(path.join(tmpdir(), "syrion-e2e-"));
+export const RUNTIME_DIR = path.resolve(__dirname, "../../services/runtime");
+export const RUNTIME_ENV = {
+  SYRION_PORT: String(RUNTIME_PORT),
+  SYRION_DATA_DIR: process.env.SYRION_E2E_DATA_DIR,
+  SYRION_DASHBOARD_DIR: path.resolve(__dirname, "out"),
+  SYRION_LOG_LEVEL: "WARNING",
+};
 
 export default defineConfig({
   testDir: "./e2e",
@@ -20,14 +36,35 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${PORT}`,
     trace: "retain-on-failure",
   },
-  projects: VIEWPORTS.map(({ name, width, height }) => ({
-    name,
-    use: { ...devices["Desktop Chrome"], viewport: { width, height } },
-  })),
-  // Tests run against the static export, exactly what gets deployed.
-  webServer: {
-    command: `npx --no-install serve out -l ${PORT} --no-port-switching`,
-    url: `http://127.0.0.1:${PORT}`,
-    reuseExistingServer: !process.env.CI,
-  },
+  projects: [
+    ...VIEWPORTS.map(({ name, width, height }) => ({
+      name,
+      testIgnore: /passkeys\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"], viewport: { width, height } },
+    })),
+    {
+      name: "passkeys",
+      testMatch: /passkeys\.spec\.ts/,
+      fullyParallel: false,
+      // Passkeys are bound to the `localhost` RP ID, so these pages must be opened at localhost.
+      use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${RUNTIME_PORT}` },
+    },
+  ],
+  webServer: [
+    // Tests run against the static export, exactly what gets deployed.
+    {
+      command: `npx --no-install serve out -l ${PORT} --no-port-switching`,
+      url: `http://127.0.0.1:${PORT}`,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      command: "uv run --locked syrion-runtime",
+      cwd: RUNTIME_DIR,
+      env: RUNTIME_ENV,
+      url: `http://127.0.0.1:${RUNTIME_PORT}/api/health`,
+      // Never reuse: the tests need the empty database created above.
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
 });
