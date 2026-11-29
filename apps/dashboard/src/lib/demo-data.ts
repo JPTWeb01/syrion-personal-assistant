@@ -59,22 +59,3 @@ export const DEMO_APPROVALS = [
     expires: "in 4 minutes",
   },
 ] as const satisfies readonly RiskRow[];
-
-export const DEMO_AUDIT = [
-  { at: "20:41", actor: "owner", action: "approval.granted", target: "apr-102", risk: "R2" },
-  {
-    at: "20:40",
-    actor: "File organizer",
-    action: "approval.requested",
-    target: "apr-102",
-    risk: "R2",
-  },
-  {
-    at: "20:12",
-    actor: "Notes assistant",
-    action: "tool.obsidian.search",
-    target: "vault",
-    risk: "R0",
-  },
-  { at: "19:58", actor: "owner", action: "emergency_stop.released", target: "runtime", risk: "R1" },
-] as const satisfies readonly RiskRow[];

@@ -103,10 +103,19 @@ jobs:
         run: npm run typecheck -w @syrion/dashboard
       - name: Build static export
         run: npm run build -w @syrion/dashboard
+      # The passkey tests drive the real runtime serving this build.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: services/runtime/uv.lock
+      - name: Install runtime
+        working-directory: services/runtime
+        run: uv sync --locked
       - name: Install Playwright browser
         working-directory: apps/dashboard
         run: npx playwright install --with-deps chromium
-      - name: End-to-end and accessibility tests (360/768/1280/1920)
+      - name: End-to-end, accessibility (360/768/1280/1920) and passkey tests
         working-directory: apps/dashboard
         run: npx playwright test
       - name: Upload Playwright report
