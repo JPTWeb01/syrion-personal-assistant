@@ -111,6 +111,9 @@ npm run dev
 5. Ollama stays bound to `127.0.0.1:11434`. Set `OLLAMA_MAX_LOADED_MODELS=1` and a short
    `OLLAMA_KEEP_ALIVE`.
 6. Pair the owner's devices on the local dashboard (passkeys + E2E keys).
+7. Allow the folders file tools may read with `uv run syrion roots add PATH`, and mark folders
+   inside them that must never be read with `--restricted`. The runtime data directory can't be
+   a root. Run this as the owner at the PC; no dashboard page or agent can change roots.
 
 ### Data directory
 

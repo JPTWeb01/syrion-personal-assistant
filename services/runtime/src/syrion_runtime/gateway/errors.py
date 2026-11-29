@@ -44,6 +44,11 @@ class ProposalError(GatewayError):
         super().__init__(code, detail)
 
 
+class ExecutionError(GatewayError):
+    """A consumed operation did not run to completion. The approval is marked failed and is
+    never used again. code is the tool's reason (such as "outside_roots") or "tool_error"."""
+
+
 class ApprovalError(GatewayError):
     """An approve, deny, cancel, consume or finish step was refused."""
 

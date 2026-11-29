@@ -18,3 +18,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0011](0011-operation-canonicalization.md) | Canonical operations with rfc8785, integers only | Accepted |
 | [0012](0012-audit-chain-format.md) | Hash-chained audit events, written in the same transaction | Accepted |
 | [0013](0013-local-passkey-login.md) | Local dashboard login with passkeys, enrolled from the CLI | Accepted |
+| [0014](0014-file-tool-path-policy.md) | File tools read through checked handles, inside roots the owner adds at the PC | Accepted |

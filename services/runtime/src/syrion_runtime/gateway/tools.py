@@ -1,35 +1,43 @@
 """Tool registry interface. Deny by default: a tool that is not registered cannot be proposed.
 
-Phase 2a registers no tools. files.read and files.list, with their schemas and path policy, arrive
-in Phase 2d.
+The first real tools, files.read and files.list, live in syrion_runtime.tools.files.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from typing import Any
 
-from syrion_runtime.gateway.operation import OperationProposal, RiskTier
+from syrion_runtime.gateway.operation import OperationFields, OperationRequest, RiskTier
 
-ParamValidator = Callable[[OperationProposal], None]
+ParamValidator = Callable[[OperationFields], None]
+Executor = Callable[[OperationRequest], dict[str, Any]]
 
 
-def _accept_nothing(_proposal: OperationProposal) -> None:
+def _accept_nothing(_operation: OperationFields) -> None:
     raise ValueError("this tool declares no parameter validator")
+
+
+def _run_nothing(_operation: OperationRequest) -> dict[str, Any]:
+    raise ValueError("this tool declares no executor")
 
 
 @dataclass(frozen=True, slots=True)
 class ToolSpec:
     """What a tool declares. The risk tier and reversibility come from here, never from the agent.
 
-    validate raises ValueError when the proposal's target or params are not acceptable. It runs
-    before a proposal is stored and, from Phase 2d, again before execution.
+    validate raises ValueError when the target or params are not acceptable. It runs before a
+    proposal is stored and again on the frozen operation just before execute. execute receives only
+    that frozen, approved operation and returns a JSON object; it raises ValueError (with a ``code``
+    attribute where it has one) when it refuses.
     """
 
     name: str
     risk_tier: RiskTier
     reversible: bool
     validate: ParamValidator = _accept_nothing
+    execute: Executor = _run_nothing
 
 
 class ToolRegistry:

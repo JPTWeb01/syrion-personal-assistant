@@ -160,3 +160,62 @@ def test_list_and_revoke(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> 
     assert main(["passkey", "revoke", passkey_id]) == EXIT_BROKEN
     assert "No active passkey" in capsys.readouterr().err
     assert main(["audit", "verify"]) == EXIT_OK
+
+
+# -- syrion roots ------------------------------------------------------------------------------
+
+
+def _root_id(output: str) -> str:
+    found = re.search(r"root ([0-9a-f]{32})", output)
+    assert found is not None
+    return found.group(1)
+
+
+def test_roots_add_list_remove(
+    data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    vault = tmp_path / "vault"
+    (vault / "private").mkdir(parents=True)
+    assert main(["roots", "list"]) == EXIT_OK
+    assert "No roots yet" in capsys.readouterr().out
+
+    assert main(["roots", "add", str(vault)]) == EXIT_OK
+    added = capsys.readouterr().out
+    assert "PRIVATE" in added
+    assert "passkey approval" in added
+    private_id = _root_id(added)
+
+    assert main(["roots", "add", str(vault / "private"), "--restricted"]) == EXIT_OK
+    assert "even with an approval" in capsys.readouterr().out
+
+    assert main(["roots", "list"]) == EXIT_OK
+    listed = capsys.readouterr().out
+    assert private_id in listed
+    assert "RESTRICTED" in listed
+
+    assert main(["roots", "remove", private_id]) == EXIT_OK
+    assert "will fail when they run" in capsys.readouterr().out
+    assert main(["roots", "list"]) == EXIT_OK
+    assert private_id not in capsys.readouterr().out
+
+
+def test_roots_refusals_exit_nonzero(
+    data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["roots", "add", str(tmp_path / "missing")]) == EXIT_BROKEN
+    assert "not_found" in capsys.readouterr().err
+    data_dir.mkdir(exist_ok=True)
+    assert main(["roots", "add", str(data_dir)]) == EXIT_BROKEN
+    assert "runtime_data" in capsys.readouterr().err
+    assert main(["roots", "remove", "0" * 32]) == EXIT_BROKEN
+    assert "No active root" in capsys.readouterr().err
+
+
+def test_roots_changes_are_audited(
+    data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "vault").mkdir()
+    assert main(["roots", "add", str(tmp_path / "vault")]) == EXIT_OK
+    capsys.readouterr()
+    assert main(["audit", "verify"]) == EXIT_OK
+    assert "OK: 1 events" in capsys.readouterr().out

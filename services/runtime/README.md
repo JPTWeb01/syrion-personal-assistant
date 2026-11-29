@@ -1,8 +1,9 @@
 # Syrion Runtime
 
 The local Python runtime. It listens on `127.0.0.1` with Host/Origin validation, redacted logging
-and SQLite migrations, and serves the built dashboard with passkey login (ADR-0013). AI, tools
-and the relay arrive in later phases (see `docs/ROADMAP.md`).
+and SQLite migrations, and serves the built dashboard with passkey login (ADR-0013). The first
+tools, `files.read` and `files.list`, read only inside folders the owner allows (ADR-0014). AI
+agents and the relay arrive in later phases (see `docs/ROADMAP.md`).
 
 ## Commands
 
@@ -14,7 +15,9 @@ Run from this folder. [uv](https://docs.astral.sh/uv/) installs Python 3.13 and 
 | Run (dashboard at http://localhost:8765, API under `/api`) | `uv run syrion-runtime` (build the dashboard first: `npm run build -w @syrion/dashboard`) |
 | Add a passkey (the first one, or recovery) | `uv run syrion passkey enroll`, then open http://localhost:8765/enroll/ |
 | List or revoke passkeys | `uv run syrion passkey list`, `uv run syrion passkey revoke ID` |
-| Approve or deny pending requests | http://localhost:8765/approvals/ (nothing proposes requests until Phase 2d adds the first tool) |
+| Allow a folder for file tools | `uv run syrion roots add PATH` (add `--restricted` for a folder inside it that must never be read) |
+| List or remove allowed folders | `uv run syrion roots list`, `uv run syrion roots remove ID` |
+| Approve or deny pending requests | http://localhost:8765/approvals/ (agents propose requests from Phase 3) |
 | Verify the audit log hash chain | `uv run syrion audit verify` (add `--database PATH` for another file) |
 | Tests | `uv run pytest` |
 | Lint and format check | `uv run ruff check . && uv run ruff format --check .` |
