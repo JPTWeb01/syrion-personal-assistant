@@ -13,6 +13,7 @@ test("navigation reaches every page and marks the current one", async ({ page, v
   else expect((box?.y ?? 0) + (box?.height ?? 0)).toBeCloseTo(viewport?.height ?? 0, 0);
 
   for (const [label, heading] of [
+    ["Chat", "Chat"],
     ["Agents", "Agents"],
     ["Approvals", "Approvals"],
     ["Audit", "Audit log"],
