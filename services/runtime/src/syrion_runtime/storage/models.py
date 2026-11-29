@@ -106,6 +106,7 @@ class AuditEvent(Base):
         CheckConstraint("length(hash) = 64", name="ck_audit_events_hash_length"),
         CheckConstraint("length(prev_hash) = 64", name="ck_audit_events_prev_hash_length"),
         Index("ix_audit_events_approval", "approval_id"),
+        Index("ix_audit_events_type_ts", "type", "ts"),  # login rate limiting (migration 0004)
     )
 
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
@@ -117,3 +118,92 @@ class AuditEvent(Base):
     data: Mapped[str] = mapped_column(Text)  # RFC 8785 canonical JSON object
     prev_hash: Mapped[str] = mapped_column(String(64), unique=True)
     hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+# -- passkey login (SECURITY §7, migration 0004) ------------------------------------------------
+
+CHALLENGE_PURPOSES = ("registration", "authentication")
+
+
+class Enrollment(Base):
+    """A one-time code from ``syrion passkey enroll``. Only its SHA-256 is stored."""
+
+    __tablename__ = "enrollments"
+    __table_args__ = (
+        CheckConstraint("length(code_hash) = 64", name="ck_enrollments_code_hash_length"),
+        CheckConstraint("expires_at > created_at", name="ck_enrollments_expiry"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[int] = mapped_column(Integer)  # Unix seconds, UTC
+    expires_at: Mapped[int] = mapped_column(Integer)
+    used_at: Mapped[int | None] = mapped_column(Integer)
+
+
+class Passkey(Base):
+    """A registered WebAuthn credential: public key only. Revoked, never deleted."""
+
+    __tablename__ = "passkeys"
+    __table_args__ = (
+        CheckConstraint(
+            "length(credential_id) BETWEEN 16 AND 1023", name="ck_passkeys_credential_id_length"
+        ),
+        CheckConstraint("sign_count >= 0", name="ck_passkeys_sign_count"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    credential_id: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)  # COSE_Key
+    sign_count: Mapped[int] = mapped_column(Integer)
+    rp_id: Mapped[str] = mapped_column(String(253))
+    label: Mapped[str] = mapped_column(String(64))
+    enrollment_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("enrollments.id"), unique=True
+    )
+    created_at: Mapped[int] = mapped_column(Integer)
+    last_used_at: Mapped[int | None] = mapped_column(Integer)
+    revoked_at: Mapped[int | None] = mapped_column(Integer)
+
+
+class AuthChallenge(Base):
+    """A random WebAuthn challenge, valid once and for a short time."""
+
+    __tablename__ = "auth_challenges"
+    __table_args__ = (
+        CheckConstraint(_in("purpose", CHALLENGE_PURPOSES), name="ck_auth_challenges_purpose"),
+        CheckConstraint("length(challenge) = 32", name="ck_auth_challenges_length"),
+        CheckConstraint("expires_at > created_at", name="ck_auth_challenges_expiry"),
+        CheckConstraint(
+            "(purpose = 'registration') = (enrollment_id IS NOT NULL)",
+            name="ck_auth_challenges_enrollment",
+        ),
+        Index("ix_auth_challenges_expires", "expires_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    purpose: Mapped[str] = mapped_column(String(16))
+    challenge: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    enrollment_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("enrollments.id"))
+    created_at: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[int] = mapped_column(Integer)
+    used_at: Mapped[int | None] = mapped_column(Integer)
+
+
+class Session(Base):
+    """A dashboard login. The browser holds the token; only its SHA-256 is stored."""
+
+    __tablename__ = "sessions"
+    __table_args__ = (
+        CheckConstraint("length(token_hash) = 64", name="ck_sessions_token_hash_length"),
+        CheckConstraint("expires_at > created_at", name="ck_sessions_expiry"),
+        Index("ix_sessions_passkey", "passkey_id"),
+    )
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    passkey_id: Mapped[str] = mapped_column(String(32), ForeignKey("passkeys.id"))
+    created_at: Mapped[int] = mapped_column(Integer)
+    last_seen_at: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[int] = mapped_column(Integer)  # absolute limit (8 hours)
+    ended_at: Mapped[int | None] = mapped_column(Integer)
+    end_reason: Mapped[str | None] = mapped_column(String(32))

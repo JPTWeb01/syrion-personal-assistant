@@ -1,8 +1,8 @@
 # Syrion Runtime
 
-The local Python runtime. In Phase 1 it serves a health endpoint on `127.0.0.1` with Host/Origin
-validation, redacted logging and SQLite migrations. AI, tools and the relay arrive in later phases
-(see `docs/ROADMAP.md`).
+The local Python runtime. It listens on `127.0.0.1` with Host/Origin validation, redacted logging
+and SQLite migrations, and serves the built dashboard with passkey login (ADR-0013). AI, tools
+and the relay arrive in later phases (see `docs/ROADMAP.md`).
 
 ## Commands
 
@@ -11,7 +11,9 @@ Run from this folder. [uv](https://docs.astral.sh/uv/) installs Python 3.13 and 
 | Task | Command |
 |---|---|
 | Install | `uv sync` |
-| Run (http://127.0.0.1:8765/api/health) | `uv run syrion-runtime` |
+| Run (dashboard at http://localhost:8765, API under `/api`) | `uv run syrion-runtime` (build the dashboard first: `npm run build -w @syrion/dashboard`) |
+| Add a passkey (the first one, or recovery) | `uv run syrion passkey enroll`, then open http://localhost:8765/enroll/ |
+| List or revoke passkeys | `uv run syrion passkey list`, `uv run syrion passkey revoke ID` |
 | Verify the audit log hash chain | `uv run syrion audit verify` (add `--database PATH` for another file) |
 | Tests | `uv run pytest` |
 | Lint and format check | `uv run ruff check . && uv run ruff format --check .` |
@@ -30,6 +32,7 @@ Environment variables, all optional:
 | `SYRION_DATA_DIR` | `~/.syrion` | Holds `syrion.db`. |
 | `SYRION_LOG_LEVEL` | `INFO` | |
 | `SYRION_ALLOWED_ORIGINS` | `[]` | JSON list, e.g. `["http://localhost:3000"]` for the dashboard dev server. |
+| `SYRION_DASHBOARD_DIR` | `apps/dashboard/out` | The built dashboard to serve. Without an `index.html` there, only the API is served. |
 
 No secrets are read from environment variables or files. Later phases use Windows Credential
 Manager.

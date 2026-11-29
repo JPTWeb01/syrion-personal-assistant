@@ -12,7 +12,8 @@ from syrion_runtime.settings import Settings
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    return Settings(data_dir=tmp_path / "data", port=8765)
+    # An empty dashboard directory: API tests never depend on whether the dashboard is built.
+    return Settings(data_dir=tmp_path / "data", port=8765, dashboard_dir=tmp_path / "no-dashboard")
 
 
 @pytest.fixture
