@@ -205,13 +205,32 @@ most restrictive applicable class wins.
 
 ## 10. Audit log
 
-- Append-only SQLite table with a hash chain: each event stores the SHA-256 of the previous event.
-  `syrion audit verify` checks the chain.
-- Events: proposals, approvals, denials, expiries, consumptions, executions with a hash of the
-  result, cloud transmissions (provider, model, payload hash, token count, cost), stops and resumes,
-  logins, device pairing and revocation, and configuration changes.
-- Logs never contain secrets, passkey material, or full payloads of RESTRICTED or PRIVATE content.
-  Payload hashes stand in for content.
+- Append-only SQLite table `audit_events` with a hash chain (ADR-0012): each event's SHA-256 covers
+  its own fields and the previous event's hash, starting from 64 zeros. Triggers refuse `UPDATE` and
+  `DELETE`; a unique `prev_hash` makes a fork impossible to insert.
+- **Same transaction.** Every gateway state change writes its event in the transaction that makes
+  the change, so a change is never committed without its event, and an event is never committed
+  without its change. If the event cannot be written, the change rolls back. Every transaction
+  starts with `BEGIN IMMEDIATE`, so appends are serialized and concurrent writers build one chain.
+- **Events recorded today (Phase 2b):** `operation.proposed`, `operation.refused` (a proposal the
+  gateway rejected), `approval.approved`, `approval.denied`, `approval.cancelled`,
+  `approval.expired`, `approval.consumed`, `approval.refused` (a refused approve, deny, cancel or
+  consume, with the step and reason code), `approval.integrity_error`, `operation.executed` (with a
+  hash of the result) and `operation.failed`.
+- **Added by later phases:** cloud transmissions (provider, model, payload hash, token count, cost),
+  stops and resumes, logins, device pairing and revocation, and configuration changes.
+- Events hold identifiers, hashes, tool names, risk tiers and reason codes only: never operation
+  parameters, targets, file content, secrets or passkey material. Malformed identifiers from a
+  caller are replaced (`invalid-agent-id`, or left empty) rather than written to the log. Event
+  data is canonical JSON of at most 4 KiB.
+- `uv run syrion audit verify [--database PATH]` opens the database read-only and recomputes every
+  link. It reports the first broken event (edited, removed, reordered or forged), prints the newest
+  event number and head hash, and exits 0 when intact, 1 when broken and 2 when there is no
+  database or no audit log.
+- **Known limit.** Someone who can write the database file can drop the triggers and delete the
+  newest events; the shorter chain still verifies. Only a copy of the head hash kept off the PC
+  detects that, so `audit verify` prints it for the owner to note. Phase 3 may anchor the head hash
+  in the relay. The runtime's Windows account and file ACLs (Phase 2d) are the main defence.
 
 ## 11. Secrets
 
