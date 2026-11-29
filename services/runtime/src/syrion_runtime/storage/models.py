@@ -15,6 +15,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     String,
+    Text,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -93,3 +94,26 @@ class Approval(Base):
     finished_at: Mapped[int | None] = mapped_column(Integer)
     result_hash: Mapped[str | None] = mapped_column(String(64))
     reason: Mapped[str | None] = mapped_column(String(256))
+
+
+class AuditEvent(Base):
+    """One link of the hash-chained audit log (SECURITY §10). Written only through
+    syrion_runtime.audit.append_event; migration 0003 adds triggers that block UPDATE and DELETE."""
+
+    __tablename__ = "audit_events"
+    __table_args__ = (
+        CheckConstraint("seq >= 1", name="ck_audit_events_seq"),
+        CheckConstraint("length(hash) = 64", name="ck_audit_events_hash_length"),
+        CheckConstraint("length(prev_hash) = 64", name="ck_audit_events_prev_hash_length"),
+        Index("ix_audit_events_approval", "approval_id"),
+    )
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    ts: Mapped[int] = mapped_column(Integer)  # Unix seconds, UTC
+    type: Mapped[str] = mapped_column(String(64))
+    actor: Mapped[str] = mapped_column(String(160))
+    approval_id: Mapped[str | None] = mapped_column(String(32))
+    operation_hash: Mapped[str | None] = mapped_column(String(64))
+    data: Mapped[str] = mapped_column(Text)  # RFC 8785 canonical JSON object
+    prev_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    hash: Mapped[str] = mapped_column(String(64), unique=True)

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from syrion_runtime.gateway.canonical import (
+from syrion_runtime.canonical import (
     MAX_BUNDLE_ITEMS,
     MAX_DEPTH,
     MAX_SAFE_INTEGER,

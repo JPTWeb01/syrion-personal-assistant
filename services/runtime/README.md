@@ -12,6 +12,7 @@ Run from this folder. [uv](https://docs.astral.sh/uv/) installs Python 3.13 and 
 |---|---|
 | Install | `uv sync` |
 | Run (http://127.0.0.1:8765/api/health) | `uv run syrion-runtime` |
+| Verify the audit log hash chain | `uv run syrion audit verify` (add `--database PATH` for another file) |
 | Tests | `uv run pytest` |
 | Lint and format check | `uv run ruff check . && uv run ruff format --check .` |
 | Type check | `uv run mypy` |

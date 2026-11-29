@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-from syrion_runtime.gateway.canonical import (
+from syrion_runtime.canonical import (
     CanonicalError,
     canonical_bytes,
     check_json_value,
