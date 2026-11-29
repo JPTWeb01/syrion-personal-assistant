@@ -14,6 +14,7 @@ Run from this folder. [uv](https://docs.astral.sh/uv/) installs Python 3.13 and 
 | Run (dashboard at http://localhost:8765, API under `/api`) | `uv run syrion-runtime` (build the dashboard first: `npm run build -w @syrion/dashboard`) |
 | Add a passkey (the first one, or recovery) | `uv run syrion passkey enroll`, then open http://localhost:8765/enroll/ |
 | List or revoke passkeys | `uv run syrion passkey list`, `uv run syrion passkey revoke ID` |
+| Approve or deny pending requests | http://localhost:8765/approvals/ (nothing proposes requests until Phase 2d adds the first tool) |
 | Verify the audit log hash chain | `uv run syrion audit verify` (add `--database PATH` for another file) |
 | Tests | `uv run pytest` |
 | Lint and format check | `uv run ruff check . && uv run ruff format --check .` |

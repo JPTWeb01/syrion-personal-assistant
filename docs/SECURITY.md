@@ -60,7 +60,8 @@ only submit an `OperationRequest` to the gateway.
 | `schema_version` | 1 |
 
 The request is serialized with the **JSON Canonicalization Scheme (RFC 8785)**. Its SHA-256 hash is
-the operation's identity and the WebAuthn challenge ([ADR-0011](decisions/0011-operation-canonicalization.md)).
+the operation's identity ([ADR-0011](decisions/0011-operation-canonicalization.md)). The WebAuthn
+challenge is the bundle hash of the operations being approved (§3.2).
 
 - The agent submits a proposal with the descriptive fields only. The **gateway** adds
   `schema_version`, `risk_tier` and `reversible` (declared by the tool), the timestamps and the
@@ -88,9 +89,16 @@ proposed ──► pending ──► approved ──► consumed ──► execu
   updated or deleted, so neither a bug nor a direct SQL write can skip a step or alter what was
   approved.
 
-- **Approve:** the owner's passkey signs the challenge. The runtime verifies the assertion against
-  its locally registered public key, the RP ID, the origin, the signature counter and the challenge,
-  and checks that the operation hash equals the pending request.
+- **Approve:** the owner's passkey, with user verification, signs the **bundle hash** of the
+  selected operations: the SHA-256 of their sorted hashes under the `syrion.approval-bundle` tag
+  ([ADR-0004](decisions/0004-passkey-signed-approvals.md), amended). One operation is a bundle of
+  one. The runtime rebuilds the bundle from its own records, then verifies the assertion against its
+  locally registered public key, the RP ID, the origin, the signature counter and that challenge.
+  In the same `BEGIN IMMEDIATE` transaction it checks that every item is still pending, unexpired
+  and has the shown hash, advances the counter conditionally and marks every item approved. Any
+  refusal rolls all of it back and is audited (`approval.refused`) for each item.
+- **Deny:** needs the dashboard session only, since it can only remove authority. The reason is
+  plain text of at most 256 characters.
 - **Consume:** one SQLite transaction (`BEGIN IMMEDIATE`) does
   `UPDATE approvals SET status='consumed' WHERE id=? AND status='approved' AND expires_at > now
   AND operation_hash=? AND agent_id=?`. Exactly one row must change, or nothing runs. This rules
@@ -112,9 +120,14 @@ are easier to spot.
 several **exact** operations from the **same agent**, such as reading three specific files. Rules:
 
 - Every item is shown in full, with its own hash, approval record and expiry.
-- The owner can deselect any item. The signature covers the hash of the list of selected items.
+- The owner can deselect any item. The signature covers the hash of the list of selected items, so
+  it cannot be reused for a larger, smaller or different selection.
+- At most 10 items per card, each listed once. Approval is all or nothing.
 - No wildcards, patterns, "all files in…", or "and future…".
 - **High-risk (R2) operations always get a card of their own.**
+
+The runtime enforces every rule above (same agent, R2 alone, the limit, exact hashes); the
+dashboard only groups the cards to match.
 
 ### 3.4 Risk tiers
 
