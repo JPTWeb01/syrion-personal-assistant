@@ -1,0 +1,78 @@
+"""FastAPI application factory."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from syrion_runtime import __version__
+from syrion_runtime.api.security import LocalOnlyMiddleware
+from syrion_runtime.settings import Settings, get_settings
+from syrion_runtime.storage.database import (
+    create_db_engine,
+    database_ok,
+    ensure_data_dir,
+    upgrade_to_head,
+)
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok", "degraded"]
+    version: str
+    database: Literal["ok", "down"]
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        ensure_data_dir(settings.data_dir)
+        upgrade_to_head(settings.database_url)
+        engine = create_db_engine(settings.database_url)
+        app.state.engine = engine
+        try:
+            yield
+        finally:
+            engine.dispose()
+
+    app = FastAPI(
+        title="Syrion Runtime",
+        version=__version__,
+        lifespan=lifespan,
+        # Interactive docs would be one more page reachable from the browser; the OpenAPI schema
+        # is exported to packages/contracts instead.
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    if settings.allowed_origins:
+        # Only explicitly configured origins (e.g. the dashboard dev server). The runtime's own
+        # origin is same-origin and needs no CORS. Methods widen as later phases add endpoints.
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.allowed_origins,
+            allow_methods=["GET"],
+            allow_headers=[],
+            allow_credentials=False,
+        )
+    # Added last so it runs first: foreign Host/Origin is rejected before anything else.
+    app.add_middleware(
+        LocalOnlyMiddleware,
+        allowed_hosts=settings.allowed_hosts,
+        allowed_origins=settings.effective_origins,
+    )
+
+    @app.get("/api/health", response_model=HealthResponse, operation_id="getHealth")
+    def health(request: Request) -> HealthResponse:
+        db = "ok" if database_ok(request.app.state.engine) else "down"
+        return HealthResponse(
+            status="ok" if db == "ok" else "degraded", version=__version__, database=db
+        )
+
+    return app
