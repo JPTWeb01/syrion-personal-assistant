@@ -16,6 +16,7 @@ stop. ``syrion-tray`` starts it without a console window and logs to ``tray.log`
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -157,9 +158,16 @@ def roots_add(settings: Settings, path: str, *, restricted: bool) -> int:
     return EXIT_OK
 
 
-def roots_list(settings: Settings) -> int:
+def roots_list(settings: Settings, *, as_json: bool = False) -> int:
     with _root_store(settings) as store:
         roots = store.active()
+    if as_json:
+        # For scripts such as scripts/windows/Set-SyrionAccess.ps1 (ADR-0017).
+        listed = [
+            {"id": r.id, "path": r.path, "classification": r.classification.value} for r in roots
+        ]
+        print(json.dumps(listed))
+        return EXIT_OK
     if not roots:
         print("No roots yet. Run `syrion roots add PATH` to allow a folder.")
         return EXIT_OK
@@ -308,7 +316,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="never readable, even with an approval (for a folder inside an allowed one)",
     )
-    roots_commands.add_parser("list", help="list the active roots")
+    roots_list_command = roots_commands.add_parser("list", help="list the active roots")
+    roots_list_command.add_argument(
+        "--json", action="store_true", help="print the roots as JSON, for scripts"
+    )
     remove = roots_commands.add_parser("remove", help="stop using a root")
     remove.add_argument("root_id", help="the id shown by `syrion roots list`")
     stop_command = commands.add_parser(
@@ -340,7 +351,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.roots_command == "add":
             return roots_add(settings, args.path, restricted=args.restricted)
         if args.roots_command == "list":
-            return roots_list(settings)
+            return roots_list(settings, as_json=args.json)
         if args.roots_command == "remove":
             return roots_remove(settings, args.root_id)
     if args.command == "stop":

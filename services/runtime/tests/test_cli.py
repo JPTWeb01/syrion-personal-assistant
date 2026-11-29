@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sqlite3
 import sys
@@ -193,6 +194,13 @@ def test_roots_add_list_remove(
     listed = capsys.readouterr().out
     assert private_id in listed
     assert "RESTRICTED" in listed
+
+    assert main(["roots", "list", "--json"]) == EXIT_OK
+    as_json = json.loads(capsys.readouterr().out)
+    assert {(r["path"], r["classification"]) for r in as_json} == {
+        (str(vault.resolve()), "private"),
+        (str((vault / "private").resolve()), "restricted"),
+    }
 
     assert main(["roots", "remove", private_id]) == EXIT_OK
     assert "will fail when they run" in capsys.readouterr().out
