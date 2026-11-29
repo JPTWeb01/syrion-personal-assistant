@@ -123,6 +123,10 @@ class _OperationFields(BaseModel):
         return value
 
 
+OperationFields = _OperationFields
+"""What proposals and frozen requests share; a tool's validator reads only these fields."""
+
+
 class OperationProposal(_OperationFields):
     """Submitted by an agent. Carries no tier, expiry or nonce: the gateway sets those."""
 

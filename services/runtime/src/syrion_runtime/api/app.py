@@ -16,7 +16,7 @@ from syrion_runtime.api import auth as auth_api
 from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddleware
 from syrion_runtime.api.security import LocalOnlyMiddleware
 from syrion_runtime.auth import PasskeyApprovalVerifier, PasskeyAuth
-from syrion_runtime.gateway import PermissionGateway
+from syrion_runtime.gateway import PermissionGateway, ToolRegistry
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import (
     create_db_engine,
@@ -24,6 +24,9 @@ from syrion_runtime.storage.database import (
     ensure_data_dir,
     upgrade_to_head,
 )
+from syrion_runtime.tools.files import file_tools
+from syrion_runtime.tools.paths import PathPolicy
+from syrion_runtime.tools.roots import RootStore
 
 
 class HealthResponse(BaseModel):
@@ -43,8 +46,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.engine = engine
         auth = PasskeyAuth(engine, rp_id=settings.rp_id, origins=settings.webauthn_origins)
         app.state.auth = auth
-        # No tools are registered yet (Phase 2d adds the first), so nothing can be proposed here.
-        app.state.gateway = PermissionGateway(engine, verifier=PasskeyApprovalVerifier(auth))
+        roots = RootStore(engine, protected=[settings.data_dir])
+        app.state.roots = roots
+        policy = PathPolicy(roots.views, protected=roots.protected)
+        # The tools are registered, but no HTTP route proposes or executes: agents arrive in
+        # Phase 3 and call the gateway in-process.
+        app.state.gateway = PermissionGateway(
+            engine,
+            registry=ToolRegistry(file_tools(policy)),
+            verifier=PasskeyApprovalVerifier(auth),
+        )
         try:
             yield
         finally:

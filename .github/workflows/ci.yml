@@ -48,6 +48,30 @@ jobs:
           uv export --frozen --no-emit-project --all-groups --format requirements-txt -o "$RUNNER_TEMP/req.txt" -q
           uv run pip-audit -r "$RUNNER_TEMP/req.txt" --no-deps --disable-pip --strict
 
+  # The runtime runs on the owner's Windows PC, and the file tools use Windows APIs (handles,
+  # junctions, final paths) that the Linux job cannot exercise.
+  runtime-windows:
+    name: Runtime (Python, Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: services/runtime
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: services/runtime/uv.lock
+      - name: Install
+        run: uv sync --locked
+      - name: Type check
+        run: uv run mypy
+      - name: Tests
+        run: uv run pytest
+
   contracts:
     name: Contracts (OpenAPI drift)
     runs-on: ubuntu-latest

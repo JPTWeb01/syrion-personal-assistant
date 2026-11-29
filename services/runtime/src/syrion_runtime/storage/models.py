@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -207,3 +208,34 @@ class Session(Base):
     expires_at: Mapped[int] = mapped_column(Integer)  # absolute limit (8 hours)
     ended_at: Mapped[int | None] = mapped_column(Integer)
     end_reason: Mapped[str | None] = mapped_column(String(32))
+
+
+# -- allowed folders for file tools (SECURITY §4, migration 0005) --------------------------------
+
+ROOT_CLASSIFICATIONS = ("private", "restricted")
+
+
+class Root(Base):
+    """A folder file tools may use (PRIVATE) or must never touch (RESTRICTED). Added and removed
+    only at the PC with ``syrion roots``; removed rows are kept, never deleted."""
+
+    __tablename__ = "roots"
+    __table_args__ = (
+        CheckConstraint(
+            _in("classification", ROOT_CLASSIFICATIONS), name="ck_roots_classification"
+        ),
+        CheckConstraint("removed_at IS NULL OR removed_at >= created_at", name="ck_roots_removed"),
+        Index(
+            "ux_roots_active_path",
+            "path_key",
+            unique=True,
+            sqlite_where=text("removed_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    path: Mapped[str] = mapped_column(String(1024))  # canonical, as the OS reports it
+    path_key: Mapped[str] = mapped_column(String(1024))  # case-folded on Windows, for uniqueness
+    classification: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[int] = mapped_column(Integer)  # Unix seconds, UTC
+    removed_at: Mapped[int | None] = mapped_column(Integer)

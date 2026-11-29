@@ -179,8 +179,10 @@ available only on the local dashboard.
 
 - Runs as a dedicated **standard (non-admin) Windows account**, started by Task Scheduler at logon.
 - **Filesystem access is enforced twice:** by NTFS ACLs (the account can read only granted
-  folders) and by the gateway's path policy (canonical path, no `..`, symlink, junction or ADS
-  escapes, allowlisted roots only).
+  folders) and by the gateway's path policy (ADR-0014): canonical paths only, inside roots the
+  owner adds with `syrion roots add`, checked on the opened handle so a symlink, junction, hard link
+  or short name can't lead elsewhere, and checked again just before execution. RESTRICTED roots and
+  the runtime's data folder are never readable.
 - Secrets are stored in Windows Credential Manager under the runtime account, outside any folder a
   tool can read.
 - No general shell tool. Commands exist only as specific allowlisted tools with fixed executables

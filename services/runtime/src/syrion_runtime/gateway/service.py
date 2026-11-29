@@ -28,8 +28,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql.dml import Update
 
 from syrion_runtime.audit.chain import MAX_ACTOR, append_event
-from syrion_runtime.canonical import MAX_BUNDLE_ITEMS, CanonicalError, bundle_hash, sha256_hex
-from syrion_runtime.gateway.errors import ApprovalError, ProposalError
+from syrion_runtime.canonical import (
+    MAX_BUNDLE_ITEMS,
+    CanonicalError,
+    bundle_hash,
+    canonical_bytes,
+    sha256_hex,
+)
+from syrion_runtime.gateway.errors import ApprovalError, ExecutionError, ProposalError
 from syrion_runtime.gateway.operation import (
     AGENT_ID_PATTERN,
     DEFAULT_TTL,
@@ -475,10 +481,46 @@ class PermissionGateway:
                     ),
                 )
 
-    def mark_executed(self, approval_id: str, result_hash: str) -> None:
+    def execute(self, approval_id: str, operation_hash: str, agent_id: str) -> dict[str, Any]:
+        """Consume an approval, run the frozen operation once, and record how it ended.
+
+        The tool's validator runs again on the frozen operation first, so a root removed or a file
+        swapped after approval is refused. Whatever happens after consumption, the approval is
+        finished as executed or failed and can never run again. The audit log records the result's
+        hash and size, never its content.
+        """
+        operation = self.consume(approval_id, operation_hash, agent_id)
+        tool = self._registry.get(operation.tool)
+        try:
+            if tool is None:
+                raise ExecutionError("unknown_tool", operation.tool)
+            tool.validate(operation)
+            result = tool.execute(operation)
+            encoded = canonical_bytes(result)
+        except ExecutionError as error:
+            self.mark_failed(approval_id, error.code)
+            raise
+        except ValueError as error:  # the tool's refusals, FileRefused among them
+            code = str(getattr(error, "code", "tool_error"))
+            self.mark_failed(approval_id, code)
+            raise ExecutionError(code, str(error)) from error
+        except Exception:
+            self.mark_failed(approval_id, "tool_error")
+            raise
+        self.mark_executed(approval_id, sha256_hex(encoded), result_bytes=len(encoded))
+        return result
+
+    def mark_executed(
+        self, approval_id: str, result_hash: str, *, result_bytes: int | None = None
+    ) -> None:
         if not _is_sha256_hex(result_hash):
             raise ValueError("result_hash must be a lowercase SHA-256 hex digest")
-        self._finish(approval_id, ApprovalStatus.EXECUTED, result_hash=result_hash)
+        self._finish(
+            approval_id,
+            ApprovalStatus.EXECUTED,
+            result_hash=result_hash,
+            result_bytes=result_bytes,
+        )
 
     def mark_failed(self, approval_id: str, reason: str) -> None:
         self._finish(approval_id, ApprovalStatus.FAILED, reason=_check_reason(reason))
@@ -685,9 +727,14 @@ class PermissionGateway:
         status: ApprovalStatus,
         *,
         result_hash: str | None = None,
+        result_bytes: int | None = None,
         reason: str | None = None,
     ) -> None:
-        data = {"result_hash": result_hash} if result_hash is not None else {"reason": reason}
+        data: dict[str, Any] = (
+            {"result_hash": result_hash} if result_hash is not None else {"reason": reason}
+        )
+        if result_bytes is not None:
+            data["result_bytes"] = result_bytes
         with self._refusals_audited("finish", RUNTIME, approval_id, None):
             now = self._now()
             changed = self._transition(

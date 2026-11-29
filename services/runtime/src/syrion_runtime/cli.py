@@ -1,7 +1,8 @@
-"""Owner command line: ``uv run syrion audit verify`` and ``uv run syrion passkey ...``.
+"""Owner command line: ``syrion audit verify``, ``syrion passkey ...``, ``syrion roots ...``.
 
 Adding a passkey needs a one-time code from this command, so it needs a shell on this PC. That is
-also the recovery path when every passkey is lost (SECURITY §7).
+also the recovery path when every passkey is lost (SECURITY §7). The folders file tools may read
+are chosen here too, never from the dashboard or by an agent.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from syrion_runtime.audit.chain import verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
+from syrion_runtime.tools.roots import Classification, RootError, RootStore
 
 EXIT_OK = 0
 EXIT_BROKEN = 1
@@ -116,6 +118,59 @@ def passkey_revoke(settings: Settings, passkey_id: str) -> int:
     return EXIT_OK
 
 
+@contextmanager
+def _root_store(settings: Settings) -> Iterator[RootStore]:
+    ensure_data_dir(settings.data_dir)
+    upgrade_to_head(settings.database_url)
+    engine = create_db_engine(settings.database_url)
+    try:
+        yield RootStore(engine, protected=[settings.data_dir])
+    finally:
+        engine.dispose()
+
+
+def roots_add(settings: Settings, path: str, *, restricted: bool) -> int:
+    classification = Classification.RESTRICTED if restricted else Classification.PRIVATE
+    with _root_store(settings) as store:
+        try:
+            root = store.add(path, classification)
+        except RootError as error:
+            print(f"Not added ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    print(f"Added {classification.value.upper()} root {root.id}")
+    print(f"  {root.path}")
+    if restricted:
+        print("Nothing inside it can be read, even with an approval.")
+    else:
+        print("Agents may ask to read inside it; each read still needs your passkey approval.")
+    return EXIT_OK
+
+
+def roots_list(settings: Settings) -> int:
+    with _root_store(settings) as store:
+        roots = store.active()
+    if not roots:
+        print("No roots yet. Run `syrion roots add PATH` to allow a folder.")
+        return EXIT_OK
+    for root in roots:
+        print(f"{root.id}  {root.classification.value.upper():<10}  added {_when(root.created_at)}")
+        print(f"{'':32}  {root.path}")
+    return EXIT_OK
+
+
+def roots_remove(settings: Settings, root_id: str) -> int:
+    with _root_store(settings) as store:
+        try:
+            root = store.remove(root_id)
+        except RootError:
+            print(f"No active root with id {root_id}.", file=sys.stderr)
+            return EXIT_BROKEN
+    print(f"Removed {root.classification.value.upper()} root {root.id}")
+    print(f"  {root.path}")
+    print("Approvals already granted inside it will fail when they run.")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="syrion", description="Syrion owner tools")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -134,6 +189,18 @@ def build_parser() -> argparse.ArgumentParser:
     passkey_commands.add_parser("list", help="list passkeys")
     revoke = passkey_commands.add_parser("revoke", help="revoke a passkey and end its sessions")
     revoke.add_argument("passkey_id", help="the id shown by `syrion passkey list`")
+    roots = commands.add_parser("roots", help="folders file tools may read")
+    roots_commands = roots.add_subparsers(dest="roots_command", required=True)
+    add = roots_commands.add_parser("add", help="allow a folder (or forbid one with --restricted)")
+    add.add_argument("path", help="an existing folder")
+    add.add_argument(
+        "--restricted",
+        action="store_true",
+        help="never readable, even with an approval (for a folder inside an allowed one)",
+    )
+    roots_commands.add_parser("list", help="list the active roots")
+    remove = roots_commands.add_parser("remove", help="stop using a root")
+    remove.add_argument("root_id", help="the id shown by `syrion roots list`")
     return parser
 
 
@@ -150,6 +217,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return passkey_list(settings)
         if args.passkey_command == "revoke":
             return passkey_revoke(settings, args.passkey_id)
+    if args.command == "roots":
+        settings = get_settings()
+        if args.roots_command == "add":
+            return roots_add(settings, args.path, restricted=args.restricted)
+        if args.roots_command == "list":
+            return roots_list(settings)
+        if args.roots_command == "remove":
+            return roots_remove(settings, args.root_id)
     return EXIT_UNAVAILABLE  # pragma: no cover - argparse rejects anything else
 
 

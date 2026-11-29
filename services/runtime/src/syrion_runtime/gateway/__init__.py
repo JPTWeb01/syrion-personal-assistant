@@ -1,8 +1,14 @@
 """Permission Gateway (SECURITY §3). Agents submit OperationProposals here and nowhere else."""
 
 from syrion_runtime.canonical import CanonicalError, bundle_hash
-from syrion_runtime.gateway.errors import ApprovalError, GatewayError, ProposalError
+from syrion_runtime.gateway.errors import (
+    ApprovalError,
+    ExecutionError,
+    GatewayError,
+    ProposalError,
+)
 from syrion_runtime.gateway.operation import (
+    OperationFields,
     OperationProposal,
     OperationRequest,
     Provenance,
@@ -15,7 +21,7 @@ from syrion_runtime.gateway.service import (
     PermissionGateway,
 )
 from syrion_runtime.gateway.status import ApprovalStatus
-from syrion_runtime.gateway.tools import ToolRegistry, ToolSpec
+from syrion_runtime.gateway.tools import Executor, ParamValidator, ToolRegistry, ToolSpec
 from syrion_runtime.gateway.verifier import ApprovalVerifier, RejectAllVerifier
 
 __all__ = [
@@ -25,9 +31,13 @@ __all__ = [
     "ApprovalStatus",
     "ApprovalVerifier",
     "CanonicalError",
+    "ExecutionError",
+    "Executor",
     "GatewayError",
+    "OperationFields",
     "OperationProposal",
     "OperationRequest",
+    "ParamValidator",
     "PendingApproval",
     "PermissionGateway",
     "ProposalError",

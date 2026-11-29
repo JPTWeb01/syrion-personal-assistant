@@ -9,6 +9,7 @@ from sqlalchemy import Connection
 
 from syrion_runtime.gateway import (
     ApprovalError,
+    OperationFields,
     OperationProposal,
     OperationRequest,
     PendingApproval,
@@ -51,11 +52,11 @@ def evidence_for(*operation_hashes: str) -> dict[str, str]:
     return {"signed": bundle_hash(list(operation_hashes))}
 
 
-def _accept(_proposal: OperationProposal) -> None:
+def _accept(_proposal: OperationFields) -> None:
     return None
 
 
-def _small_reads_only(proposal: OperationProposal) -> None:
+def _small_reads_only(proposal: OperationFields) -> None:
     if proposal.params.get("max_bytes", 0) > 1_000_000:
         raise ValueError("max_bytes too large")
 

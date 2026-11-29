@@ -148,8 +148,17 @@ memory or results unless that transfer is itself an approved operation.
 - Allowlist only. Each tool declares: parameter JSON Schema, risk tier, data classes touched,
   reversibility, side effects, and the allowlisted roots or hosts it may use.
 - Parameters are validated before a card is shown and again before execution.
-- **Paths:** resolved to canonical absolute paths. Rejected if they contain `..`, cross a symlink or
-  junction outside an allowed root, use alternate data streams, use device names, or use UNC paths.
+- **Paths (ADR-0014):** a target must already be a canonical absolute path inside a PRIVATE root
+  the owner added with `syrion roots add`. Refused without touching the disk: `..` and `.`
+  segments, relative paths, UNC and `\\?\` / `\\.\` prefixes, alternate data streams, device
+  names, a trailing dot or space, reserved characters, anything inside a RESTRICTED root, and the
+  runtime's own data folder. The file is then opened without following links, and the opened
+  handle is refused if it is a link, has another hard link, or its final path differs from the
+  target (a junction, symlink, short name or mount point on the way). Reading and listing use that
+  same handle. The checks run at proposal and again after the approval is consumed.
+- **File tools (Phase 2d):** `files.read` (UTF-8 text, at most 1 MiB) and `files.list` (one level,
+  at most 500 entries, links shown but never followed). Both are R0 and take no parameters. No HTTP
+  route proposes or executes an operation; agents call the gateway in-process.
 - **URLs (web tools):** HTTPS only. Hosts are shown on the card. Private, loopback and link-local
   IP ranges are blocked after DNS resolution and again when connecting (SSRF and DNS rebinding
   protection). Redirect hops are revalidated.
@@ -175,6 +184,10 @@ purpose, and estimated cost. Each transmission is a separate R2 approval.
 | PUBLIC | General references, public docs | Approval per operation | Approval per transmission |
 | PRIVATE | Personal notes, career, projects, business | Approval per operation | Separate approval, highlighted |
 | RESTRICTED | Credentials, secrets, identity documents, confidential material | **Never**: blocked by policy, cannot be approved | **Never** |
+
+Today (Phase 2d) classification comes from roots: a folder added with `syrion roots add
+--restricted` is RESTRICTED, and file tools refuse it and leave it out of listings. Later phases add
+the rest of the rules below.
 
 Classification comes from folder rules (for example `Restricted/` folders and configured paths),
 note frontmatter (`classification: restricted`), and secret-pattern detection (keys and tokens). The
@@ -239,7 +252,8 @@ most restrictive applicable class wins.
   gateway rejected), `approval.approved`, `approval.denied`, `approval.cancelled`,
   `approval.expired`, `approval.consumed`, `approval.refused` (a refused approve, deny, cancel or
   consume, with the step and reason code), `approval.integrity_error`, `operation.executed` (with a
-  hash of the result) and `operation.failed`.
+  hash and the size of the result) and `operation.failed` (with a reason code).
+- **Roots (Phase 2d):** `root.added` and `root.removed`, with the root id and classification.
 - **Authentication events (Phase 2c):** `auth.enrollment_created`, `auth.enrollment_refused`,
   `auth.passkey_registered`, `auth.passkey_revoked` (with the number of sessions ended),
   `auth.login`, `auth.login_failed` (with a reason code), `auth.logout` and `auth.session_ended`
