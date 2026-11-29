@@ -22,3 +22,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0015](0015-emergency-stop.md) | A persisted emergency stop, checked inside every gateway transaction, resumed only with a passkey | Accepted |
 | [0016](0016-tray-and-hotkey.md) | Tray icon and Ctrl+Alt+Shift+S hotkey on plain Win32, with no new dependency | Accepted |
 | [0017](0017-runtime-account-and-acls.md) | The syrion-runtime account and its NTFS permissions, set by a script the owner runs | Accepted |
+| [0018](0018-llm-router-and-ollama.md) | One LLM router with a model registry, same-model retries only, and Ollama on loopback | Accepted |

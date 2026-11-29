@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     # The built dashboard (``npm run build`` in apps/dashboard), served at the runtime's own
     # origin so passkeys and the session cookie stay same-origin. Defaults to the repository build.
     dashboard_dir: Path | None = None
+    # Ollama on this PC. Only a loopback address is accepted (ADR-0018).
+    ollama_url: str = "http://127.0.0.1:11434"
+    # How long Ollama keeps a model loaded after a request (ARCHITECTURE §6: short, to free VRAM).
+    ollama_keep_alive: str = Field(default="5m", pattern=r"^(0|[1-9][0-9]{0,3}[smh])$")
 
     @field_validator("host")
     @classmethod
@@ -49,6 +53,13 @@ class Settings(BaseSettings):
         if not address.is_loopback:
             raise ValueError("host must be a loopback address (127.0.0.1 or ::1)")
         return value
+
+    @field_validator("ollama_url")
+    @classmethod
+    def _ollama_on_this_pc(cls, value: str) -> str:
+        from syrion_runtime.llm.ollama import check_loopback_url
+
+        return check_loopback_url(value)
 
     @property
     def database_path(self) -> Path:
