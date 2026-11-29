@@ -260,6 +260,10 @@ most restrictive applicable class wins.
   During a reply it checks the stop about every 0.5 s and closes the connection to Ollama, which
   stops generation, so the reply ends with `stopped`. A model that is still loading and has sent
   nothing yet notices the stop when it sends its first line.
+- **Resource guard (Phase 3b, ADR-0019):** before Ollama loads a model, the router checks free VRAM
+  and RAM. If they are too low, or can't be read, the request is refused with
+  `insufficient_resources` and nothing is sent. Syrion never switches to another model on its own
+  (ADR-0009); the refusal names the models that fit, and the owner chooses.
 
 ## 10. Audit log
 
@@ -287,7 +291,8 @@ most restrictive applicable class wins.
   challenges and public keys are never logged.
 - **Model usage (Phase 3a, ADR-0018)** is not an audit event. Each request through the LLM router
   adds a row to `llm_usage` with the provider, model, outcome, error code, token counts and timings.
-  The table has no column for prompts or replies.
+  The table has no column for prompts or replies. A request the resource guard refuses is sent
+  nowhere and adds no row.
 - **Added by later phases:** cloud transmissions (provider, model, payload hash, token count, cost),
   device pairing and revocation, and configuration changes.
 - Events hold identifiers, hashes, tool names, risk tiers and reason codes only: never operation

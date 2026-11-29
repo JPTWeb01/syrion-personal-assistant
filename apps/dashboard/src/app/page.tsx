@@ -1,6 +1,7 @@
 import { PendingApprovalsCount } from "@/components/approvals";
 import { PageHeader } from "@/components/page-header";
 import { RuntimeStatus } from "@/components/runtime-status";
+import { SystemStatusPanel } from "@/components/system-status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { DEMO_AGENTS } from "@/lib/demo-data";
@@ -37,6 +38,15 @@ export default function HomePage() {
               </li>
             ))}
           </ul>
+        </Card>
+
+        <Card className="space-y-3 md:col-span-2 xl:col-span-3">
+          <CardTitle>System</CardTitle>
+          <SystemStatusPanel />
+          <CardDescription>
+            Read from this PC and Ollama every 10 seconds. A reading that can&apos;t be taken shows
+            as unavailable, never as a guess.
+          </CardDescription>
         </Card>
       </div>
     </>

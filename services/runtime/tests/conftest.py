@@ -7,7 +7,22 @@ import pytest
 from fastapi.testclient import TestClient
 
 from syrion_runtime.api.app import create_app
+from syrion_runtime.hardware import HardwareMonitor
 from syrion_runtime.settings import Settings
+from tests.hardware.fakes import FakeHardware
+
+
+@pytest.fixture(autouse=True)
+def hardware(monkeypatch: pytest.MonkeyPatch) -> FakeHardware:
+    """Every runtime and CLI built in a test sees a fake PC with room for the default model.
+    Tests change the returned object to make the PC busy or unreadable."""
+    fake = FakeHardware()
+
+    def monitor(*, disk_path: Path) -> HardwareMonitor:
+        return HardwareMonitor(disk_path=disk_path, host=fake.host, gpu=fake.gpu, ttl_s=0)
+
+    monkeypatch.setattr("syrion_runtime.llm.factory.HardwareMonitor", monitor)
+    return fake
 
 
 @pytest.fixture

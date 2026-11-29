@@ -1,5 +1,5 @@
 """Owner command line: ``syrion audit verify``, ``passkey``, ``roots``, ``stop``, ``status``,
-``tray``, ``models``, ``ask``.
+``tray``, ``models``, ``ask``, ``system``.
 
 Adding a passkey needs a one-time code from this command, so it needs a shell on this PC. That is
 also the recovery path when every passkey is lost (SECURITY §7). The folders file tools may read
@@ -14,6 +14,7 @@ stop. ``syrion-tray`` starts it without a console window and logs to ``tray.log`
 
 ``syrion models`` shows the registered models and whether Ollama has them; ``syrion ask`` sends one
 message through the LLM router to the local model and streams the reply (ADR-0018).
+``syrion system`` shows what the PC has free and which models fit now (ADR-0019).
 """
 
 from __future__ import annotations
@@ -34,8 +35,9 @@ from syrion_runtime.audit.chain import verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
 from syrion_runtime.desktop.controller import HOTKEY_LABEL, TrayController
 from syrion_runtime.gateway.stop import EmergencyStops, InFlight, check_reason
-from syrion_runtime.llm import ChatMessage, ChatRequest, LLMError, LLMRouter
-from syrion_runtime.llm.factory import create_router
+from syrion_runtime.hardware import GIB, SystemSnapshot, Unavailable
+from syrion_runtime.llm import ChatMessage, ChatRequest, LLMError
+from syrion_runtime.llm.factory import LocalAI, create_local_ai
 from syrion_runtime.logging_setup import configure_logging
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
@@ -249,40 +251,114 @@ def status(settings: Settings) -> int:
 
 
 @contextmanager
-def _router(settings: Settings) -> Iterator[LLMRouter]:
+def _local_ai(settings: Settings) -> Iterator[LocalAI]:
     ensure_data_dir(settings.data_dir)
     upgrade_to_head(settings.database_url)
     engine = create_db_engine(settings.database_url)
-    router, ollama = create_router(settings, engine)
+    local = create_local_ai(settings, engine)
     try:
-        yield router
+        yield local
     finally:
-        ollama.close()
+        local.close()
         engine.dispose()
 
 
-def models(settings: Settings) -> int:
-    with _router(settings) as router:
-        health = router.health()["ollama"]
-        listed = router.models()
-    if health.ok:
-        print(f"Ollama {health.version or '(unknown version)'} at {settings.ollama_url}")
-    else:
-        print(f"Ollama is not reachable at {settings.ollama_url}: {health.detail}")
-    print()
-    print(f"{'MODEL':<30} {'CONTEXT':>7}  {'TOOLS':<5}  {'INSTALLED':<9}  ROLE")
+def _print_models(local: LocalAI) -> list[str]:
+    """The model table with whether each fits now; returns the models that are not installed."""
+    listed = local.router.models()
+    fits = local.guard.assess_all()
+    print(f"{'MODEL':<30} {'CONTEXT':>7}  {'TOOLS':<5}  {'INSTALLED':<9}  {'FITS NOW':<8}  ROLE")
+    notes = []
     for item in listed:
         spec = item.spec
         installed = {True: "yes", False: "NO", None: "?"}[item.installed]
+        fit = fits[spec.name]
+        fits_now = "loaded" if fit.loaded else ("yes" if fit.ok else "NO")
+        if not fit.ok:
+            notes.append(f"  {spec.name}: {fit.reason}")
         default = "  (default)" if item.default else ""
         tools = "yes" if spec.tools else "no"
-        columns = f"{spec.name:<30} {spec.num_ctx:>7}  {tools:<5}  {installed:<9}"
+        columns = f"{spec.name:<30} {spec.num_ctx:>7}  {tools:<5}  {installed:<9}  {fits_now:<8}"
         print(f"{columns}  {spec.role}{default}")
-    missing = [i.spec.name for i in listed if i.installed is False]
+    if notes:
+        print()
+        print("Does not fit now:")
+        for note in notes:
+            print(note)
+    return [i.spec.name for i in listed if i.installed is False]
+
+
+def models(settings: Settings) -> int:
+    with _local_ai(settings) as local:
+        health = local.router.health()["ollama"]
+        if health.ok:
+            print(f"Ollama {health.version or '(unknown version)'} at {settings.ollama_url}")
+        else:
+            print(f"Ollama is not reachable at {settings.ollama_url}: {health.detail}")
+        print()
+        missing = _print_models(local)
     if missing:
         print()
         print("Install a missing model with: ollama pull " + " ".join(missing))
     return EXIT_OK if health.ok else EXIT_UNAVAILABLE
+
+
+def _gib(value: int) -> str:
+    return f"{value / GIB:.1f} GiB"
+
+
+def _print_snapshot(snapshot: SystemSnapshot) -> None:
+    cpu, memory, disk, gpus = snapshot.cpu, snapshot.memory, snapshot.disk, snapshot.gpus
+    if isinstance(cpu, Unavailable):
+        print(f"{'CPU':<8} unavailable: {cpu.reason}")
+    else:
+        print(f"{'CPU':<8} {cpu.percent:.0f}% in use, {cpu.cores} logical cores")
+    if isinstance(memory, Unavailable):
+        print(f"{'RAM':<8} unavailable: {memory.reason}")
+    else:
+        print(f"{'RAM':<8} {_gib(memory.available_bytes)} free of {_gib(memory.total_bytes)}")
+    if isinstance(disk, Unavailable):
+        print(f"{'Disk':<8} unavailable: {disk.reason}")
+    else:
+        free, total = _gib(disk.free_bytes), _gib(disk.total_bytes)
+        print(f"{'Disk':<8} {free} free of {total} (data folder {disk.path})")
+    if isinstance(gpus, Unavailable):
+        print(f"{'GPU':<8} unavailable: {gpus.reason}")
+        return
+    for gpu in gpus.devices:
+        driver = f", driver {gpus.driver}" if gpus.driver else ""
+        label = f"GPU {gpu.index}"
+        print(f"{label:<8} {gpu.name}{driver}")
+        extra = ""
+        if gpu.utilization_percent is not None:
+            extra += f", load {gpu.utilization_percent}%"
+        if gpu.temperature_c is not None:
+            extra += f", {gpu.temperature_c} C"
+        free, total = _gib(gpu.memory_free_bytes), _gib(gpu.memory_total_bytes)
+        used = _gib(gpu.memory_used_bytes)
+        print(f"{'':<8} VRAM {free} free of {total} ({used} used){extra}")
+
+
+def system(settings: Settings) -> int:
+    with _local_ai(settings) as local:
+        _print_snapshot(local.monitor.snapshot())
+        health = local.router.health()["ollama"]
+        if not health.ok:
+            print(f"{'Ollama':<8} not reachable at {settings.ollama_url}: {health.detail}")
+        else:
+            loaded = local.guard.loaded_now()
+            if loaded is None:
+                held = "loaded models unknown"
+            elif loaded:
+                held = "loaded: " + ", ".join(
+                    f"{m.name} ({_gib(m.vram_bytes)} VRAM)" for m in loaded
+                )
+            else:
+                held = "no model loaded"
+            print(f"{'Ollama':<8} {health.version or '(unknown version)'}, {held}")
+        print()
+        _print_models(local)
+    return EXIT_OK
 
 
 def ask(settings: Settings, text: str, *, model: str | None, think: bool) -> int:
@@ -295,7 +371,8 @@ def ask(settings: Settings, text: str, *, model: str | None, think: bool) -> int
     except ValueError as error:
         print(f"Not sent: {error}", file=sys.stderr)
         return EXIT_BROKEN
-    with _router(settings) as router:
+    with _local_ai(settings) as local:
+        router = local.router
         try:
             spec = router.registry.get(model)
             print(f"[{spec.name} on {spec.provider}]", file=sys.stderr)
@@ -421,6 +498,7 @@ def build_parser() -> argparse.ArgumentParser:
     ask_command.add_argument("text", help="the message")
     ask_command.add_argument("--model", default=None, help="a registered model (see syrion models)")
     ask_command.add_argument("--think", action="store_true", help="reason first and show it")
+    commands.add_parser("system", help="show CPU, RAM, disk and GPU now, and which models fit")
     return parser
 
 
@@ -458,6 +536,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return models(get_settings())
     if args.command == "ask":
         return ask(get_settings(), args.text, model=args.model, think=args.think)
+    if args.command == "system":
+        return system(get_settings())
     return EXIT_UNAVAILABLE  # pragma: no cover - argparse rejects anything else
 
 

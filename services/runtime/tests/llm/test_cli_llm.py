@@ -13,9 +13,11 @@ import httpx2
 import pytest
 
 from syrion_runtime.cli import EXIT_BROKEN, EXIT_OK, EXIT_UNAVAILABLE, main
+from syrion_runtime.hardware import GIB, HardwareReadError
 from syrion_runtime.llm import OllamaProvider
 from syrion_runtime.llm.registry import INSTRUCT_4B
 from syrion_runtime.settings import Settings
+from tests.hardware.fakes import FakeHardware, gpus
 
 DONE = {"done": True, "done_reason": "stop", "prompt_eval_count": 9, "eval_count": 2}
 
@@ -34,7 +36,12 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 @pytest.fixture
 def ollama(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """A fake Ollama; tests change ``state`` to make it misbehave."""
-    state: dict[str, Any] = {"up": True, "bodies": [], "lines": [{"message": {"content": "hi!"}}]}
+    state: dict[str, Any] = {
+        "up": True,
+        "bodies": [],
+        "lines": [{"message": {"content": "hi!"}}],
+        "loaded": [],
+    }
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         if not state["up"]:
@@ -43,6 +50,8 @@ def ollama(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             return httpx2.Response(200, json={"version": "0.40.16"})
         if request.url.path == "/api/tags":
             return httpx2.Response(200, json={"models": [{"name": INSTRUCT_4B}]})
+        if request.url.path == "/api/ps":
+            return httpx2.Response(200, json={"models": state["loaded"]})
         state["bodies"].append(json.loads(request.content))
         lines = [*state["lines"], DONE]
         return httpx2.Response(200, content=b"".join(json.dumps(x).encode() + b"\n" for x in lines))
@@ -72,6 +81,25 @@ def test_models_lists_registry_and_install_state(
     assert " yes " in lines[INSTRUCT_4B]
     assert " NO " in lines["qwen3:8b"]
     assert "ollama pull qwen3:4b qwen3:8b gemma3:4b" in out
+    assert "FITS NOW" in out
+    assert "Does not fit now" not in out  # 6 GiB free: every model fits
+
+
+def test_models_shows_which_models_do_not_fit(
+    data_dir: Path,
+    ollama: dict[str, Any],
+    hardware: FakeHardware,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    hardware.gpu.status = gpus(free_gib=4.5)
+    assert main(["models"]) == EXIT_OK
+    out = capsys.readouterr().out
+    lines = {line.split()[0]: line for line in out.splitlines() if line.startswith("qwen3:")}
+    fits_column = 4  # model, context, tools, installed, fits now
+    assert lines[INSTRUCT_4B].split()[fits_column] == "yes"
+    assert lines["qwen3:8b"].split()[fits_column] == "NO"
+    assert "qwen3:8b: needs about 5.70 GiB of VRAM" in out
+    assert "only 4.50 GiB is free" in out
 
 
 def test_models_when_ollama_is_down(
@@ -167,3 +195,78 @@ def test_settings_keep_alive_format(tmp_path: Path) -> None:
     assert Settings(data_dir=tmp_path, ollama_keep_alive="0").ollama_keep_alive == "0"
     with pytest.raises(ValueError, match="ollama_keep_alive"):
         Settings(data_dir=tmp_path, ollama_keep_alive="-1")
+
+
+# -- the resource guard and syrion system (ADR-0019) ----------------------------------------------
+
+
+def test_ask_is_refused_when_the_model_does_not_fit(
+    data_dir: Path,
+    ollama: dict[str, Any],
+    hardware: FakeHardware,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    hardware.gpu.status = gpus(free_gib=3.5)  # gemma3:4b needs 3.2 GiB, the default 4.11 GiB
+    assert main(["ask", "q"]) == EXIT_UNAVAILABLE
+    err = capsys.readouterr().err
+    assert "insufficient_resources" in err
+    assert "gemma3:4b" in err  # named as fitting, never used instead (ADR-0009)
+    assert ollama["bodies"] == []
+    assert _usage(data_dir) == []
+
+
+def test_ask_is_refused_when_the_gpu_cannot_be_read(
+    data_dir: Path,
+    ollama: dict[str, Any],
+    hardware: FakeHardware,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    hardware.gpu.status = HardwareReadError("no NVIDIA driver could be used")
+    assert main(["ask", "q"]) == EXIT_UNAVAILABLE
+    err = capsys.readouterr().err
+    assert "GPU memory cannot be checked: no NVIDIA driver could be used" in err
+    assert ollama["bodies"] == []
+
+
+def test_ask_to_a_loaded_model_needs_no_room(
+    data_dir: Path,
+    ollama: dict[str, Any],
+    hardware: FakeHardware,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    hardware.gpu.status = gpus(free_gib=0.5)
+    ollama["loaded"] = [{"name": INSTRUCT_4B, "size": 4 * GIB, "size_vram": 4 * GIB}]
+    assert main(["ask", "q"]) == EXIT_OK
+    assert capsys.readouterr().out.strip() == "hi!"
+
+
+def test_system_prints_real_readings_and_fits(
+    data_dir: Path, ollama: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    ollama["loaded"] = [{"name": "gemma3:4b", "size": 3 * GIB, "size_vram": 3 * GIB}]
+    assert main(["system"]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "CPU      12% in use, 16 logical cores" in out
+    assert "RAM      16.0 GiB free of 48.0 GiB" in out
+    assert "Disk     500.0 GiB free of 1000.0 GiB" in out
+    assert "GPU 0    Fake RTX, driver 610.88" in out
+    assert "VRAM 6.0 GiB free of 8.0 GiB (2.0 GiB used), load 3%, 50 C" in out
+    assert "Ollama   0.40.16, loaded: gemma3:4b (3.0 GiB VRAM)" in out
+    assert "loaded" in next(line for line in out.splitlines() if line.startswith("gemma3:4b"))
+
+
+def test_system_says_unavailable_instead_of_numbers(
+    data_dir: Path,
+    ollama: dict[str, Any],
+    hardware: FakeHardware,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    hardware.gpu.status = HardwareReadError("no NVIDIA GPU was found")
+    hardware.host.cpu_status = RuntimeError("boom")
+    ollama["up"] = False
+    assert main(["system"]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "GPU      unavailable: no NVIDIA GPU was found" in out
+    assert "CPU      unavailable: the reading failed (RuntimeError)" in out
+    assert "RAM      16.0 GiB free" in out  # the other readings are still shown
+    assert "Ollama   not reachable" in out

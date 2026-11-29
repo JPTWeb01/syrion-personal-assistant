@@ -10,6 +10,7 @@ ErrorCode = Literal[
     "model_missing",  # in the registry, but not installed in the provider
     "capability_missing",  # e.g. tools asked of a model that cannot call them
     "context_too_long",  # the request does not fit the model's context window
+    "insufficient_resources",  # not enough free VRAM or RAM to load the model (ADR-0019)
     "unavailable",  # the provider cannot be reached
     "timeout",
     "circuit_open",  # too many recent failures; waiting before trying again

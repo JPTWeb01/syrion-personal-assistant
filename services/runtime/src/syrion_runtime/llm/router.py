@@ -1,7 +1,8 @@
 """The LLM router: the only code that talks to a model provider (ARCHITECTURE §7, ADR-0018).
 
-For every request it checks the model can do what is asked, honours the emergency stop and the
-provider's circuit breaker, retries a few times on the same provider and model when nothing has
+For every request it checks the model can do what is asked, honours the emergency stop, asks the
+resource guard whether the PC has room to load the model (ADR-0019), honours the provider's circuit
+breaker, retries a few times on the same provider and model when nothing has
 been produced yet, and records usage. It never sends a request to a different provider or model
 than the one checked (ADR-0009): a failure is reported to the caller, who decides what to do.
 """
@@ -49,6 +50,7 @@ class LLMRouter:
         *,
         usage: UsageLog | None = None,
         stopped: Callable[[], bool] = lambda: False,
+        guard: Callable[[ModelSpec], None] | None = None,
         retries: int = 2,
         backoff_s: float = 0.5,
         breaker: Callable[[], CircuitBreaker] = CircuitBreaker,
@@ -60,6 +62,7 @@ class LLMRouter:
         self._providers = dict(providers)
         self._usage = usage
         self._stopped = stopped
+        self._guard = guard
         self._retries = retries
         self._backoff = backoff_s
         self._breakers = {name: breaker() for name in self._providers}
@@ -104,6 +107,8 @@ class LLMRouter:
             raise LLMError("unavailable", f"the {spec.provider} provider is not configured")
         if self._stopped():
             raise LLMError("stopped", "the emergency stop is on; resume it in the dashboard")
+        if self._guard is not None:  # raises insufficient_resources; never picks another model
+            self._guard(spec)
         return self._run(spec, provider, request)
 
     def chat(self, request: ChatRequest) -> ChatResult:
