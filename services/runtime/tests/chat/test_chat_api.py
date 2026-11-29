@@ -1,0 +1,442 @@
+"""The dashboard chat: the WebSocket at /api/chat/ws and the history routes (ADR-0020)."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine
+from starlette.testclient import WebSocketTestSession
+from starlette.websockets import WebSocketDisconnect
+
+from syrion_runtime.api.app import create_app
+from syrion_runtime.audit.chain import iter_events
+from syrion_runtime.chat import ChatStore
+from syrion_runtime.llm import OllamaProvider
+from syrion_runtime.llm.registry import DEFAULT_MODELS, INSTRUCT_4B
+from syrion_runtime.settings import Settings
+from tests.auth.authenticator import SoftAuthenticator
+from tests.auth.test_api import BASE, JSON_ORIGIN, _enroll, _login
+from tests.hardware.fakes import FakeHardware, gpus
+
+WS = BASE.replace("http", "ws", 1) + "/api/chat/ws"
+ORIGIN = {"origin": BASE}
+
+
+def line(content: str = "", *, done: bool = False, **message: Any) -> str:
+    return json.dumps(
+        {"message": {"role": "assistant", "content": content, **message}, "done": done}
+    )
+
+
+def reply(*parts: str) -> list[Any]:
+    return [*(line(p) for p in parts), line(done=True)]
+
+
+class FakeOllama:
+    """Ollama's HTTP API. Each chat is answered by the next script: lines to stream, and Events
+    to wait on (a model still loading, or a pause between tokens)."""
+
+    def __init__(self) -> None:
+        self.scripts: list[list[Any]] = []
+        self.bodies: list[dict[str, Any]] = []
+        self.gates: list[threading.Event] = []
+        self.finished = threading.Event()
+
+    def gate(self) -> threading.Event:
+        event = threading.Event()
+        self.gates.append(event)
+        return event
+
+    def release(self) -> None:
+        for gate in self.gates:
+            gate.set()
+
+    def handler(self, request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        if path == "/api/version":
+            return httpx2.Response(200, json={"version": "0.40.16"})
+        if path == "/api/tags":
+            return httpx2.Response(200, json={"models": [{"name": m.name} for m in DEFAULT_MODELS]})
+        if path == "/api/ps":
+            return httpx2.Response(200, json={"models": []})
+        self.bodies.append(json.loads(request.content))
+        script = self.scripts.pop(0) if self.scripts else reply("ok")
+
+        def body() -> Iterator[bytes]:
+            try:
+                for item in script:
+                    if isinstance(item, threading.Event):
+                        assert item.wait(10), "a test gate was never released"
+                    else:
+                        yield (item + "\n").encode()
+            finally:
+                self.finished.set()
+
+        return httpx2.Response(200, content=body())
+
+
+@pytest.fixture
+def ollama(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeOllama]:
+    fake = FakeOllama()
+
+    def provider(url: str, **kwargs: Any) -> OllamaProvider:
+        return OllamaProvider(url, transport=httpx2.MockTransport(fake.handler), **kwargs)
+
+    monkeypatch.setattr("syrion_runtime.llm.factory.OllamaProvider", provider)
+    yield fake
+    fake.release()
+
+
+@pytest.fixture
+def api(settings: Settings, ollama: FakeOllama) -> Iterator[TestClient]:
+    with TestClient(create_app(settings), base_url=BASE) as client:
+        yield client
+
+
+@pytest.fixture
+def signed_in(api: TestClient) -> TestClient:
+    device = SoftAuthenticator()
+    _enroll(api, device)
+    assert _login(api, device).status_code == 200
+    return api
+
+
+def _store(api: TestClient) -> ChatStore:
+    store: ChatStore = api.app.state.chat  # type: ignore[attr-defined]
+    return store
+
+
+def _engine(api: TestClient) -> Engine:
+    engine: Engine = api.app.state.engine  # type: ignore[attr-defined]
+    return engine
+
+
+def _send(ws: WebSocketTestSession, content: str, **extra: Any) -> None:
+    ws.send_json({"type": "send", "content": content, **extra})
+
+
+def _until_done(ws: WebSocketTestSession) -> list[dict[str, Any]]:
+    frames: list[dict[str, Any]] = []
+    while True:
+        frame: dict[str, Any] = ws.receive_json()
+        frames.append(frame)
+        if frame["type"] in ("done", "refused"):
+            return frames
+
+
+def _text(frames: list[dict[str, Any]]) -> str:
+    return "".join(f["content"] for f in frames if f["type"] == "delta")
+
+
+# -- the handshake --------------------------------------------------------------------------------
+
+
+def test_the_socket_needs_a_session(api: TestClient) -> None:
+    with pytest.raises(WebSocketDisconnect) as closed, api.websocket_connect(WS, headers=ORIGIN):
+        pass
+    assert closed.value.code == 1008
+
+
+@pytest.mark.parametrize(
+    "headers", [{}, {"origin": "http://evil.example"}, {"origin": "null"}], ids=str
+)
+def test_the_socket_needs_our_origin(signed_in: TestClient, headers: dict[str, str]) -> None:
+    # A cross-site page gets the owner's cookie on a WebSocket handshake; only the Origin tells.
+    with (
+        pytest.raises(WebSocketDisconnect) as closed,
+        signed_in.websocket_connect(WS, headers=headers),
+    ):
+        pass
+    assert closed.value.code == 1008
+
+
+def test_a_session_that_ends_closes_the_socket(signed_in: TestClient) -> None:
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        assert signed_in.post("/api/auth/logout", json={}, headers=JSON_ORIGIN).status_code < 300
+        _send(ws, "hello")
+        assert ws.receive_json() == {"type": "error", "code": "unauthenticated"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+        assert closed.value.code == 1008
+    assert _store(signed_in).conversations() == []
+
+
+# -- a reply --------------------------------------------------------------------------------------
+
+
+def test_a_reply_streams_and_is_saved(signed_in: TestClient, ollama: FakeOllama) -> None:
+    ollama.scripts.append(reply("Hello", ", owner", "."))
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hi Syrion")
+        frames = _until_done(ws)
+    started, *_, done = frames
+    assert started["type"] == "started"
+    assert started["model"] == INSTRUCT_4B  # the default when none is chosen
+    assert started["seq"] == 1
+    assert started["context_messages"] == 0
+    assert _text(frames) == "Hello, owner."
+    assert done == {
+        "type": "done",
+        "status": "complete",
+        "seq": 2,
+        "error_code": None,
+        "detail": "",
+    }
+    summary, messages = _store(signed_in).get(started["conversation_id"])
+    assert summary.title == "Hi Syrion"
+    assert [(m.role, m.content, m.model, m.status) for m in messages] == [
+        ("user", "Hi Syrion", None, "complete"),
+        ("assistant", "Hello, owner.", INSTRUCT_4B, "complete"),
+    ]
+
+
+def test_a_follow_up_sends_the_history(signed_in: TestClient, ollama: FakeOllama) -> None:
+    ollama.scripts += [reply("Paris."), reply("About 2.1 million.")]
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Capital of France?")
+        conversation = _until_done(ws)[0]["conversation_id"]
+        _send(ws, "Population?", conversation_id=conversation)
+        frames = _until_done(ws)
+    assert frames[0]["conversation_id"] == conversation
+    assert frames[0]["context_messages"] == 2
+    assert [m["content"] for m in ollama.bodies[1]["messages"]] == [
+        "Capital of France?",
+        "Paris.",
+        "Population?",
+    ]
+    assert _store(signed_in).get(conversation)[0].messages == 4
+
+
+def test_the_chosen_model_is_used(signed_in: TestClient, ollama: FakeOllama) -> None:
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Summarise this", model="gemma3:4b")
+        frames = _until_done(ws)
+    assert frames[0]["model"] == "gemma3:4b"
+    assert ollama.bodies[0]["model"] == "gemma3:4b"
+
+
+def test_tool_calls_are_shown_not_run(signed_in: TestClient, ollama: FakeOllama) -> None:
+    call = {"function": {"name": "delete_file", "arguments": {"path": "C:/notes.txt"}}}
+    ollama.scripts.append([line(tool_calls=[call]), line(done=True)])
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Clean up my notes")
+        frames = _until_done(ws)
+    [shown] = [f for f in frames if f["type"] == "tool_calls"]
+    assert shown["calls"] == [{"name": "delete_file", "arguments": {"path": "C:/notes.txt"}}]
+    assert "tools" not in ollama.bodies[0]  # the chat offers the model no tools
+    assert len(ollama.bodies) == 1  # nothing was run and sent back
+    _, messages = _store(signed_in).get(frames[0]["conversation_id"])
+    assert messages[-1].tool_calls[0].name == "delete_file"
+    with _engine(signed_in).connect() as connection:
+        assert not [e for e in iter_events(connection) if e.type.startswith("tool.")]
+
+
+# -- refusals store nothing -----------------------------------------------------------------------
+
+
+def test_a_model_that_does_not_fit_is_refused_with_the_ones_that_do(
+    signed_in: TestClient, ollama: FakeOllama, hardware: FakeHardware
+) -> None:
+    hardware.gpu.status = gpus(free_gib=3.5)
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hello")
+        [refused] = _until_done(ws)
+    assert refused["type"] == "refused"
+    assert refused["code"] == "insufficient_resources"
+    assert "gemma3:4b" in refused["detail"]  # the one that fits now
+    assert ollama.bodies == []
+    assert _store(signed_in).conversations() == []  # the owner still has their text to resend
+
+
+def test_an_unknown_model_is_refused(signed_in: TestClient, ollama: FakeOllama) -> None:
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hello", model="llama-unknown")
+        [refused] = _until_done(ws)
+    assert refused["code"] == "unknown_model"
+    assert _store(signed_in).conversations() == []
+
+
+def test_while_stopped_nothing_is_sent(signed_in: TestClient, ollama: FakeOllama) -> None:
+    signed_in.app.state.stops.engage("dashboard")  # type: ignore[attr-defined]
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hello")
+        [refused] = _until_done(ws)
+    assert refused["code"] == "stopped"
+    assert ollama.bodies == []
+    assert _store(signed_in).conversations() == []
+
+
+def test_an_unknown_conversation_is_refused(signed_in: TestClient) -> None:
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hello", conversation_id="0" * 32)
+        [refused] = _until_done(ws)
+    assert refused == {"type": "refused", "code": "not_found", "detail": ""}
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        "not json",
+        json.dumps(["send"]),
+        json.dumps({"type": "shout"}),
+        json.dumps({"type": "send", "content": ""}),
+        json.dumps({"type": "send", "content": "hi", "conversation_id": "../etc"}),
+    ],
+)
+def test_malformed_frames_are_answered_not_fatal(signed_in: TestClient, frame: str) -> None:
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        ws.send_text(frame)
+        assert ws.receive_json() == {"type": "error", "code": "invalid_frame"}
+        _send(ws, "still here?")
+        assert _until_done(ws)[-1]["status"] == "complete"
+
+
+# -- stopping a reply -----------------------------------------------------------------------------
+
+
+def test_stop_ends_a_reply_and_keeps_what_arrived(
+    signed_in: TestClient, ollama: FakeOllama
+) -> None:
+    pause = ollama.gate()
+    ollama.scripts.append([line("The first"), line(" part"), pause, *reply(" never seen")])
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Tell me a long story")
+        assert ws.receive_json()["type"] == "started"
+        assert ws.receive_json()["content"] == "The first"
+        assert ws.receive_json()["content"] == " part"
+        ws.send_json({"type": "stop"})
+        done = ws.receive_json()
+        assert (done["type"], done["status"]) == ("done", "stopped")
+        pause.set()
+        _send(ws, "Shorter, please", conversation_id=None)
+        assert _until_done(ws)[-1]["status"] == "complete"  # the chat carries on
+    assert ollama.finished.wait(5)
+    [first, _] = _store(signed_in).conversations()[::-1]
+    _, messages = _store(signed_in).get(first.id)
+    assert (messages[-1].content, messages[-1].status) == ("The first part", "stopped")
+
+
+def test_a_second_message_while_replying_is_busy(signed_in: TestClient, ollama: FakeOllama) -> None:
+    pause = ollama.gate()
+    ollama.scripts.append([line("Thinking"), pause, *reply("...")])
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "First")
+        assert ws.receive_json()["type"] == "started"
+        assert ws.receive_json()["type"] == "delta"
+        _send(ws, "Second")
+        assert ws.receive_json() == {"type": "error", "code": "busy"}
+        pause.set()
+        assert _until_done(ws)[-1]["status"] == "complete"
+    assert len(ollama.bodies) == 1
+
+
+def test_the_emergency_stop_ends_a_reply_while_the_model_loads(
+    signed_in: TestClient, ollama: FakeOllama
+) -> None:
+    loading = ollama.gate()  # Ollama sends nothing until the model is in memory
+    ollama.scripts.append([loading, *reply("too late")])
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hello")
+        started = ws.receive_json()
+        assert started["type"] == "started"
+        began = time.monotonic()
+        signed_in.app.state.stops.engage("hotkey")  # type: ignore[attr-defined]
+        done = ws.receive_json()
+        assert time.monotonic() - began < 3  # within the 0.5 s poll, not when loading ends
+        assert (done["type"], done["status"]) == ("done", "stopped")
+        loading.set()
+    assert ollama.finished.wait(5)  # the worker read again, saw the cancel and hung up
+    _, messages = _store(signed_in).get(started["conversation_id"])
+    assert (messages[-1].content, messages[-1].status) == ("", "stopped")
+
+
+def test_closing_the_chat_stops_the_reply(signed_in: TestClient, ollama: FakeOllama) -> None:
+    pause = ollama.gate()
+    ollama.scripts.append([line("Half"), pause, *reply(" and the rest")])
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hello")
+        started = ws.receive_json()
+        assert ws.receive_json()["content"] == "Half"
+    pause.set()
+    assert ollama.finished.wait(5)
+    for _ in range(50):
+        _, messages = _store(signed_in).get(started["conversation_id"])
+        if len(messages) == 2:
+            break
+        time.sleep(0.05)
+    assert (messages[-1].content, messages[-1].status) == ("Half", "stopped")
+
+
+def test_a_failed_reply_is_kept_with_its_code(signed_in: TestClient, ollama: FakeOllama) -> None:
+    ollama.scripts.append([line("Par"), json.dumps({"error": "out of memory"})])
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hello")
+        frames = _until_done(ws)
+    done = frames[-1]
+    assert (done["status"], done["error_code"]) == ("error", "provider_error")
+    assert "out of memory" in done["detail"]
+    _, messages = _store(signed_in).get(frames[0]["conversation_id"])
+    assert (messages[-1].content, messages[-1].error_code) == ("Par", "provider_error")
+
+
+# -- history routes -------------------------------------------------------------------------------
+
+
+def _chat(api: TestClient, *texts: str) -> str:
+    conversation: str | None = None
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        for text in texts:
+            _send(ws, text, conversation_id=conversation)
+            conversation = _until_done(ws)[0]["conversation_id"]
+    assert conversation is not None
+    return conversation
+
+
+def test_history_list_read_and_delete(signed_in: TestClient) -> None:
+    first = _chat(signed_in, "first", "again")
+    second = _chat(signed_in, "second")
+    listed = signed_in.get("/api/chat/conversations").json()["conversations"]
+    assert [(c["id"], c["messages"]) for c in listed] == [(second, 2), (first, 4)]
+    detail = signed_in.get(f"/api/chat/conversations/{first}").json()
+    assert [m["content"] for m in detail["messages"]][::2] == ["first", "again"]
+    assert detail["messages"][1]["model"] == INSTRUCT_4B
+
+    deleted = signed_in.post(
+        f"/api/chat/conversations/{first}/delete", json={}, headers=JSON_ORIGIN
+    )
+    assert deleted.json() == {"conversations": 1, "messages": 4}
+    assert signed_in.get(f"/api/chat/conversations/{first}").status_code == 404
+    again = signed_in.post(f"/api/chat/conversations/{first}/delete", json={}, headers=JSON_ORIGIN)
+    assert (again.status_code, again.json()) == (404, {"error": "not_found"})
+
+
+def test_delete_all_needs_confirmation(signed_in: TestClient) -> None:
+    _chat(signed_in, "one")
+    _chat(signed_in, "two")
+    path = "/api/chat/conversations/delete-all"
+    assert signed_in.post(path, json={}, headers=JSON_ORIGIN).status_code == 422
+    assert signed_in.post(path, json={"confirm": False}, headers=JSON_ORIGIN).status_code == 422
+    response = signed_in.post(path, json={"confirm": True}, headers=JSON_ORIGIN)
+    assert response.json() == {"conversations": 2, "messages": 4}
+    assert signed_in.get("/api/chat/conversations").json() == {"conversations": []}
+
+
+def test_deletes_need_our_origin(signed_in: TestClient) -> None:
+    conversation = _chat(signed_in, "keep")
+    for path, body in [
+        (f"/api/chat/conversations/{conversation}/delete", {}),
+        ("/api/chat/conversations/delete-all", {"confirm": True}),
+    ]:
+        assert signed_in.post(path, json=body).status_code == 403
+    assert len(signed_in.get("/api/chat/conversations").json()["conversations"]) == 1
+
+
+def test_a_bad_conversation_id_is_rejected(signed_in: TestClient) -> None:
+    assert signed_in.get("/api/chat/conversations/not-an-id").status_code == 422
