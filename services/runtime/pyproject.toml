@@ -26,6 +26,7 @@ dev = [
 
 [project.scripts]
 syrion-runtime = "syrion_runtime.__main__:main"
+syrion = "syrion_runtime.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -50,6 +51,7 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
 "migrations/**" = ["N999"]
+"src/syrion_runtime/cli.py" = ["T201"]  # a command-line tool reports by printing
 
 [tool.mypy]
 python_version = "3.13"

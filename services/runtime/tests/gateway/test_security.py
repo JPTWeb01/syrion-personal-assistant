@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine, text
 
+from syrion_runtime.audit import iter_events, verify_chain
+from syrion_runtime.canonical import canonical_bytes, sha256_hex
 from syrion_runtime.gateway import (
     ApprovalError,
     ApprovalStatus,
@@ -19,7 +21,6 @@ from syrion_runtime.gateway import (
     PermissionGateway,
     ToolRegistry,
 )
-from syrion_runtime.gateway.canonical import canonical_bytes, sha256_hex
 from syrion_runtime.storage.database import create_db_engine
 
 from .support import FakeClock, FakeVerifier, evidence_for, make_proposal, propose_and_approve
@@ -172,6 +173,17 @@ def test_s07_concurrent_consumption_succeeds_exactly_once(
     assert len(successes) == 1
     assert refusals == ["invalid_state"] * (workers - 1)
     assert _status(gateway, pending.approval_id) is ApprovalStatus.CONSUMED
+
+    # One consumption and every refusal landed in a single intact chain.
+    check = create_db_engine(database_url)
+    try:
+        with check.connect() as connection:
+            types = [event.type for event in iter_events(connection)]
+            assert verify_chain(connection).ok
+    finally:
+        check.dispose()
+    assert types.count("approval.consumed") == 1
+    assert types.count("approval.refused") == workers - 1
 
 
 # -- S-08 and S-13 -----------------------------------------------------------------------------

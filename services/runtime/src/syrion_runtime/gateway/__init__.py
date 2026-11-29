@@ -1,6 +1,6 @@
 """Permission Gateway (SECURITY §3). Agents submit OperationProposals here and nowhere else."""
 
-from syrion_runtime.gateway.canonical import CanonicalError, bundle_hash
+from syrion_runtime.canonical import CanonicalError, bundle_hash
 from syrion_runtime.gateway.errors import ApprovalError, GatewayError, ProposalError
 from syrion_runtime.gateway.operation import (
     OperationProposal,
