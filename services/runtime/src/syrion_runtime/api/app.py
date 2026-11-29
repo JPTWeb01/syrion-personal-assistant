@@ -11,7 +11,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from syrion_runtime import __version__
+from syrion_runtime.api import auth as auth_api
+from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddleware
 from syrion_runtime.api.security import LocalOnlyMiddleware
+from syrion_runtime.auth import PasskeyAuth
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import (
     create_db_engine,
@@ -36,6 +39,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         upgrade_to_head(settings.database_url)
         engine = create_db_engine(settings.database_url)
         app.state.engine = engine
+        app.state.auth = PasskeyAuth(
+            engine, rp_id=settings.rp_id, origins=settings.webauthn_origins
+        )
         try:
             yield
         finally:
@@ -51,16 +57,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
+    app.state.post_origins = frozenset(o.lower().rstrip("/") for o in settings.effective_origins)
     if settings.allowed_origins:
-        # Only explicitly configured origins (e.g. the dashboard dev server). The runtime's own
-        # origin is same-origin and needs no CORS. Methods widen as later phases add endpoints.
+        # Only explicitly configured origins (the dashboard dev server). The runtime's own origin
+        # is same-origin and needs no CORS. Credentials let the dev server use the session cookie.
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.allowed_origins,
-            allow_methods=["GET"],
-            allow_headers=[],
-            allow_credentials=False,
+            allow_methods=["GET", "POST"],
+            allow_headers=["content-type"],
+            allow_credentials=True,
         )
+    app.add_middleware(SecurityHeadersMiddleware)
     # Added last so it runs first: foreign Host/Origin is rejected before anything else.
     app.add_middleware(
         LocalOnlyMiddleware,
@@ -75,4 +83,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             status="ok" if db == "ok" else "degraded", version=__version__, database=db
         )
 
+    auth_api.install(app)
+    dashboard = settings.dashboard_path
+    if dashboard is not None:
+        # Mounted last, so every /api route above wins.
+        app.mount("/", DashboardFiles(dashboard, settings.port), name="dashboard")
     return app

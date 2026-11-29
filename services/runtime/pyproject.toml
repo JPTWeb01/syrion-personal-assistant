@@ -13,6 +13,7 @@ dependencies = [
     "sqlalchemy>=2.0.44",
     "alembic>=1.17",
     "rfc8785>=0.1.4",
+    "webauthn==3.0.1",
 ]
 
 [dependency-groups]

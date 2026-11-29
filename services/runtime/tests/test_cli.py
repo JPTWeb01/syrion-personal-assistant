@@ -1,9 +1,11 @@
-"""``syrion audit verify``."""
+"""``syrion audit verify`` and ``syrion passkey``."""
 
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -96,3 +98,65 @@ def test_usage_errors_exit_nonzero() -> None:
     with pytest.raises(SystemExit) as raised:
         main(["audit"])
     assert raised.value.code == 2
+
+
+# -- syrion passkey ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    from syrion_runtime.settings import get_settings
+
+    path = tmp_path / "data"
+    monkeypatch.setenv("SYRION_DATA_DIR", str(path))
+    get_settings.cache_clear()
+    yield path
+    get_settings.cache_clear()
+
+
+def _enrolled_passkey(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> str:
+    from syrion_runtime.auth import PasskeyAuth
+    from tests.auth.authenticator import SoftAuthenticator
+
+    assert main(["passkey", "enroll"]) == EXIT_OK
+    code = re.search(r"One-time code: (\S+)", capsys.readouterr().out)
+    assert code is not None
+    engine = create_db_engine(f"sqlite:///{(data_dir / 'syrion.db').as_posix()}")
+    try:
+        auth = PasskeyAuth(engine, rp_id="localhost", origins=["http://localhost:8765"])
+        ceremony = auth.begin_registration(code.group(1))
+        device = SoftAuthenticator()
+        passkey = auth.finish_registration(
+            ceremony.challenge_id, device.register(ceremony.options), "Laptop"
+        )
+    finally:
+        engine.dispose()
+    return passkey.id
+
+
+def test_enroll_prints_a_code_and_where_to_use_it(
+    data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["passkey", "enroll"]) == EXIT_OK
+    output = capsys.readouterr().out
+    assert re.search(r"One-time code: [0-9A-Z]{5}-[0-9A-Z]{5}\n", output)
+    assert "http://localhost:8765/enroll/" in output
+    assert "two passkeys" in output
+    assert (data_dir / "syrion.db").is_file()  # created and migrated on first use
+
+
+def test_list_and_revoke(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["passkey", "list"]) == EXIT_OK
+    assert "No passkeys yet" in capsys.readouterr().out
+    passkey_id = _enrolled_passkey(data_dir, capsys)
+    assert main(["passkey", "list"]) == EXIT_OK
+    listed = capsys.readouterr().out
+    assert passkey_id in listed
+    assert "active" in listed
+    assert main(["passkey", "revoke", passkey_id]) == EXIT_OK  # the CLI may revoke the last one
+    revoked = capsys.readouterr().out
+    assert "Sessions ended: 0" in revoked
+    assert "No active passkeys remain" in revoked
+    assert main(["passkey", "revoke", passkey_id]) == EXIT_BROKEN
+    assert "No active passkey" in capsys.readouterr().err
+    assert main(["audit", "verify"]) == EXIT_OK

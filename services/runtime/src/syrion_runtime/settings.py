@@ -10,6 +10,7 @@ import ipaddress
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -17,6 +18,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 def _default_data_dir() -> Path:
     return Path.home() / ".syrion"
+
+
+# services/runtime/src/syrion_runtime/settings.py -> the repository root
+_REPO_DASHBOARD = Path(__file__).resolve().parents[4] / "apps" / "dashboard" / "out"
 
 
 class Settings(BaseSettings):
@@ -29,6 +34,9 @@ class Settings(BaseSettings):
     # Origins allowed to call the API from a browser. The dashboard dev server is added only when
     # explicitly configured.
     allowed_origins: list[str] = Field(default_factory=list)
+    # The built dashboard (``npm run build`` in apps/dashboard), served at the runtime's own
+    # origin so passkeys and the session cookie stay same-origin. Defaults to the repository build.
+    dashboard_dir: Path | None = None
 
     @field_validator("host")
     @classmethod
@@ -60,6 +68,23 @@ class Settings(BaseSettings):
     def effective_origins(self) -> frozenset[str]:
         own = {f"http://127.0.0.1:{self.port}", f"http://localhost:{self.port}"}
         return frozenset({*own, *self.allowed_origins})
+
+    @property
+    def rp_id(self) -> str:
+        """The WebAuthn relying party. Passkeys are bound to it, so it must never change."""
+        return "localhost"
+
+    @property
+    def webauthn_origins(self) -> list[str]:
+        """Origins a passkey ceremony may come from: this runtime on ``localhost``, plus any
+        configured ``localhost`` dev server. ``127.0.0.1`` cannot use the ``localhost`` RP ID."""
+        extra = sorted(o for o in self.allowed_origins if urlsplit(o).hostname == self.rp_id)
+        return [f"http://{self.rp_id}:{self.port}", *extra]
+
+    @property
+    def dashboard_path(self) -> Path | None:
+        path = self.dashboard_dir or _REPO_DASHBOARD
+        return path if (path / "index.html").is_file() else None
 
 
 @lru_cache
