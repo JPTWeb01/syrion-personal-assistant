@@ -31,6 +31,7 @@ STATUS = {
     "expired": 409,
     "invalid_state": 409,
     "integrity_error": 500,
+    "stopped": 423,  # an emergency stop is active
 }
 
 

@@ -17,6 +17,8 @@ Run from this folder. [uv](https://docs.astral.sh/uv/) installs Python 3.13 and 
 | List or revoke passkeys | `uv run syrion passkey list`, `uv run syrion passkey revoke ID` |
 | Allow a folder for file tools | `uv run syrion roots add PATH` (add `--restricted` for a folder inside it that must never be read) |
 | List or remove allowed folders | `uv run syrion roots list`, `uv run syrion roots remove ID` |
+| Emergency stop (cancels pending requests, blocks new ones) | `uv run syrion stop` (add `--reason TEXT`), or the Stop button in the dashboard. Resume in the dashboard with your passkey |
+| Check whether a stop is on | `uv run syrion status` |
 | Approve or deny pending requests | http://localhost:8765/approvals/ (agents propose requests from Phase 3) |
 | Verify the audit log hash chain | `uv run syrion audit verify` (add `--database PATH` for another file) |
 | Tests | `uv run pytest` |

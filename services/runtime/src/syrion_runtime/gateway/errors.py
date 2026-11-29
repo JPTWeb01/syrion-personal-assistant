@@ -10,6 +10,7 @@ ProposalCode = Literal[
     "invalid_params",
     "too_large",
     "duplicate",
+    "stopped",
 ]
 
 ApprovalCode = Literal[
@@ -23,6 +24,7 @@ ApprovalCode = Literal[
     "invalid_bundle",
     "mixed_agents",
     "high_risk_bundled",
+    "stopped",
 ]
 
 

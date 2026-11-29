@@ -13,6 +13,9 @@ export type Approval = Schemas["ApprovalResponse"];
 export type ApprovalItem = Schemas["ApprovalItemModel"];
 export type BundleOptions = Schemas["BundleOptionsResponse"];
 export type ApproveResponse = Schemas["ApproveResponse"];
+export type StopStatus = Schemas["StopStatusResponse"];
+export type EngageResponse = Schemas["EngageResponse"];
+export type ResumeOptions = Schemas["ResumeOptionsResponse"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -97,6 +100,12 @@ export const api = {
       operation_hash: item.operation_hash,
       reason,
     }),
+  stopStatus: () => request<StopStatus>("GET", "/api/stop"),
+  engageStop: (reason?: string) =>
+    request<EngageResponse>("POST", "/api/stop", reason ? { reason } : {}),
+  resumeOptions: () => request<ResumeOptions>("POST", "/api/stop/resume/options"),
+  resume: (stop_id: string, credential: unknown) =>
+    request<void>("POST", "/api/stop/resume", { stop_id, credential }),
 };
 
 const MESSAGES: Record<string, string> = {
@@ -122,13 +131,23 @@ const APPROVAL_MESSAGES: Record<string, string> = {
   mixed_agents: "One card can only hold requests from one agent.",
   high_risk_bundled: "High-risk requests must be approved one at a time.",
   invalid_bundle: "Select between 1 and 10 requests.",
+  stopped: "The emergency stop is on. Nothing can be approved until you resume.",
+};
+
+/** Refusals from the emergency stop endpoints. */
+const STOP_MESSAGES: Record<string, string> = {
+  verification_failed: "The passkey signature didn't match this stop. Syrion is still stopped.",
+  not_stopped: "Syrion isn't stopped any more.",
+  stale_stop: "Syrion was stopped again since you started. Try resuming again.",
 };
 
 /** A sentence for the person, never the raw error. */
-export function describeError(error: unknown, context: "approval" | null = null): string {
+export function describeError(error: unknown, context: "approval" | "stop" | null = null): string {
   if (error instanceof ApiError) {
     const message =
-      (context === "approval" && APPROVAL_MESSAGES[error.code]) || MESSAGES[error.code];
+      (context === "approval" && APPROVAL_MESSAGES[error.code]) ||
+      (context === "stop" && STOP_MESSAGES[error.code]) ||
+      MESSAGES[error.code];
     return message ?? `The runtime refused (${error.code}).`;
   }
   if (error instanceof DOMException && error.name === "NotAllowedError")

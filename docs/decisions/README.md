@@ -19,3 +19,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0012](0012-audit-chain-format.md) | Hash-chained audit events, written in the same transaction | Accepted |
 | [0013](0013-local-passkey-login.md) | Local dashboard login with passkeys, enrolled from the CLI | Accepted |
 | [0014](0014-file-tool-path-policy.md) | File tools read through checked handles, inside roots the owner adds at the PC | Accepted |
+| [0015](0015-emergency-stop.md) | A persisted emergency stop, checked inside every gateway transaction, resumed only with a passkey | Accepted |

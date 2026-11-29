@@ -238,6 +238,15 @@ most restrictive applicable class wins.
   operations that could not be cancelled; and records the stop in the audit log.
 - **Resume** requires a deliberate passkey-signed action. Restarting the runtime does not clear the
   flag.
+- **Built (Phase 2d-2a, ADR-0015):** the stop is a row in `emergency_stops`. The gateway checks it
+  inside the transaction of propose, approve and consume, and again before running a consumed
+  operation, so nothing slips past a stop. A refused step gets the code `stopped`. Triggers today:
+  `uv run syrion stop [--reason TEXT]` at the PC (no login) and the Stop button in the local
+  dashboard (session). The tray icon and hotkey follow in 2d-2b, the remote dashboard in Phase 3.
+  Engaging cancels pending and approved requests in the same transaction. Running operations are
+  listed but not yet interrupted. Resume signs a `syrion.resume` challenge naming the stop's id, so
+  an approval signature, or a signature for an earlier stop, can't end it. There is no command-line
+  resume. `uv run syrion status` shows whether a stop is on.
 
 ## 10. Audit log
 
@@ -254,13 +263,17 @@ most restrictive applicable class wins.
   consume, with the step and reason code), `approval.integrity_error`, `operation.executed` (with a
   hash and the size of the result) and `operation.failed` (with a reason code).
 - **Roots (Phase 2d):** `root.added` and `root.removed`, with the root id and classification.
+- **Emergency stop (Phase 2d):** `stop.engaged` (source, number cancelled, number in flight),
+  `stop.repeated`, `stop.resumed` and `stop.resume_refused` (with a code), plus one
+  `approval.cancelled` with reason `emergency_stop` for each cancelled request. The stop reason is
+  not logged.
 - **Authentication events (Phase 2c):** `auth.enrollment_created`, `auth.enrollment_refused`,
   `auth.passkey_registered`, `auth.passkey_revoked` (with the number of sessions ended),
   `auth.login`, `auth.login_failed` (with a reason code), `auth.logout` and `auth.session_ended`
   (idle, expired or revoked). Failures are logged with actor `unknown-client`; codes, tokens,
   challenges and public keys are never logged.
 - **Added by later phases:** cloud transmissions (provider, model, payload hash, token count, cost),
-  stops and resumes, device pairing and revocation, and configuration changes.
+  device pairing and revocation, and configuration changes.
 - Events hold identifiers, hashes, tool names, risk tiers and reason codes only: never operation
   parameters, targets, file content, secrets or passkey material. Malformed identifiers from a
   caller are replaced (`invalid-agent-id`, or left empty) rather than written to the log. Event

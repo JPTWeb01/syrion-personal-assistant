@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { StopBanner, StopButton, StopProvider } from "@/components/emergency-stop";
 import { SessionMenu, SessionProvider } from "@/components/session";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { NAV_ITEMS, isActive } from "@/lib/nav";
@@ -18,20 +19,72 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <SessionProvider>
-      <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_1fr]">
-        <a
-          href="#main"
-          className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
-        >
-          Skip to content
-        </a>
+      <StopProvider>
+        <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_1fr]">
+          <a
+            href="#main"
+            className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+          >
+            Skip to content
+          </a>
 
-        <aside className="hidden border-r bg-surface lg:flex lg:flex-col">
-          <div className="flex h-16 items-center px-5">
-            <Brand />
+          <aside className="hidden border-r bg-surface lg:flex lg:flex-col">
+            <div className="flex h-16 items-center px-5">
+              <Brand />
+            </div>
+            <nav aria-label="Main" className="flex-1 px-3">
+              <ul className="space-y-1">
+                {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+                  const active = isActive(pathname, href);
+                  return (
+                    <li key={href}>
+                      <Link
+                        href={href}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-medium",
+                          active
+                            ? "bg-accent text-accent-foreground"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                      >
+                        <Icon className="size-4" aria-hidden="true" />
+                        {label}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+          </aside>
+
+          <div className="flex min-w-0 flex-col">
+            <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b bg-background/95 px-4 backdrop-blur sm:px-6">
+              <div className="lg:hidden">
+                <Brand />
+              </div>
+              <div className="ml-auto flex items-center gap-2">
+                <StopButton />
+                <SessionMenu />
+                <ThemeToggle />
+              </div>
+            </header>
+            <StopBanner />
+
+            <main
+              id="main"
+              tabIndex={-1}
+              className="flex-1 px-4 pt-6 pb-24 sm:px-6 lg:px-8 lg:pb-10"
+            >
+              <div className="mx-auto w-full max-w-6xl">{children}</div>
+            </main>
           </div>
-          <nav aria-label="Main" className="flex-1 px-3">
-            <ul className="space-y-1">
+
+          <nav
+            aria-label="Main"
+            className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
+          >
+            <ul className="grid grid-cols-5">
               {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
                 const active = isActive(pathname, href);
                 return (
@@ -40,13 +93,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                       href={href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-medium",
-                        active
-                          ? "bg-accent text-accent-foreground"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        "flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-medium",
+                        active ? "text-primary" : "text-muted-foreground hover:text-foreground",
                       )}
                     >
-                      <Icon className="size-4" aria-hidden="true" />
+                      <Icon className="size-5" aria-hidden="true" />
                       {label}
                     </Link>
                   </li>
@@ -54,50 +105,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               })}
             </ul>
           </nav>
-        </aside>
-
-        <div className="flex min-w-0 flex-col">
-          <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b bg-background/95 px-4 backdrop-blur sm:px-6">
-            <div className="lg:hidden">
-              <Brand />
-            </div>
-            <div className="ml-auto flex items-center gap-2">
-              <SessionMenu />
-              <ThemeToggle />
-            </div>
-          </header>
-
-          <main id="main" tabIndex={-1} className="flex-1 px-4 pt-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">
-            <div className="mx-auto w-full max-w-6xl">{children}</div>
-          </main>
         </div>
-
-        <nav
-          aria-label="Main"
-          className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
-        >
-          <ul className="grid grid-cols-5">
-            {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
-              const active = isActive(pathname, href);
-              return (
-                <li key={href}>
-                  <Link
-                    href={href}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-medium",
-                      active ? "text-primary" : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <Icon className="size-5" aria-hidden="true" />
-                    {label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      </div>
+      </StopProvider>
     </SessionProvider>
   );
 }

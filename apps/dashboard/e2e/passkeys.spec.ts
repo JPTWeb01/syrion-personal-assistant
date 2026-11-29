@@ -175,6 +175,49 @@ test("a high-risk request is approved on its own", async () => {
   await expect(page.getByText("Chain intact")).toBeVisible();
 });
 
+test("the Stop button stops everything until a passkey resumes it", async () => {
+  seedApprovals();
+  await page.goto("/approvals/");
+  await expect(page.getByText("roadmap.md").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  const banner = page.getByRole("region", { name: "Emergency stop is on" });
+  await expect(banner).toBeVisible();
+  await expect(banner.getByText(/from the dashboard\./)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+
+  // Pending requests were cancelled, and the banner follows the owner to every page.
+  await page.reload();
+  await expect(page.getByText("Nothing is waiting for your decision.")).toBeVisible();
+  await page.goto("/settings/");
+  await expect(banner).toBeVisible();
+
+  await banner.getByRole("button", { name: "Resume with passkey" }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+});
+
+test("a stop from the command line shows up in the dashboard", async () => {
+  execFileSync("uv", ["run", "--locked", "syrion", "stop", "--reason", "testing the stop"], {
+    cwd: RUNTIME_DIR,
+    env: { ...process.env, ...RUNTIME_ENV },
+    encoding: "utf8",
+  });
+  await page.goto("/");
+  const banner = page.getByRole("region", { name: "Emergency stop is on" });
+  await expect(banner.getByText(/from the command line\./)).toBeVisible();
+  await expect(banner.getByText("Reason: testing the stop")).toBeVisible();
+  await banner.getByRole("button", { name: "Resume with passkey" }).click();
+  await expect(banner).toHaveCount(0);
+
+  await page.goto("/audit/");
+  const table = page.getByRole("table");
+  await expect(table.getByText("stop.engaged", { exact: true })).toHaveCount(2);
+  await expect(table.getByText("stop.resumed", { exact: true })).toHaveCount(2);
+  await page.getByRole("button", { name: "Verify chain" }).click();
+  await expect(page.getByText("Chain intact")).toBeVisible();
+});
+
 test("signing out ends the session", async () => {
   await page.goto("/settings/");
   await page.getByRole("button", { name: "Sign out" }).click();
