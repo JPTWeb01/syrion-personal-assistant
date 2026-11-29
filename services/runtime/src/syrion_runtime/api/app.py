@@ -13,10 +13,11 @@ from pydantic import BaseModel
 from syrion_runtime import __version__
 from syrion_runtime.api import approvals as approvals_api
 from syrion_runtime.api import auth as auth_api
+from syrion_runtime.api import stop as stop_api
 from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddleware
 from syrion_runtime.api.security import LocalOnlyMiddleware
 from syrion_runtime.auth import PasskeyApprovalVerifier, PasskeyAuth
-from syrion_runtime.gateway import PermissionGateway, ToolRegistry
+from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import (
     create_db_engine,
@@ -49,12 +50,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         roots = RootStore(engine, protected=[settings.data_dir])
         app.state.roots = roots
         policy = PathPolicy(roots.views, protected=roots.protected)
+        verifier = PasskeyApprovalVerifier(auth)
+        app.state.stops = EmergencyStops(engine, verifier=verifier)
         # The tools are registered, but no HTTP route proposes or executes: agents arrive in
         # Phase 3 and call the gateway in-process.
         app.state.gateway = PermissionGateway(
             engine,
             registry=ToolRegistry(file_tools(policy)),
-            verifier=PasskeyApprovalVerifier(auth),
+            verifier=verifier,
         )
         try:
             yield
@@ -99,6 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     auth_api.install(app)
     approvals_api.install(app)
+    stop_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

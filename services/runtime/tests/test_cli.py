@@ -1,4 +1,4 @@
-"""``syrion audit verify`` and ``syrion passkey``."""
+"""``syrion audit verify``, ``passkey``, ``roots``, ``stop`` and ``status``."""
 
 from __future__ import annotations
 
@@ -219,3 +219,65 @@ def test_roots_changes_are_audited(
     capsys.readouterr()
     assert main(["audit", "verify"]) == EXIT_OK
     assert "OK: 1 events" in capsys.readouterr().out
+
+
+# -- syrion stop / status (SECURITY §9) ---------------------------------------------------------
+
+
+def test_stop_and_status(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["status"]) == EXIT_OK
+    assert "no emergency stop" in capsys.readouterr().out
+
+    assert main(["stop", "--reason", "agent misbehaving"]) == EXIT_OK
+    stopped = capsys.readouterr().out
+    assert "EMERGENCY STOP engaged" in stopped
+    assert "Cancelled 0" in stopped
+    assert "passkey" in stopped
+
+    assert main(["status"]) == EXIT_OK
+    status = capsys.readouterr().out
+    assert "STOPPED since" in status
+    assert "from cli" in status
+    assert "agent misbehaving" in status
+
+    assert main(["stop"]) == EXIT_OK
+    assert "Already stopped" in capsys.readouterr().out
+
+
+def test_stop_lists_what_was_already_running(
+    data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from syrion_runtime.gateway import PermissionGateway, ToolRegistry
+    from tests.gateway.support import READ_TOOL, FakeVerifier, propose_and_approve
+
+    url = f"sqlite:///{(data_dir / 'syrion.db').as_posix()}"
+    data_dir.mkdir()
+    upgrade_to_head(url)
+    engine = create_db_engine(url)
+    try:
+        gateway = PermissionGateway(
+            engine, registry=ToolRegistry([READ_TOOL]), verifier=FakeVerifier()
+        )
+        running = propose_and_approve(gateway, target="C:\\Vault\\running.md")
+        gateway.consume(running.approval_id, running.operation_hash, "research")
+        propose_and_approve(gateway, target="C:\\Vault\\waiting.md")
+    finally:
+        engine.dispose()
+    assert main(["stop"]) == EXIT_OK
+    output = capsys.readouterr().out
+    assert "Cancelled 1" in output
+    assert f"{running.approval_id}  test.read  agent research" in output
+
+
+def test_stop_refuses_a_bad_reason(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["stop", "--reason", "x" * 300]) == EXIT_BROKEN
+    assert "Not stopped" in capsys.readouterr().err
+    assert main(["status"]) == EXIT_OK
+    assert "no emergency stop" in capsys.readouterr().out
+
+
+def test_there_is_no_command_line_resume() -> None:
+    with pytest.raises(SystemExit):
+        main(["resume"])
+    with pytest.raises(SystemExit):
+        main(["stop", "--resume"])

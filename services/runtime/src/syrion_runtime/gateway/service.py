@@ -8,6 +8,10 @@ it is refused, a separate read works out why, so the reason never decides the ou
 Every state change writes its audit event in the same transaction (SECURITY §10), so a change is
 never committed without its record. Refused steps are recorded in a transaction of their own.
 Audit events carry identifiers, hashes and reason codes only, never parameters or content.
+
+While an emergency stop is active (gateway.stop), propose, approve and consume are refused with the
+code "stopped". The check runs inside the same transaction as the change, so a stop that commits
+first always wins. Deny, cancel and expiry stay available: they only take authority away.
 """
 
 from __future__ import annotations
@@ -46,6 +50,7 @@ from syrion_runtime.gateway.operation import (
     OperationRequest,
 )
 from syrion_runtime.gateway.status import ApprovalStatus
+from syrion_runtime.gateway.stop import active_stop_id
 from syrion_runtime.gateway.tools import ToolRegistry
 from syrion_runtime.gateway.verifier import ApprovalVerifier, RejectAllVerifier
 from syrion_runtime.storage.models import Approval, Operation
@@ -197,6 +202,8 @@ class PermissionGateway:
             raise
 
     def _propose(self, proposal: OperationProposal) -> PendingApproval:
+        if self.stopped():  # before the validator touches the disk; checked again below
+            raise ProposalError("stopped")
         tool = self._registry.get(proposal.tool)
         if tool is None:
             raise ProposalError("unknown_tool", proposal.tool)
@@ -229,6 +236,8 @@ class PermissionGateway:
 
         try:
             with self._engine.begin() as connection:
+                if active_stop_id(connection) is not None:
+                    raise ProposalError("stopped")
                 connection.execute(
                     insert(Operation).values(
                         hash=operation_hash,
@@ -289,6 +298,8 @@ class PermissionGateway:
         bundle = _bundle_of(items)
         now = self._now()
         with self._engine.connect() as connection:
+            if active_stop_id(connection) is not None:
+                raise ApprovalError("stopped")
             try:
                 self._check_selection(connection, items, now)
             except _ExpiredError:
@@ -307,6 +318,8 @@ class PermissionGateway:
             now = self._now()
             try:
                 with self._engine.begin() as connection:
+                    if active_stop_id(connection) is not None:
+                        raise ApprovalError("stopped")
                     self._check_selection(connection, items, now)
                     approver = self._verifier.verify(connection, bundle, evidence)
                     if not 1 <= len(approver) <= MAX_ACTOR or not approver.isprintable():
@@ -418,6 +431,8 @@ class PermissionGateway:
     ) -> OperationRequest | None:
         """The atomic step. Raising _IntegrityError rolls the consumption back."""
         with self._engine.begin() as connection:
+            if active_stop_id(connection) is not None:
+                raise ApprovalError("stopped")
             result = connection.execute(
                 update(Approval)
                 .where(
@@ -492,6 +507,8 @@ class PermissionGateway:
         operation = self.consume(approval_id, operation_hash, agent_id)
         tool = self._registry.get(operation.tool)
         try:
+            if self.stopped():  # a stop that committed after the consumption
+                raise ExecutionError("stopped")
             if tool is None:
                 raise ExecutionError("unknown_tool", operation.tool)
             tool.validate(operation)
@@ -544,6 +561,11 @@ class PermissionGateway:
         return len(expired)
 
     # -- read --------------------------------------------------------------------------------
+
+    def stopped(self) -> bool:
+        """Whether an emergency stop is active."""
+        with self._engine.connect() as connection:
+            return active_stop_id(connection) is not None
 
     def list_pending(self) -> list[PendingApproval]:
         """Pending, unexpired operations for the approval cards, soonest deadline first.

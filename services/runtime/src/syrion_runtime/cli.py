@@ -1,8 +1,12 @@
-"""Owner command line: ``syrion audit verify``, ``syrion passkey ...``, ``syrion roots ...``.
+"""Owner command line: ``syrion audit verify``, ``passkey``, ``roots``, ``stop``, ``status``.
 
 Adding a passkey needs a one-time code from this command, so it needs a shell on this PC. That is
 also the recovery path when every passkey is lost (SECURITY §7). The folders file tools may read
 are chosen here too, never from the dashboard or by an agent.
+
+``syrion stop`` engages the emergency stop straight in the database, so it works even when the
+runtime is hung. It needs no passkey, because stopping only takes authority away. There is no
+command to resume: resuming needs a passkey signature in the dashboard (SECURITY §9).
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from sqlalchemy import create_engine, inspect
 
 from syrion_runtime.audit.chain import verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
+from syrion_runtime.gateway.stop import EmergencyStops, InFlight, check_reason
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
 from syrion_runtime.tools.roots import Classification, RootError, RootStore
@@ -171,6 +176,58 @@ def roots_remove(settings: Settings, root_id: str) -> int:
     return EXIT_OK
 
 
+@contextmanager
+def _stops(settings: Settings) -> Iterator[EmergencyStops]:
+    ensure_data_dir(settings.data_dir)
+    upgrade_to_head(settings.database_url)
+    engine = create_db_engine(settings.database_url)
+    try:
+        yield EmergencyStops(engine)
+    finally:
+        engine.dispose()
+
+
+def _print_in_flight(in_flight: list[InFlight]) -> None:
+    if not in_flight:
+        return
+    print(f"{len(in_flight)} operation(s) were already running and could not be cancelled:")
+    for item in in_flight:
+        print(f"  {item.approval_id}  {item.tool}  agent {item.agent_id}")
+
+
+def stop(settings: Settings, reason: str | None) -> int:
+    try:
+        reason = check_reason(reason)
+    except ValueError as error:
+        print(f"Not stopped: {error}", file=sys.stderr)
+        return EXIT_BROKEN
+    with _stops(settings) as stops:
+        result = stops.engage("cli", reason)
+    if result.already_stopped:
+        print(f"Already stopped (stop {result.stop_id}). Nothing new was cancelled.")
+    else:
+        print(f"EMERGENCY STOP engaged (stop {result.stop_id}).")
+        print(f"Cancelled {result.cancelled} pending or approved operation(s).")
+    _print_in_flight(result.in_flight)
+    print("Nothing can be proposed, approved or run until you resume with a passkey in the")
+    print("dashboard. Restarting the runtime does not clear the stop.")
+    return EXIT_OK
+
+
+def status(settings: Settings) -> int:
+    with _stops(settings) as stops:
+        state = stops.status()
+    if state is None:
+        print("Running: no emergency stop is active.")
+        return EXIT_OK
+    print(f"STOPPED since {_when(state.engaged_at)} (stop {state.stop_id}, from {state.source}).")
+    if state.reason:
+        print(f"  Reason: {state.reason}")
+    _print_in_flight(state.in_flight)
+    print("Resume with a passkey in the dashboard.")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="syrion", description="Syrion owner tools")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -201,6 +258,11 @@ def build_parser() -> argparse.ArgumentParser:
     roots_commands.add_parser("list", help="list the active roots")
     remove = roots_commands.add_parser("remove", help="stop using a root")
     remove.add_argument("root_id", help="the id shown by `syrion roots list`")
+    stop_command = commands.add_parser(
+        "stop", help="emergency stop: cancel pending work and refuse new operations"
+    )
+    stop_command.add_argument("--reason", default=None, help="a note shown in the dashboard")
+    commands.add_parser("status", help="show whether an emergency stop is active")
     return parser
 
 
@@ -225,6 +287,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return roots_list(settings)
         if args.roots_command == "remove":
             return roots_remove(settings, args.root_id)
+    if args.command == "stop":
+        return stop(get_settings(), args.reason)
+    if args.command == "status":
+        return status(get_settings())
     return EXIT_UNAVAILABLE  # pragma: no cover - argparse rejects anything else
 
 

@@ -239,3 +239,33 @@ class Root(Base):
     classification: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[int] = mapped_column(Integer)  # Unix seconds, UTC
     removed_at: Mapped[int | None] = mapped_column(Integer)
+
+
+# -- emergency stop (SECURITY §9, migration 0006) -----------------------------------------------
+
+STOP_SOURCES = ("cli", "dashboard", "tray", "hotkey")
+
+
+class EmergencyStop(Base):
+    """One row per emergency stop. The row with no resumed_at is the active stop; triggers allow at
+    most one, refuse deleting rows and allow only one change to a row: its resume. A resume is
+    signed for one stop id, so it can never end a later stop."""
+
+    __tablename__ = "emergency_stops"
+    __table_args__ = (
+        CheckConstraint(_in("source", STOP_SOURCES), name="ck_emergency_stops_source"),
+        CheckConstraint(
+            "(resumed_at IS NULL) = (resumed_by IS NULL)", name="ck_emergency_stops_resumed_pair"
+        ),
+        CheckConstraint(
+            "resumed_at IS NULL OR resumed_at >= engaged_at", name="ck_emergency_stops_resumed"
+        ),
+        Index("ix_emergency_stops_resumed", "resumed_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    source: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str | None] = mapped_column(String(256))
+    engaged_at: Mapped[int] = mapped_column(Integer)  # Unix seconds, UTC
+    resumed_at: Mapped[int | None] = mapped_column(Integer)
+    resumed_by: Mapped[str | None] = mapped_column(String(160))

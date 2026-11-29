@@ -21,6 +21,14 @@ from syrion_runtime.gateway.service import (
     PermissionGateway,
 )
 from syrion_runtime.gateway.status import ApprovalStatus
+from syrion_runtime.gateway.stop import (
+    EmergencyStops,
+    EngageResult,
+    InFlight,
+    StopError,
+    StopState,
+    resume_challenge,
+)
 from syrion_runtime.gateway.tools import Executor, ParamValidator, ToolRegistry, ToolSpec
 from syrion_runtime.gateway.verifier import ApprovalVerifier, RejectAllVerifier
 
@@ -31,9 +39,12 @@ __all__ = [
     "ApprovalStatus",
     "ApprovalVerifier",
     "CanonicalError",
+    "EmergencyStops",
+    "EngageResult",
     "ExecutionError",
     "Executor",
     "GatewayError",
+    "InFlight",
     "OperationFields",
     "OperationProposal",
     "OperationRequest",
@@ -44,7 +55,10 @@ __all__ = [
     "Provenance",
     "RejectAllVerifier",
     "RiskTier",
+    "StopError",
+    "StopState",
     "ToolRegistry",
     "ToolSpec",
     "bundle_hash",
+    "resume_challenge",
 ]
