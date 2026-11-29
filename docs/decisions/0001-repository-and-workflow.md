@@ -20,3 +20,9 @@ repo. Syrion has several components (dashboard, runtime, relay, contracts) that 
 - Atomic changes across dashboard, runtime and contracts.
 - One developer means self-review. It is documented as not independent peer review.
 - `gh` is not installed, so branch protection is configured and CI status checked in the GitHub UI.
+- **Update 2026-11-28:** the repository is private on a free personal account. GitHub saves the
+  `protect-main` ruleset (pull request required, linear history, no force pushes or deletion) but
+  does not enforce it without a paid plan. Making the repository public to get enforcement was
+  rejected, because the docs describe the home setup and hosting layout. `main` is protected by the
+  workflow in [CONTRIBUTING.md](../../CONTRIBUTING.md) and by CI on every pull request; the
+  ruleset takes effect automatically if the plan changes.

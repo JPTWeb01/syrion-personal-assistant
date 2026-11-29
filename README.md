@@ -6,7 +6,19 @@ Syrion is a local-first, cloud-assisted, human-controlled AI assistant. Its inte
 your own Windows PC (Ollama), it asks before using cloud models (Groq, Gemini), and every action an
 agent takes on your behalf needs your explicit, one-time approval.
 
-> **Status:** Phase 0 — discovery and architecture. No application code yet.
+> **Status:** Phase 1 — foundation (v0.1). A local runtime skeleton and the dashboard shell with
+> demo data. No AI, agents or remote access yet.
+
+## Repository
+
+| Path | Contents |
+|---|---|
+| [`services/runtime`](services/runtime) | Python local runtime (FastAPI on 127.0.0.1, SQLite) |
+| [`apps/dashboard`](apps/dashboard) | Next.js static-export dashboard |
+| [`packages/contracts`](packages/contracts) | OpenAPI schema and generated TypeScript types |
+| [`scripts`](scripts) | Benchmark and dev scripts |
+
+Setup, commands and CI: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Documentation
 
