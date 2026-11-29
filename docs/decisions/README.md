@@ -15,3 +15,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0008](0008-python-version-pin.md) | Pin the runtime to Python 3.13 with uv | Accepted |
 | [0009](0009-local-first-routing-no-silent-fallback.md) | Local-first routing with no silent provider fallback | Accepted |
 | [0010](0010-remote-dashboard-domain.md) | Remote dashboard at syrion.josepaulotimbang.com | Accepted |
+| [0011](0011-operation-canonicalization.md) | Canonical operations with rfc8785, integers only | Accepted |

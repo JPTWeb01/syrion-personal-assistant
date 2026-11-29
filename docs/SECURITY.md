@@ -53,12 +53,25 @@ only submit an `OperationRequest` to the gateway.
 | `expected_result` | Note text returned to the agent |
 | `risks` | Note content enters the model context |
 | `reversible` | Yes (read-only) |
-| `expires_at` | Now + 5 minutes |
+| `risk_tier` | R0 (see §3.4) |
+| `created_at` / `expires_at` | Now / now + 5 minutes (UTC, whole seconds) |
 | `nonce` | 128-bit random value |
 | `provenance` | Conversation ID; documents read before this proposal |
+| `schema_version` | 1 |
 
 The request is serialized with the **JSON Canonicalization Scheme (RFC 8785)**. Its SHA-256 hash is
-the operation's identity and the WebAuthn challenge.
+the operation's identity and the WebAuthn challenge ([ADR-0011](decisions/0011-operation-canonicalization.md)).
+
+- The agent submits a proposal with the descriptive fields only. The **gateway** adds
+  `schema_version`, `risk_tier` and `reversible` (declared by the tool), the timestamps and the
+  nonce, so an agent cannot lower a tier or extend an expiry.
+- Values are strings, integers within ±(2^53 − 1), booleans, null, lists and objects, at most 8
+  levels deep. **Decimal numbers are refused.**
+- Text may not contain bidirectional controls or invisible separators. Single-line fields (target,
+  identifiers) refuse all control characters.
+- Expiry defaults to 5 minutes and can never exceed 15. A canonical operation is at most 64 KiB.
+- Agent IDs match exactly. A subagent has its own ID (`research.web-1`) and never inherits its
+  parent's approvals.
 
 ### 3.2 Approval lifecycle
 
@@ -69,12 +82,20 @@ proposed ──► pending ──► approved ──► consumed ──► execu
                 └─► cancelled (emergency stop, owner cancel, superseded)
 ```
 
+- "proposed" is validation inside the gateway. A proposal that fails is never stored, so records
+  start at `pending`.
+- The same transition table is enforced by a **database trigger**, and stored operations cannot be
+  updated or deleted, so neither a bug nor a direct SQL write can skip a step or alter what was
+  approved.
+
 - **Approve:** the owner's passkey signs the challenge. The runtime verifies the assertion against
   its locally registered public key, the RP ID, the origin, the signature counter and the challenge,
   and checks that the operation hash equals the pending request.
-- **Consume:** one SQLite transaction does
-  `UPDATE approvals SET status='consumed' WHERE id=? AND status='approved' AND expires_at > now`.
-  Exactly one row must change, or nothing runs. This rules out replay and double use.
+- **Consume:** one SQLite transaction (`BEGIN IMMEDIATE`) does
+  `UPDATE approvals SET status='consumed' WHERE id=? AND status='approved' AND expires_at > now
+  AND operation_hash=? AND agent_id=?`. Exactly one row must change, or nothing runs. This rules
+  out replay and double use. In the same transaction the stored bytes are re-hashed and re-parsed;
+  a mismatch rolls back, cancels the approval and raises an integrity error.
 - **Execute:** the tool receives the **frozen, approved operation**, not arguments supplied again by
   the agent.
 - **Material change → new approval.** A different file, destination, provider, payload, parameter
