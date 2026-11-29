@@ -1,0 +1,147 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: every job can only read the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "24"
+  UV_VERSION: "0.13.x"
+
+jobs:
+  runtime:
+    name: Runtime (Python)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/runtime
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: services/runtime/uv.lock
+      - name: Install
+        run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check --output-format=github .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy
+      - name: Tests (includes migration round trip and model/migration drift)
+        run: uv run pytest
+      - name: Dependency audit (exact locked versions)
+        run: |
+          uv export --frozen --no-emit-project --all-groups --format requirements-txt -o "$RUNNER_TEMP/req.txt" -q
+          uv run pip-audit -r "$RUNNER_TEMP/req.txt" --no-deps --disable-pip --strict
+
+  contracts:
+    name: Contracts (OpenAPI drift)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: services/runtime/uv.lock
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install
+        run: |
+          (cd services/runtime && uv sync --locked)
+          npm ci --ignore-scripts
+      - name: Regenerate OpenAPI from the runtime
+        working-directory: services/runtime
+        run: uv run python scripts/export_openapi.py
+      - name: Regenerate TypeScript types
+        run: npm run contracts:generate
+      - name: Fail if generated contracts differ from the committed ones
+        run: |
+          if ! git diff --exit-code -- packages/contracts; then
+            echo "::error::Contracts are out of date. Run the export and generate commands from CONTRIBUTING.md and commit the result."
+            exit 1
+          fi
+
+  dashboard:
+    name: Dashboard (Next.js)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Dependency audit
+        run: npm audit --audit-level=moderate
+      - name: Format
+        run: npm run format:check -w @syrion/dashboard
+      - name: Lint
+        run: npm run lint -w @syrion/dashboard
+      - name: Type check
+        run: npm run typecheck -w @syrion/dashboard
+      - name: Build static export
+        run: npm run build -w @syrion/dashboard
+      - name: Install Playwright browser
+        working-directory: apps/dashboard
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end and accessibility tests (360/768/1280/1920)
+        working-directory: apps/dashboard
+        run: npx playwright test
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: apps/dashboard/playwright-report
+          retention-days: 7
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Gitleaks (full history)
+        run: >
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --no-banner --redact --exit-code 1
+
+  sbom:
+    name: SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate SPDX SBOM from lockfiles
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          artifact-name: syrion-sbom.spdx.json
+          upload-release-assets: false
+          dependency-snapshot: false

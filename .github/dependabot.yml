@@ -1,0 +1,32 @@
+version: 2
+
+# Weekly, grouped updates so one person can review them. Every update goes through CI like any
+# other pull request.
+updates:
+  - package-ecosystem: uv
+    directory: /services/runtime
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # TypeScript 6+/7 is not yet supported by typescript-eslint and openapi-typescript.
+      - dependency-name: typescript
+        versions: [">=6"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
