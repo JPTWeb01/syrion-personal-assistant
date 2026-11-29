@@ -93,6 +93,7 @@ introduced only where isolation is needed (risky tools, voice).
 | Package | Responsibility |
 |---|---|
 | `api` | FastAPI app on `127.0.0.1` for the local dashboard: REST + WebSocket streaming, Host/Origin validation. |
+| `chat` | Chat history in SQLite and the context sent with each message; the streaming socket is in `api` (ADR-0020). |
 | `gateway` | Permission Gateway: operation canonicalization, approval lifecycle, signature verification, atomic consumption, emergency stop. |
 | `audit` | Append-only, hash-chained audit log in SQLite. |
 | `llm` | LLM Router, provider adapters (Ollama, Groq, Gemini), model registry, health, circuit breakers, usage/cost tracking. |

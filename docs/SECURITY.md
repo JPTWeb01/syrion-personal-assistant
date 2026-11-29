@@ -264,6 +264,9 @@ most restrictive applicable class wins.
   and RAM. If they are too low, or can't be read, the request is refused with
   `insufficient_resources` and nothing is sent. Syrion never switches to another model on its own
   (ADR-0009); the refusal names the models that fit, and the owner chooses.
+- **Dashboard chat (Phase 3c, ADR-0020):** an emergency stop from any source ends a chat reply
+  within about 0.5 s, even while the model is still loading. So do the Stop reply button and
+  closing the chat. What had arrived is kept, marked `stopped`.
 
 ## 10. Audit log
 
@@ -293,6 +296,10 @@ most restrictive applicable class wins.
   adds a row to `llm_usage` with the provider, model, outcome, error code, token counts and timings.
   The table has no column for prompts or replies. A request the resource guard refuses is sent
   nowhere and adds no row.
+- **Chat history (Phase 3c, ADR-0020):** `chat.conversation_deleted` (conversation id and message
+  count) and `chat.history_deleted` (counts), written in the deleting transaction. Message text is
+  never logged. Deletes overwrite the text in the database file (`secure_delete`) and checkpoint
+  the write-ahead log.
 - **Added by later phases:** cloud transmissions (provider, model, payload hash, token count, cost),
   device pairing and revocation, and configuration changes.
 - Events hold identifiers, hashes, tool names, risk tiers and reason codes only: never operation
