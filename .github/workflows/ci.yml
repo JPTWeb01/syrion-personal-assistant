@@ -130,6 +130,14 @@ jobs:
         run: npm run typecheck -w @syrion/dashboard
       - name: Build static export
         run: npm run build -w @syrion/dashboard
+      # S-11: no API key, or the name of one, is ever in the dashboard bundle.
+      - name: No API keys in the bundle (S-11)
+        run: |
+          if grep -rEnIo 'GROQ_API_KEY|GEMINI_API_KEY|gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{35}' apps/dashboard/out; then
+            echo "::error::an API key or key name is in apps/dashboard/out"
+            exit 1
+          fi
+          test -f apps/dashboard/out/index.html
       # The passkey tests drive the real runtime serving this build.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:

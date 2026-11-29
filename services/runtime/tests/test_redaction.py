@@ -1,3 +1,8 @@
+"""S-11, the log part: API keys and other secrets are masked before anything is logged.
+
+The dashboard bundle part is a CI step after the build; relay storage is tested in Phase 5.
+"""
+
 from __future__ import annotations
 
 import logging

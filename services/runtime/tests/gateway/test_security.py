@@ -1,7 +1,8 @@
 """Required security tests for the gateway core (SECURITY §15).
 
 Covered here: S-05, S-06, S-07, S-08 (a subagent cannot use its parent's approval) and S-13.
-S-01 to S-03 need real tools (Phase 2d); the bypass half of S-08 is tested with the tool executors.
+S-01 to S-03 are in tests/tools with the real file tools; the bypass half of S-08 is in
+test_boundary.py.
 """
 
 from __future__ import annotations
