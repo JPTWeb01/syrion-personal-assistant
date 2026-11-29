@@ -34,7 +34,8 @@ renumbered so each phase has one version.
 - [x] Confirm Hostinger constraints (from earlier verified deployments)
 - [x] ARCHITECTURE, SECURITY, THREAT_MODEL, ROADMAP, DEPLOYMENT, decision records
 - [x] Ollama benchmarks on this machine → [`benchmarks/2026-11-28-ollama.md`](benchmarks/2026-11-28-ollama.md); default `qwen3:4b`
-- [ ] Owner creates the private GitHub repository `JPTWeb01/syrion`; push; enable branch protection
+- [x] Private GitHub repository [`JPTWeb01/syrion-personal-assistant`](https://github.com/JPTWeb01/syrion-personal-assistant) created and pushed
+- [ ] Enable branch protection on `main`
 
 **Exit:** docs reviewed and merged, benchmark results recorded, default local model proposed.
 

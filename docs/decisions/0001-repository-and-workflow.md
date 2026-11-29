@@ -9,7 +9,7 @@ repo. Syrion has several components (dashboard, runtime, relay, contracts) that 
 ## Decision
 - On 2026-11-28 `git-project/` became a plain folder: the pamangan repo moved to
   `git-project/pamangan/`, and Syrion got its own repository (planned remote: private
-  `JPTWeb01/syrion`).
+  `JPTWeb01/syrion-personal-assistant`).
 - One monorepo for all Syrion components.
 - Trunk-based: `main` only, with short-lived `feat/`, `fix/`, `security/` and `docs/` branches and
   pull requests. No permanent `develop` branch.
