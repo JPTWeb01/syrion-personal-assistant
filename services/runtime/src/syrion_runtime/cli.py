@@ -1,4 +1,5 @@
-"""Owner command line: ``syrion audit verify``, ``passkey``, ``roots``, ``stop``, ``status``.
+"""Owner command line: ``syrion audit verify``, ``passkey``, ``roots``, ``stop``, ``status``,
+``tray``.
 
 Adding a passkey needs a one-time code from this command, so it needs a shell on this PC. That is
 also the recovery path when every passkey is lost (SECURITY §7). The folders file tools may read
@@ -7,6 +8,9 @@ are chosen here too, never from the dashboard or by an agent.
 ``syrion stop`` engages the emergency stop straight in the database, so it works even when the
 runtime is hung. It needs no passkey, because stopping only takes authority away. There is no
 command to resume: resuming needs a passkey signature in the dashboard (SECURITY §9).
+
+``syrion tray`` (Windows) keeps a tray icon and the Ctrl+Alt+Shift+S hotkey that engage the same
+stop. ``syrion-tray`` starts it without a console window and logs to ``tray.log``.
 """
 
 from __future__ import annotations
@@ -23,7 +27,9 @@ from sqlalchemy import create_engine, inspect
 
 from syrion_runtime.audit.chain import verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
+from syrion_runtime.desktop.controller import HOTKEY_LABEL, TrayController
 from syrion_runtime.gateway.stop import EmergencyStops, InFlight, check_reason
+from syrion_runtime.logging_setup import configure_logging
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
 from syrion_runtime.tools.roots import Classification, RootError, RootStore
@@ -228,6 +234,53 @@ def status(settings: Settings) -> int:
     return EXIT_OK
 
 
+def tray(settings: Settings) -> int:
+    if sys.platform == "win32":
+        return _run_tray(settings)
+    print("The tray icon and hotkey are Windows only. Use `syrion stop`.", file=sys.stderr)
+    return EXIT_UNAVAILABLE
+
+
+if sys.platform == "win32":
+
+    def _run_tray(settings: Settings) -> int:
+        from syrion_runtime.desktop.tray import (
+            TrayAlreadyRunningError,
+            TrayApp,
+            TrayUnavailableError,
+        )
+
+        with _stops(settings) as stops:
+            controller = TrayController(stops, dashboard_url=f"http://localhost:{settings.port}/")
+
+            def ready(app: TrayApp) -> None:
+                print("Syrion tray running. The tray menu engages the emergency stop.")
+                if app.hotkey_registered:
+                    print(f"So does {HOTKEY_LABEL}, from any program.")
+                else:
+                    print(f"{HOTKEY_LABEL} is used by another program, so it is not available.")
+                print("Quit from the tray menu or with Ctrl+C.", flush=True)
+
+            app = TrayApp(controller, on_ready=ready)
+            try:
+                app.run()
+            except TrayAlreadyRunningError:
+                print("The Syrion tray is already running.", file=sys.stderr)
+                return EXIT_BROKEN
+            except TrayUnavailableError as error:
+                print(f"The tray could not start: {error}", file=sys.stderr)
+                return EXIT_UNAVAILABLE
+        return EXIT_OK
+
+
+def tray_main() -> int:
+    """``syrion-tray``: the tray with no console, logging to tray.log in the data directory."""
+    settings = get_settings()
+    ensure_data_dir(settings.data_dir)
+    configure_logging(settings.log_level, settings.data_dir / "tray.log")
+    return tray(settings)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="syrion", description="Syrion owner tools")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -263,6 +316,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     stop_command.add_argument("--reason", default=None, help="a note shown in the dashboard")
     commands.add_parser("status", help="show whether an emergency stop is active")
+    commands.add_parser(
+        "tray", help=f"Windows: tray icon and {HOTKEY_LABEL} hotkey for the emergency stop"
+    )
     return parser
 
 
@@ -291,6 +347,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return stop(get_settings(), args.reason)
     if args.command == "status":
         return status(get_settings())
+    if args.command == "tray":
+        settings = get_settings()
+        if sys.platform == "win32":
+            configure_logging(settings.log_level)
+        return tray(settings)
     return EXIT_UNAVAILABLE  # pragma: no cover - argparse rejects anything else
 
 

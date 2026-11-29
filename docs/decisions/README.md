@@ -20,3 +20,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0013](0013-local-passkey-login.md) | Local dashboard login with passkeys, enrolled from the CLI | Accepted |
 | [0014](0014-file-tool-path-policy.md) | File tools read through checked handles, inside roots the owner adds at the PC | Accepted |
 | [0015](0015-emergency-stop.md) | A persisted emergency stop, checked inside every gateway transaction, resumed only with a passkey | Accepted |
+| [0016](0016-tray-and-hotkey.md) | Tray icon and Ctrl+Alt+Shift+S hotkey on plain Win32, with no new dependency | Accepted |

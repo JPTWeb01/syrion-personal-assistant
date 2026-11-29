@@ -242,7 +242,10 @@ most restrictive applicable class wins.
   inside the transaction of propose, approve and consume, and again before running a consumed
   operation, so nothing slips past a stop. A refused step gets the code `stopped`. Triggers today:
   `uv run syrion stop [--reason TEXT]` at the PC (no login) and the Stop button in the local
-  dashboard (session). The tray icon and hotkey follow in 2d-2b, the remote dashboard in Phase 3.
+  dashboard (session). Phase 2d-2b adds `syrion tray` (ADR-0016): a tray menu and the global
+  hotkey Ctrl+Alt+Shift+S, which write the stop straight into the database. If another program
+  owns the hotkey, the tray says so and never picks another key. The remote dashboard follows in
+  Phase 3.
   Engaging cancels pending and approved requests in the same transaction. Running operations are
   listed but not yet interrupted. Resume signs a `syrion.resume` challenge naming the stop's id, so
   an approval signature, or a signature for an earlier stop, can't end it. There is no command-line

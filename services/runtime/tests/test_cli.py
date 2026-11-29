@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -281,3 +282,11 @@ def test_there_is_no_command_line_resume() -> None:
         main(["resume"])
     with pytest.raises(SystemExit):
         main(["stop", "--resume"])
+
+
+def test_tray_is_windows_only(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert main(["tray"]) == EXIT_UNAVAILABLE
+    assert "Windows only" in capsys.readouterr().err

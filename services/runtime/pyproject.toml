@@ -29,6 +29,10 @@ dev = [
 syrion-runtime = "syrion_runtime.__main__:main"
 syrion = "syrion_runtime.cli:main"
 
+[project.gui-scripts]
+# The tray with no console window, for a Startup shortcut (Windows).
+syrion-tray = "syrion_runtime.cli:tray_main"
+
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
