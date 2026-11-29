@@ -11,10 +11,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from syrion_runtime import __version__
+from syrion_runtime.api import approvals as approvals_api
 from syrion_runtime.api import auth as auth_api
 from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddleware
 from syrion_runtime.api.security import LocalOnlyMiddleware
-from syrion_runtime.auth import PasskeyAuth
+from syrion_runtime.auth import PasskeyApprovalVerifier, PasskeyAuth
+from syrion_runtime.gateway import PermissionGateway
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import (
     create_db_engine,
@@ -39,9 +41,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         upgrade_to_head(settings.database_url)
         engine = create_db_engine(settings.database_url)
         app.state.engine = engine
-        app.state.auth = PasskeyAuth(
-            engine, rp_id=settings.rp_id, origins=settings.webauthn_origins
-        )
+        auth = PasskeyAuth(engine, rp_id=settings.rp_id, origins=settings.webauthn_origins)
+        app.state.auth = auth
+        # No tools are registered yet (Phase 2d adds the first), so nothing can be proposed here.
+        app.state.gateway = PermissionGateway(engine, verifier=PasskeyApprovalVerifier(auth))
         try:
             yield
         finally:
@@ -84,6 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     auth_api.install(app)
+    approvals_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

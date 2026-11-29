@@ -15,7 +15,7 @@ import rfc8785
 
 MAX_DEPTH = 8
 MAX_SAFE_INTEGER = 2**53 - 1
-MAX_BUNDLE_ITEMS = 20
+MAX_BUNDLE_ITEMS = 10  # one card stays readable (ADR-0006)
 BUNDLE_TYPE = "syrion.approval-bundle"
 
 

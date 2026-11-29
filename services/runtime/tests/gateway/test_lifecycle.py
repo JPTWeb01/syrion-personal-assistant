@@ -14,6 +14,7 @@ from syrion_runtime.gateway import (
     ProposalError,
     RiskTier,
     ToolRegistry,
+    bundle_hash,
 )
 from syrion_runtime.gateway.operation import MAX_TTL
 
@@ -134,7 +135,7 @@ def test_evidence_must_match_the_operation_hash(
     with pytest.raises(ApprovalError) as raised:
         gateway.approve(pending.approval_id, pending.operation_hash, evidence_for("0" * 64))
     assert raised.value.code == "verification_failed"
-    assert verifier.calls == [pending.operation_hash]
+    assert verifier.calls == [bundle_hash([pending.operation_hash])]
     assert _status(gateway, pending.approval_id) is ApprovalStatus.PENDING
 
 

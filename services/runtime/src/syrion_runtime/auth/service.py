@@ -8,6 +8,8 @@
   after 15 minutes idle and 8 hours in total, and when their passkey is revoked.
 - Every enrollment, registration, login, logout, failure and revocation is an audit event, written
   in the transaction that makes the change. Repeated failures pause login for five minutes.
+- Approvals (ADR-0004) are passkey assertions whose challenge is the bundle hash of the selected
+  operations. They are checked inside the gateway's approval transaction (``verify_approval``).
 """
 
 from __future__ import annotations
@@ -42,6 +44,7 @@ from webauthn.helpers.structs import (
 )
 
 from syrion_runtime.audit.chain import append_event
+from syrion_runtime.gateway.errors import ApprovalError
 from syrion_runtime.storage.models import (
     AuditEvent,
     AuthChallenge,
@@ -134,6 +137,16 @@ class PasskeyInfo:
     created_at: int
     last_used_at: int | None
     revoked_at: int | None
+
+
+class PasskeyApprovalVerifier:
+    """The gateway's ApprovalVerifier: approvals are signed with a registered passkey."""
+
+    def __init__(self, auth: PasskeyAuth) -> None:
+        self._auth = auth
+
+    def verify(self, connection: Connection, bundle: str, evidence: object) -> str:
+        return self._auth.verify_approval(connection, bundle, evidence)
 
 
 def _options(options: object) -> dict[str, Any]:
@@ -400,6 +413,60 @@ class PasskeyAuth:
             raise
         return NewSession(token, passkey.id, now + SESSION_MAX)
 
+    # -- approvals (ADR-0004) -----------------------------------------------------------------
+
+    def approval_options(self, bundle: str) -> dict[str, Any]:
+        """Request options whose challenge is the bundle hash itself.
+
+        Nothing is stored: the runtime rebuilds the bundle hash from its own records when the
+        assertion comes back, and each item can be approved only once.
+        """
+        options = generate_authentication_options(
+            rp_id=self._rp_id,
+            challenge=bytes.fromhex(bundle),
+            timeout=CEREMONY_TIMEOUT_MS,
+            allow_credentials=[],
+            user_verification=UserVerificationRequirement.REQUIRED,
+        )
+        return _options(options)
+
+    def verify_approval(self, connection: Connection, bundle: str, credential: object) -> str:
+        """Check an assertion over ``bundle`` and advance the passkey's counter on ``connection``.
+
+        Runs inside the gateway's approval transaction, so a refusal of any item afterwards rolls
+        the counter back too. Returns the approver recorded on each approval.
+        """
+        if not isinstance(credential, dict):
+            raise ApprovalError("verification_failed", "no passkey assertion")
+        try:
+            passkey = self._find_passkey(credential, connection)
+        except AuthError as error:
+            raise ApprovalError("verification_failed", error.code) from None
+        try:
+            verified = verify_authentication_response(
+                credential=credential,
+                expected_challenge=bytes.fromhex(bundle),
+                expected_rp_id=self._rp_id,
+                expected_origin=self._origins,
+                credential_public_key=passkey.public_key,
+                credential_current_sign_count=passkey.sign_count,
+                require_user_verification=True,
+            )
+        except (WebAuthnException, ValueError, TypeError, KeyError) as error:
+            raise ApprovalError("verification_failed", "assertion rejected") from error
+        advanced = connection.execute(
+            update(Passkey)
+            .where(
+                Passkey.id == passkey.id,
+                Passkey.revoked_at.is_(None),
+                Passkey.sign_count == passkey.sign_count,
+            )
+            .values(sign_count=verified.new_sign_count, last_used_at=self._now())
+        ).rowcount
+        if advanced != 1:
+            raise ApprovalError("verification_failed", "passkey changed during approval")
+        return f"passkey:{passkey.id}"
+
     # -- sessions ----------------------------------------------------------------------------
 
     def authenticate(self, token: str | None) -> SessionInfo | None:
@@ -572,7 +639,9 @@ class PasskeyAuth:
             raise AuthError("invalid_challenge")
         return row.challenge, row.enrollment_id or ""
 
-    def _find_passkey(self, credential: dict[str, Any]) -> _StoredPasskey:
+    def _find_passkey(
+        self, credential: dict[str, Any], connection: Connection | None = None
+    ) -> _StoredPasskey:
         raw_id = credential.get("rawId") if isinstance(credential, dict) else None
         if not isinstance(raw_id, str) or len(raw_id) > 1400:
             raise AuthError("verification_failed")
@@ -580,14 +649,16 @@ class PasskeyAuth:
             credential_id = base64url_to_bytes(raw_id)
         except ValueError as error:
             raise AuthError("verification_failed") from error
-        with self._engine.connect() as connection:
-            row = connection.execute(
-                select(Passkey.id, Passkey.public_key, Passkey.sign_count).where(
-                    Passkey.credential_id == credential_id,
-                    Passkey.rp_id == self._rp_id,
-                    Passkey.revoked_at.is_(None),
-                )
-            ).first()
+        query = select(Passkey.id, Passkey.public_key, Passkey.sign_count).where(
+            Passkey.credential_id == credential_id,
+            Passkey.rp_id == self._rp_id,
+            Passkey.revoked_at.is_(None),
+        )
+        if connection is not None:
+            row = connection.execute(query).first()
+        else:
+            with self._engine.connect() as own:
+                row = own.execute(query).first()
         if row is None:
             raise AuthError("unknown_passkey")
         return _StoredPasskey(row.id, row.public_key, row.sign_count)

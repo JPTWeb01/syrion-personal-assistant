@@ -20,6 +20,9 @@ ApprovalCode = Literal[
     "invalid_state",
     "verification_failed",
     "integrity_error",
+    "invalid_bundle",
+    "mixed_agents",
+    "high_risk_bundled",
 ]
 
 

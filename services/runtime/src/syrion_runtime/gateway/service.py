@@ -16,7 +16,7 @@ import hmac
 import logging
 import re
 import secrets
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -28,7 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql.dml import Update
 
 from syrion_runtime.audit.chain import MAX_ACTOR, append_event
-from syrion_runtime.canonical import sha256_hex
+from syrion_runtime.canonical import MAX_BUNDLE_ITEMS, CanonicalError, bundle_hash, sha256_hex
 from syrion_runtime.gateway.errors import ApprovalError, ProposalError
 from syrion_runtime.gateway.operation import (
     AGENT_ID_PATTERN,
@@ -87,6 +87,39 @@ def _check_reason(reason: str) -> str:
 
 class _IntegrityError(Exception):
     """The stored operation failed verification while being consumed."""
+
+
+class _ExpiredError(Exception):
+    """Selected items ran out of time; they are marked expired after the rollback."""
+
+    def __init__(self, items: list[ApprovalItem]) -> None:
+        super().__init__("expired")
+        self.items = items
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalItem:
+    """One selected item of an approval card: the approval and the hash shown for it."""
+
+    approval_id: str
+    operation_hash: str
+
+
+def _bundle_of(items: Sequence[ApprovalItem]) -> str:
+    """The hash a passkey signs to approve exactly these items (ADR-0006). Checks the shape only."""
+    if not 1 <= len(items) <= MAX_BUNDLE_ITEMS:
+        raise ApprovalError("invalid_bundle", f"select 1 to {MAX_BUNDLE_ITEMS} items")
+    if len({item.approval_id for item in items}) != len(items):
+        raise ApprovalError("invalid_bundle", "an item is selected twice")
+    for item in items:
+        if not _HEX32.fullmatch(item.approval_id):
+            raise ApprovalError("not_found")
+        if not _is_sha256_hex(item.operation_hash):
+            raise ApprovalError("hash_mismatch")
+    try:
+        return bundle_hash([item.operation_hash for item in items])
+    except CanonicalError as error:
+        raise ApprovalError("invalid_bundle", str(error)) from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,40 +271,78 @@ class PermissionGateway:
     # -- decide ------------------------------------------------------------------------------
 
     def approve(self, approval_id: str, operation_hash: str, evidence: object) -> None:
-        """Approve a pending operation. The verifier checks evidence bound to operation_hash."""
-        with self._refusals_audited("approve", OWNER, approval_id, operation_hash):
-            record = self.get(approval_id)
-            if record is None:
-                raise ApprovalError("not_found")
-            if not hmac.compare_digest(record.operation_hash, operation_hash):
-                raise ApprovalError("hash_mismatch")
-            approver = self._verifier.verify(operation_hash, evidence)
-            if not 1 <= len(approver) <= MAX_ACTOR or not approver.isprintable():
-                raise ApprovalError(
-                    "verification_failed", "verifier returned an invalid approver id"
-                )
+        """Approve one pending operation: a bundle of one."""
+        self.approve_bundle([ApprovalItem(approval_id, operation_hash)], evidence)
 
+    def bundle_challenge(self, items: Sequence[ApprovalItem]) -> str:
+        """The bundle hash the owner's passkey must sign to approve exactly these items.
+
+        Refuses a selection that could not be approved right now, so the owner is not asked for a
+        signature that would be wasted. Read-only: approve_bundle checks everything again.
+        """
+        bundle = _bundle_of(items)
+        now = self._now()
+        with self._engine.connect() as connection:
+            try:
+                self._check_selection(connection, items, now)
+            except _ExpiredError:
+                raise ApprovalError("expired") from None
+        return bundle
+
+    def approve_bundle(self, items: Sequence[ApprovalItem], evidence: object) -> str:
+        """Approve every selected item or none of them. Returns the bundle hash that was signed.
+
+        The checks, the verifier (which advances the passkey's counter) and every status change run
+        in one BEGIN IMMEDIATE transaction, so a refusal anywhere rolls all of it back.
+        """
+        items = list(items)
+        with self._bundle_refusals_audited(items):
+            bundle = _bundle_of(items)
             now = self._now()
-            changed = self._transition(
-                update(Approval)
-                .where(
-                    Approval.id == approval_id,
-                    Approval.operation_hash == operation_hash,
-                    Approval.status == ApprovalStatus.PENDING.value,
-                    Approval.expires_at > _ts(now),
-                )
-                .values(
-                    status=ApprovalStatus.APPROVED.value,
-                    decided_at=_ts(now),
-                    decided_by=approver,
-                    updated_at=_ts(now),
-                ),
-                now,
-                _AuditEntry("approval.approved", approver, approval_id, operation_hash),
-            )
-            if not changed:
-                self._refuse(approval_id, operation_hash, None, ApprovalStatus.PENDING)
-        logger.info("operation approved: approval=%s by=%s", approval_id, approver)
+            try:
+                with self._engine.begin() as connection:
+                    self._check_selection(connection, items, now)
+                    approver = self._verifier.verify(connection, bundle, evidence)
+                    if not 1 <= len(approver) <= MAX_ACTOR or not approver.isprintable():
+                        raise ApprovalError(
+                            "verification_failed", "verifier returned an invalid approver id"
+                        )
+                    data = {"bundle": bundle, "items": len(items)}
+                    for item in items:
+                        changed = connection.execute(
+                            update(Approval)
+                            .where(
+                                Approval.id == item.approval_id,
+                                Approval.operation_hash == item.operation_hash,
+                                Approval.status == ApprovalStatus.PENDING.value,
+                                Approval.expires_at > _ts(now),
+                            )
+                            .values(
+                                status=ApprovalStatus.APPROVED.value,
+                                decided_at=_ts(now),
+                                decided_by=approver,
+                                updated_at=_ts(now),
+                            )
+                        ).rowcount
+                        if changed != 1:  # pragma: no cover - checked above under the write lock
+                            raise ApprovalError("invalid_state", "refused")
+                        self._append(
+                            connection,
+                            now,
+                            _AuditEntry(
+                                "approval.approved",
+                                approver,
+                                item.approval_id,
+                                item.operation_hash,
+                                data,
+                            ),
+                        )
+            except _ExpiredError as expired:
+                for item in expired.items:
+                    self._expire(item, now)
+                raise ApprovalError("expired") from None
+        logger.info("bundle approved: bundle=%s items=%d by=%s", bundle, len(items), approver)
+        return bundle
 
     def deny(self, approval_id: str, operation_hash: str, reason: str = "denied by owner") -> None:
         _check_reason(reason)
@@ -432,6 +503,35 @@ class PermissionGateway:
 
     # -- read --------------------------------------------------------------------------------
 
+    def list_pending(self) -> list[PendingApproval]:
+        """Pending, unexpired operations for the approval cards, soonest deadline first.
+
+        Each frozen operation is re-hashed and re-parsed; one that fails is left out and logged,
+        and consume would quarantine it.
+        """
+        now = self._now()
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                select(Approval.id, Approval.operation_hash, Operation.canonical)
+                .join(Operation, Operation.hash == Approval.operation_hash)
+                .where(
+                    Approval.status == ApprovalStatus.PENDING.value,
+                    Approval.expires_at > _ts(now),
+                )
+                .order_by(Approval.expires_at, Approval.id)
+            ).all()
+        pending = []
+        for approval_id, operation_hash, canonical in rows:
+            try:
+                if not hmac.compare_digest(sha256_hex(canonical), operation_hash):
+                    raise ValueError("stored bytes do not match the hash")
+                operation = OperationRequest.from_canonical(canonical)
+            except ValueError as error:
+                logger.error("integrity check failed: approval=%s %s", approval_id, error)
+                continue
+            pending.append(PendingApproval(approval_id, operation_hash, operation))
+        return pending
+
     def get(self, approval_id: str) -> ApprovalRecord | None:
         table = Approval.__table__
         with self._engine.begin() as connection:
@@ -477,6 +577,85 @@ class PermissionGateway:
                 return False
             self._append(connection, now, entry)
             return True
+
+    @staticmethod
+    def _check_selection(
+        connection: Connection, items: Sequence[ApprovalItem], now: datetime
+    ) -> None:
+        """Every item pending, unexpired and unchanged; one agent; R2 only on its own."""
+        rows = {
+            row.id: row
+            for row in connection.execute(
+                select(
+                    Approval.id,
+                    Approval.operation_hash,
+                    Approval.agent_id,
+                    Approval.status,
+                    Approval.expires_at,
+                    Operation.risk_tier,
+                )
+                .join(Operation, Operation.hash == Approval.operation_hash)
+                .where(Approval.id.in_([item.approval_id for item in items]))
+            )
+        }
+        expired = []
+        for item in items:
+            row = rows.get(item.approval_id)
+            if row is None:
+                raise ApprovalError("not_found")
+            if not hmac.compare_digest(row.operation_hash, item.operation_hash):
+                raise ApprovalError("hash_mismatch")
+            if row.status == ApprovalStatus.EXPIRED.value:
+                raise ApprovalError("expired")
+            if row.status != ApprovalStatus.PENDING.value:
+                raise ApprovalError("invalid_state", row.status)
+            if row.expires_at <= _ts(now):
+                expired.append(item)
+        if expired:
+            raise _ExpiredError(expired)
+        if len({row.agent_id for row in rows.values()}) != 1:
+            raise ApprovalError("mixed_agents")
+        if len(items) > 1 and any(row.risk_tier == "R2" for row in rows.values()):
+            raise ApprovalError("high_risk_bundled")
+
+    def _expire(self, item: ApprovalItem, now: datetime) -> None:
+        self._transition(
+            update(Approval)
+            .where(
+                Approval.id == item.approval_id,
+                Approval.status == ApprovalStatus.PENDING.value,
+                Approval.expires_at <= _ts(now),
+            )
+            .values(status=ApprovalStatus.EXPIRED.value, updated_at=_ts(now)),
+            now,
+            _AuditEntry("approval.expired", RUNTIME, item.approval_id, item.operation_hash),
+        )
+
+    @contextmanager
+    def _bundle_refusals_audited(self, items: Sequence[ApprovalItem]) -> Iterator[None]:
+        """One approval.refused event per selected item, or one without ids for a bad shape."""
+        try:
+            yield
+        except ApprovalError as error:
+            data: dict[str, Any] = {"step": "approve", "code": error.code}
+            if len(items) > 1:
+                data["bundle_size"] = min(len(items), 1000)
+            logged = items if 1 <= len(items) <= MAX_BUNDLE_ITEMS else []
+            now = self._now()
+            with self._engine.begin() as connection:
+                for item in logged or [ApprovalItem("", "")]:
+                    self._append(
+                        connection,
+                        now,
+                        _AuditEntry(
+                            "approval.refused",
+                            OWNER,
+                            _or_none(item.approval_id, _HEX32),
+                            _or_none(item.operation_hash, _HEX64),
+                            data,
+                        ),
+                    )
+            raise
 
     @contextmanager
     def _refusals_audited(
