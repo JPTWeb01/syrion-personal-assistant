@@ -148,8 +148,8 @@ sequenceDiagram
     participant T as Tool executor
     A->>G: propose OperationRequest (tool, target, params, scope)
     G->>G: validate schema, path policy, classification, stop flag
-    G->>U: approval card (all 12 fields) + challenge = SHA-256(canonical op)
-    U->>G: passkey assertion over challenge (or deny)
+    G->>U: approval card (all 12 fields) + challenge = bundle hash of the selected ops
+    U->>G: passkey assertion over the bundle hash (or deny)
     G->>G: verify signature, expiry, nonce; mark consumed atomically
     G->>T: execute the frozen, approved operation only
     T-->>G: result
