@@ -68,8 +68,10 @@ horizontal scroll on mobile.
 - Emergency stop (UI, tray, hotkey), persisted flag, passkey resume
 - Runtime Windows account and ACL setup script
 
-**Exit:** S-01 to S-03 and S-05 to S-15 pass. **No agent execution is built until this phase
-passes.**
+**Exit:** S-01 to S-03, S-05 to S-09 and S-13 to S-15 pass; S-10 and S-11 pass for what exists
+in this phase (file text, logs, the dashboard bundle). S-10 is completed in Phase 6, S-11's relay
+storage and S-12 in Phase 5. Evidence: [SECURITY.md §15](SECURITY.md#15-required-security-tests).
+**No agent execution is built until this phase passes.**
 
 ## Phase 3: Local AI (v0.3)
 

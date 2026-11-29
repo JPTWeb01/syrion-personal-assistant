@@ -360,6 +360,24 @@ These must pass before the related phase is called complete:
 | S-13 | An approval signed for one agent is rejected for another agent. |
 | S-14 | RESTRICTED content cannot be read or transmitted, even with a signed approval. |
 | S-15 | The local API rejects foreign Host and Origin headers (DNS rebinding). |
+
+Where each test is proved at the end of Phase 2 (paths under `services/runtime/tests/`):
+
+| # | Evidence |
+|---|---|
+| S-01 | `tools/test_file_tools.py` (`test_s01_*`), `tools/test_paths.py` |
+| S-02 | `tools/test_file_tools.py` (`test_s02_*`), `tools/test_paths.py` |
+| S-03 | `tools/test_file_tools.py` (`test_s03_*`: `..`, roots, hard links, junctions, swaps after approval), `tools/test_fs.py`, `tools/test_paths.py` (ADS, UNC and device paths) |
+| S-04 | Phase 4 (cloud providers) |
+| S-05, S-06, S-07 | `gateway/test_security.py`, and again with real tools in `tools/test_file_tools.py` |
+| S-08 | A subagent cannot use its parent's approval: `gateway/test_security.py`, `tools/test_file_tools.py`. No tool runs outside the gateway: `gateway/test_boundary.py`. Repeated for every agent in Phase 7 |
+| S-09 | `gateway/test_stop.py` (`test_s09_*`, including a restart), `auth/test_stop_api.py` |
+| S-10 | Phase 2 part: file text that looks like an operation or approval creates and approves nothing (`tools/test_file_tools.py`, `test_s10_*`). Completed with agents and RAG in Phase 6 |
+| S-11 | Logs: `test_redaction.py`. Dashboard bundle: the CI step "No API keys in the bundle (S-11)". Repository: Gitleaks. Relay storage: Phase 5 |
+| S-12 | Phase 5 (relay) |
+| S-13 | `gateway/test_security.py`, `tools/test_file_tools.py` (`test_s08_s13_*`) |
+| S-14 | `tools/test_file_tools.py` (`test_s14_*`), `tools/test_paths.py` |
+| S-15 | `test_local_only.py` |
 | S-16 | Web tools reject private, loopback and link-local destinations, including after redirects and DNS changes. |
 
 ## 16. Standards referenced

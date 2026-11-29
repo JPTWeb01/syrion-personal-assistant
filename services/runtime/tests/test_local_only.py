@@ -1,3 +1,5 @@
+"""S-15: the local API rejects foreign Host and Origin headers (DNS rebinding, SECURITY §15)."""
+
 from __future__ import annotations
 
 from pathlib import Path
