@@ -17,6 +17,10 @@ export type StopStatus = Schemas["StopStatusResponse"];
 export type EngageResponse = Schemas["EngageResponse"];
 export type ResumeOptions = Schemas["ResumeOptionsResponse"];
 export type SystemStatus = Schemas["SystemStatusResponse"];
+export type Conversation = Schemas["ConversationResponse"];
+export type ConversationDetail = Schemas["ConversationDetailResponse"];
+export type ChatMessage = Schemas["MessageResponse"];
+export type DeleteResponse = Schemas["DeleteResponse"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -108,7 +112,20 @@ export const api = {
   resume: (stop_id: string, credential: unknown) =>
     request<void>("POST", "/api/stop/resume", { stop_id, credential }),
   systemStatus: () => request<SystemStatus>("GET", "/api/system/status"),
+  conversations: () => request<{ conversations: Conversation[] }>("GET", "/api/chat/conversations"),
+  conversation: (id: string) =>
+    request<ConversationDetail>("GET", `/api/chat/conversations/${encodeURIComponent(id)}`),
+  deleteConversation: (id: string) =>
+    request<DeleteResponse>("POST", `/api/chat/conversations/${encodeURIComponent(id)}/delete`),
+  deleteAllConversations: () =>
+    request<DeleteResponse>("POST", "/api/chat/conversations/delete-all", { confirm: true }),
 };
+
+/** The chat WebSocket (ADR-0020). The browser sends the session cookie and its Origin. */
+export function chatSocketUrl(): string {
+  const base = RUNTIME_URL || window.location.origin;
+  return `${base.replace(/^http/, "ws")}/api/chat/ws`;
+}
 
 const MESSAGES: Record<string, string> = {
   invalid_code: "That code is wrong, used or expired. Run `syrion passkey enroll` for a new one.",
