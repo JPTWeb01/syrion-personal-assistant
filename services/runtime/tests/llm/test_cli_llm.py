@@ -1,0 +1,169 @@
+"""``syrion models`` and ``syrion ask`` against a fake Ollama, through the real router factory."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+
+from syrion_runtime.cli import EXIT_BROKEN, EXIT_OK, EXIT_UNAVAILABLE, main
+from syrion_runtime.llm import OllamaProvider
+from syrion_runtime.llm.registry import INSTRUCT_4B
+from syrion_runtime.settings import Settings
+
+DONE = {"done": True, "done_reason": "stop", "prompt_eval_count": 9, "eval_count": 2}
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    from syrion_runtime.settings import get_settings
+
+    path = tmp_path / "data"
+    monkeypatch.setenv("SYRION_DATA_DIR", str(path))
+    get_settings.cache_clear()
+    yield path
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def ollama(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """A fake Ollama; tests change ``state`` to make it misbehave."""
+    state: dict[str, Any] = {"up": True, "bodies": [], "lines": [{"message": {"content": "hi!"}}]}
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if not state["up"]:
+            raise httpx2.ConnectError("refused", request=request)
+        if request.url.path == "/api/version":
+            return httpx2.Response(200, json={"version": "0.40.16"})
+        if request.url.path == "/api/tags":
+            return httpx2.Response(200, json={"models": [{"name": INSTRUCT_4B}]})
+        state["bodies"].append(json.loads(request.content))
+        lines = [*state["lines"], DONE]
+        return httpx2.Response(200, content=b"".join(json.dumps(x).encode() + b"\n" for x in lines))
+
+    def fake(url: str, **kwargs: Any) -> OllamaProvider:
+        return OllamaProvider(url, transport=httpx2.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr("syrion_runtime.llm.factory.OllamaProvider", fake)
+    return state
+
+
+def _usage(data_dir: Path) -> list[tuple[Any, ...]]:
+    with closing(sqlite3.connect(data_dir / "syrion.db")) as db:
+        query = "SELECT model, outcome, error_code, prompt_tokens FROM llm_usage"
+        return db.execute(query).fetchall()
+
+
+def test_models_lists_registry_and_install_state(
+    data_dir: Path, ollama: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["models"]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "Ollama 0.40.16 at http://127.0.0.1:11434" in out
+    rows = [line for line in out.splitlines() if line.startswith(("qwen", "gemma"))]
+    lines = {line.split()[0]: line for line in rows}
+    assert "(default)" in lines[INSTRUCT_4B]
+    assert " yes " in lines[INSTRUCT_4B]
+    assert " NO " in lines["qwen3:8b"]
+    assert "ollama pull qwen3:4b qwen3:8b gemma3:4b" in out
+
+
+def test_models_when_ollama_is_down(
+    data_dir: Path, ollama: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    ollama["up"] = False
+    assert main(["models"]) == EXIT_UNAVAILABLE
+    out = capsys.readouterr().out
+    assert "not reachable" in out
+    assert " ? " in out
+
+
+def test_ask_streams_the_reply_and_records_usage(
+    data_dir: Path, ollama: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["ask", "hello there"]) == EXIT_OK
+    captured = capsys.readouterr()
+    assert captured.out.strip() == "hi!"
+    assert f"[{INSTRUCT_4B} on ollama]" in captured.err
+    assert "[9 + 2 tokens" in captured.err
+    assert ollama["bodies"][0]["messages"] == [{"role": "user", "content": "hello there"}]
+    assert _usage(data_dir) == [(INSTRUCT_4B, "ok", None, 9)]
+
+
+def test_ask_hides_reasoning_unless_think(
+    data_dir: Path, ollama: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    ollama["lines"] = [{"message": {"thinking": "secret steps"}}, {"message": {"content": "42"}}]
+    assert main(["ask", "q", "--model", "qwen3:4b"]) == EXIT_OK
+    captured = capsys.readouterr()
+    assert captured.out.strip() == "42"
+    assert "secret steps" not in captured.err
+    assert "(thinking...)" in captured.err
+    assert ollama["bodies"][0]["think"] is True
+    assert main(["ask", "q", "--model", "qwen3:4b", "--think"]) == EXIT_OK
+    assert "Thinking: secret steps" in capsys.readouterr().err
+
+
+def test_ask_refuses_a_capability_the_model_lacks(
+    data_dir: Path, ollama: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["ask", "q", "--model", "gemma3:4b", "--think"]) == EXIT_UNAVAILABLE
+    assert "capability_missing" in capsys.readouterr().err
+    assert ollama["bodies"] == []
+
+
+def test_ask_unknown_model(
+    data_dir: Path, ollama: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["ask", "q", "--model", "llama3.1:latest"]) == EXIT_UNAVAILABLE
+    assert "unknown_model" in capsys.readouterr().err
+
+
+def test_ask_refuses_while_the_emergency_stop_is_on(
+    data_dir: Path, ollama: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["stop", "--reason", "testing"]) == EXIT_OK
+    capsys.readouterr()
+    assert main(["ask", "q"]) == EXIT_UNAVAILABLE
+    assert "stopped" in capsys.readouterr().err
+    assert ollama["bodies"] == []
+
+
+def test_ask_when_ollama_is_down_after_retries(
+    data_dir: Path,
+    ollama: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("syrion_runtime.llm.router.time.sleep", lambda _: None)
+    ollama["up"] = False
+    assert main(["ask", "q"]) == EXIT_UNAVAILABLE
+    assert "unavailable" in capsys.readouterr().err
+    assert _usage(data_dir) == [(INSTRUCT_4B, "error", "unavailable", 0)]
+
+
+def test_ask_overlong_text_is_not_sent(
+    data_dir: Path, ollama: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["ask", "x" * 200_001]) == EXIT_BROKEN
+    assert "Not sent" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "url", ["http://localhost:11434", "http://10.0.0.5:11434", "https://127.0.0.1:11434"]
+)
+def test_settings_refuse_a_non_loopback_ollama(tmp_path: Path, url: str) -> None:
+    with pytest.raises(ValueError, match="loopback"):
+        Settings(data_dir=tmp_path, ollama_url=url)
+
+
+def test_settings_keep_alive_format(tmp_path: Path) -> None:
+    assert Settings(data_dir=tmp_path, ollama_keep_alive="0").ollama_keep_alive == "0"
+    with pytest.raises(ValueError, match="ollama_keep_alive"):
+        Settings(data_dir=tmp_path, ollama_keep_alive="-1")

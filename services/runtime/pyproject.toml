@@ -14,11 +14,12 @@ dependencies = [
     "alembic>=1.17",
     "rfc8785>=0.1.4",
     "webauthn==3.0.1",
+    # Ollama's REST API (ADR-0018); already used by the tests.
+    "httpx2>=2.16",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.16",
     "mypy>=1.18",
     "pip-audit>=2.9",
     "pytest>=8.4",

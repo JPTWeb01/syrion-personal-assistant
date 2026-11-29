@@ -2,8 +2,9 @@
 
 The local Python runtime. It listens on `127.0.0.1` with Host/Origin validation, redacted logging
 and SQLite migrations, and serves the built dashboard with passkey login (ADR-0013). The first
-tools, `files.read` and `files.list`, read only inside folders the owner allows (ADR-0014). AI
-agents and the relay arrive in later phases (see `docs/ROADMAP.md`).
+tools, `files.read` and `files.list`, read only inside folders the owner allows (ADR-0014). The
+LLM router sends requests to Ollama on this PC (ADR-0018). Chat, agents and the relay arrive in
+later phases (see `docs/ROADMAP.md`).
 
 ## Commands
 
@@ -21,9 +22,11 @@ Run from this folder. [uv](https://docs.astral.sh/uv/) installs Python 3.13 and 
 | Emergency stop (cancels pending requests, blocks new ones) | `uv run syrion stop` (add `--reason TEXT`), or the Stop button in the dashboard. Resume in the dashboard with your passkey |
 | Check whether a stop is on | `uv run syrion status` |
 | Tray icon and the Ctrl+Alt+Shift+S stop hotkey (Windows) | `uv run syrion tray`. To start it at logon with no console window, put a shortcut to `.venv\Scripts\syrion-tray.exe` in the Startup folder (`shell:startup`); it logs to `tray.log` in the data folder |
+| List the models and whether Ollama has them | `uv run syrion models` (shows the `ollama pull` command for any that are missing) |
+| Ask the local model one question | `uv run syrion ask "TEXT"` (add `--model NAME`, or `--think` to see the reasoning; refused while a stop is on) |
 | Approve or deny pending requests | http://localhost:8765/approvals/ (agents propose requests from Phase 3) |
 | Verify the audit log hash chain | `uv run syrion audit verify` (add `--database PATH` for another file) |
-| Tests | `uv run pytest` |
+| Tests | `uv run pytest` (with Ollama running and the models pulled, `SYRION_OLLAMA_TESTS=1` adds live model tests) |
 | Lint and format check | `uv run ruff check . && uv run ruff format --check .` |
 | Type check | `uv run mypy` |
 | Dependency audit | `uv export --frozen --no-emit-project --all-groups --format requirements-txt -o req.txt` then `uv run pip-audit -r req.txt --no-deps --disable-pip` |
@@ -41,6 +44,8 @@ Environment variables, all optional:
 | `SYRION_LOG_LEVEL` | `INFO` | |
 | `SYRION_ALLOWED_ORIGINS` | `[]` | JSON list, e.g. `["http://localhost:3000"]` for the dashboard dev server. |
 | `SYRION_DASHBOARD_DIR` | `apps/dashboard/out` | The built dashboard to serve. Without an `index.html` there, only the API is served. |
+| `SYRION_OLLAMA_URL` | `http://127.0.0.1:11434` | `http://`, a loopback IP and a port only; a host name or another address is refused at startup. |
+| `SYRION_OLLAMA_KEEP_ALIVE` | `5m` | How long Ollama keeps a model loaded after a reply, e.g. `0`, `30s`, `10m`. |
 
 No secrets are read from environment variables or files. Later phases use Windows Credential
 Manager.

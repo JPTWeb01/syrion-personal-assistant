@@ -269,3 +269,35 @@ class EmergencyStop(Base):
     engaged_at: Mapped[int] = mapped_column(Integer)  # Unix seconds, UTC
     resumed_at: Mapped[int | None] = mapped_column(Integer)
     resumed_by: Mapped[str | None] = mapped_column(String(160))
+
+
+USAGE_OUTCOMES = ("ok", "error", "cancelled")
+
+
+class LlmUsage(Base):
+    """One row per model request: which model, how many tokens, how long and how it ended. Never
+    the prompt or the reply (SECURITY §10)."""
+
+    __tablename__ = "llm_usage"
+    __table_args__ = (
+        CheckConstraint(_in("outcome", USAGE_OUTCOMES), name="ck_llm_usage_outcome"),
+        CheckConstraint(
+            "(outcome = 'error') = (error_code IS NOT NULL)", name="ck_llm_usage_error_code"
+        ),
+        CheckConstraint(
+            "prompt_tokens >= 0 AND completion_tokens >= 0 AND load_ms >= 0 AND duration_ms >= 0",
+            name="ck_llm_usage_counts",
+        ),
+        Index("ix_llm_usage_at", "at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[int] = mapped_column(Integer)  # Unix seconds, UTC, when the request started
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(128))
+    outcome: Mapped[str] = mapped_column(String(16))
+    error_code: Mapped[str | None] = mapped_column(String(32))
+    prompt_tokens: Mapped[int] = mapped_column(Integer)
+    completion_tokens: Mapped[int] = mapped_column(Integer)
+    load_ms: Mapped[int] = mapped_column(Integer)
+    duration_ms: Mapped[int] = mapped_column(Integer)

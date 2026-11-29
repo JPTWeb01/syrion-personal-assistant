@@ -256,6 +256,10 @@ most restrictive applicable class wins.
   listed but not yet interrupted. Resume signs a `syrion.resume` challenge naming the stop's id, so
   an approval signature, or a signature for an earlier stop, can't end it. There is no command-line
   resume. `uv run syrion status` shows whether a stop is on.
+- **Model requests (Phase 3a, ADR-0018):** the LLM router refuses a new request while a stop is on.
+  During a reply it checks the stop about every 0.5 s and closes the connection to Ollama, which
+  stops generation, so the reply ends with `stopped`. A model that is still loading and has sent
+  nothing yet notices the stop when it sends its first line.
 
 ## 10. Audit log
 
@@ -281,6 +285,9 @@ most restrictive applicable class wins.
   `auth.login`, `auth.login_failed` (with a reason code), `auth.logout` and `auth.session_ended`
   (idle, expired or revoked). Failures are logged with actor `unknown-client`; codes, tokens,
   challenges and public keys are never logged.
+- **Model usage (Phase 3a, ADR-0018)** is not an audit event. Each request through the LLM router
+  adds a row to `llm_usage` with the provider, model, outcome, error code, token counts and timings.
+  The table has no column for prompts or replies.
 - **Added by later phases:** cloud transmissions (provider, model, payload hash, token count, cost),
   device pairing and revocation, and configuration changes.
 - Events hold identifiers, hashes, tool names, risk tiers and reason codes only: never operation

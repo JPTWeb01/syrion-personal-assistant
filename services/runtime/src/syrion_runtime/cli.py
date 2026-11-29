@@ -1,5 +1,5 @@
 """Owner command line: ``syrion audit verify``, ``passkey``, ``roots``, ``stop``, ``status``,
-``tray``.
+``tray``, ``models``, ``ask``.
 
 Adding a passkey needs a one-time code from this command, so it needs a shell on this PC. That is
 also the recovery path when every passkey is lost (SECURITY §7). The folders file tools may read
@@ -11,11 +11,15 @@ command to resume: resuming needs a passkey signature in the dashboard (SECURITY
 
 ``syrion tray`` (Windows) keeps a tray icon and the Ctrl+Alt+Shift+S hotkey that engage the same
 stop. ``syrion-tray`` starts it without a console window and logs to ``tray.log``.
+
+``syrion models`` shows the registered models and whether Ollama has them; ``syrion ask`` sends one
+message through the LLM router to the local model and streams the reply (ADR-0018).
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import sys
 from collections.abc import Iterator, Sequence
@@ -30,6 +34,8 @@ from syrion_runtime.audit.chain import verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
 from syrion_runtime.desktop.controller import HOTKEY_LABEL, TrayController
 from syrion_runtime.gateway.stop import EmergencyStops, InFlight, check_reason
+from syrion_runtime.llm import ChatMessage, ChatRequest, LLMError, LLMRouter
+from syrion_runtime.llm.factory import create_router
 from syrion_runtime.logging_setup import configure_logging
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
@@ -242,6 +248,86 @@ def status(settings: Settings) -> int:
     return EXIT_OK
 
 
+@contextmanager
+def _router(settings: Settings) -> Iterator[LLMRouter]:
+    ensure_data_dir(settings.data_dir)
+    upgrade_to_head(settings.database_url)
+    engine = create_db_engine(settings.database_url)
+    router, ollama = create_router(settings, engine)
+    try:
+        yield router
+    finally:
+        ollama.close()
+        engine.dispose()
+
+
+def models(settings: Settings) -> int:
+    with _router(settings) as router:
+        health = router.health()["ollama"]
+        listed = router.models()
+    if health.ok:
+        print(f"Ollama {health.version or '(unknown version)'} at {settings.ollama_url}")
+    else:
+        print(f"Ollama is not reachable at {settings.ollama_url}: {health.detail}")
+    print()
+    print(f"{'MODEL':<30} {'CONTEXT':>7}  {'TOOLS':<5}  {'INSTALLED':<9}  ROLE")
+    for item in listed:
+        spec = item.spec
+        installed = {True: "yes", False: "NO", None: "?"}[item.installed]
+        default = "  (default)" if item.default else ""
+        tools = "yes" if spec.tools else "no"
+        columns = f"{spec.name:<30} {spec.num_ctx:>7}  {tools:<5}  {installed:<9}"
+        print(f"{columns}  {spec.role}{default}")
+    missing = [i.spec.name for i in listed if i.installed is False]
+    if missing:
+        print()
+        print("Install a missing model with: ollama pull " + " ".join(missing))
+    return EXIT_OK if health.ok else EXIT_UNAVAILABLE
+
+
+def ask(settings: Settings, text: str, *, model: str | None, think: bool) -> int:
+    if isinstance(sys.stdout, io.TextIOWrapper):  # a Windows console may not encode every reply
+        sys.stdout.reconfigure(errors="replace")
+    try:
+        request = ChatRequest(
+            messages=(ChatMessage(role="user", content=text),), model=model, think=think
+        )
+    except ValueError as error:
+        print(f"Not sent: {error}", file=sys.stderr)
+        return EXIT_BROKEN
+    with _router(settings) as router:
+        try:
+            spec = router.registry.get(model)
+            print(f"[{spec.name} on {spec.provider}]", file=sys.stderr)
+            thinking = False
+            usage = None
+            for chunk in router.stream(request):
+                if chunk.thinking:  # shown with --think; a model that always thinks is just noted
+                    if not thinking:
+                        print("Thinking: " if think else "(thinking...)", end="", file=sys.stderr)
+                        thinking = True
+                    if think:
+                        print(chunk.thinking, end="", file=sys.stderr, flush=True)
+                if chunk.content:
+                    if thinking:
+                        print("\n", file=sys.stderr)
+                        thinking = False
+                    print(chunk.content, end="", flush=True)
+                for call in chunk.tool_calls:
+                    print(f"\n[suggested tool call, not run: {call.name}]", flush=True)
+                usage = chunk.usage or usage
+            print(flush=True)
+        except LLMError as error:
+            print(f"\nNo reply ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_UNAVAILABLE
+    if usage is not None:
+        print(
+            f"[{usage.prompt_tokens} + {usage.completion_tokens} tokens, {usage.total_ms} ms]",
+            file=sys.stderr,
+        )
+    return EXIT_OK
+
+
 def tray(settings: Settings) -> int:
     if sys.platform == "win32":
         return _run_tray(settings)
@@ -330,6 +416,11 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "tray", help=f"Windows: tray icon and {HOTKEY_LABEL} hotkey for the emergency stop"
     )
+    commands.add_parser("models", help="list the registered models and whether Ollama has them")
+    ask_command = commands.add_parser("ask", help="send one message to the local model")
+    ask_command.add_argument("text", help="the message")
+    ask_command.add_argument("--model", default=None, help="a registered model (see syrion models)")
+    ask_command.add_argument("--think", action="store_true", help="reason first and show it")
     return parser
 
 
@@ -363,6 +454,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if sys.platform == "win32":
             configure_logging(settings.log_level)
         return tray(settings)
+    if args.command == "models":
+        return models(get_settings())
+    if args.command == "ask":
+        return ask(get_settings(), args.text, model=args.model, think=args.think)
     return EXIT_UNAVAILABLE  # pragma: no cover - argparse rejects anything else
 
 
