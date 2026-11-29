@@ -1,0 +1,17 @@
+{
+  "name": "syrion",
+  "private": true,
+  "workspaces": [
+    "packages/contracts",
+    "apps/dashboard"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "contracts:generate": "npm run generate -w @syrion/contracts",
+    "contracts:check": "npm run check -w @syrion/contracts",
+    "dashboard:dev": "npm run dev -w @syrion/dashboard",
+    "dashboard:build": "npm run build -w @syrion/dashboard"
+  }
+}

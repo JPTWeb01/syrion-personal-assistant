@@ -1,0 +1,17 @@
+{
+  "name": "@syrion/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./runtime": "./src/runtime.ts"
+  },
+  "scripts": {
+    "generate": "openapi-typescript openapi/runtime.json -o src/runtime.ts",
+    "check": "openapi-typescript openapi/runtime.json -o src/runtime.ts --check"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}
