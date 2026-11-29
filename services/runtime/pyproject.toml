@@ -16,6 +16,9 @@ dependencies = [
     "webauthn==3.0.1",
     # Ollama's REST API (ADR-0018); already used by the tests.
     "httpx2>=2.16",
+    # The hardware monitor and the resource guard (ADR-0019).
+    "psutil>=7.2.2",
+    "nvidia-ml-py>=13.615.71",
 ]
 
 [dependency-groups]
@@ -65,6 +68,12 @@ strict = true
 packages = ["syrion_runtime"]
 mypy_path = "src"
 plugins = ["pydantic.mypy"]
+
+# psutil and nvidia-ml-py ship no type information; only hardware/monitor.py imports them, and it
+# checks every value it reads before using it.
+[[tool.mypy.overrides]]
+module = ["psutil", "pynvml"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

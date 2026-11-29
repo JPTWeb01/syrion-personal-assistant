@@ -311,6 +311,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** System Status */
+        get: operations["getSystemStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -446,6 +463,17 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** CpuReading */
+        CpuReading: {
+            /** Available */
+            available: boolean;
+            /** Cores */
+            cores?: number | null;
+            /** Percent */
+            percent?: number | null;
+            /** Reason */
+            reason?: string | null;
+        };
         /** DenyRequest */
         DenyRequest: {
             /** Operation Hash */
@@ -455,6 +483,17 @@ export interface components {
              * @default denied by owner
              */
             reason: string;
+        };
+        /** DiskReading */
+        DiskReading: {
+            /** Available */
+            available: boolean;
+            /** Free Bytes */
+            free_bytes?: number | null;
+            /** Reason */
+            reason?: string | null;
+            /** Total Bytes */
+            total_bytes?: number | null;
         };
         /** EngageRequest */
         EngageRequest: {
@@ -493,6 +532,37 @@ export interface components {
             /** Error */
             error: string;
         };
+        /** GpuDevice */
+        GpuDevice: {
+            /** Index */
+            index: number;
+            /** Memory Free Bytes */
+            memory_free_bytes: number;
+            /** Memory Total Bytes */
+            memory_total_bytes: number;
+            /** Memory Used Bytes */
+            memory_used_bytes: number;
+            /** Name */
+            name: string;
+            /** Temperature C */
+            temperature_c: number | null;
+            /** Utilization Percent */
+            utilization_percent: number | null;
+        };
+        /** GpuReading */
+        GpuReading: {
+            /** Available */
+            available: boolean;
+            /**
+             * Devices
+             * @default []
+             */
+            devices: components["schemas"]["GpuDevice"][];
+            /** Driver */
+            driver?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -524,6 +594,13 @@ export interface components {
             /** Tool */
             tool: string;
         };
+        /** LoadedModelResponse */
+        LoadedModelResponse: {
+            /** Name */
+            name: string;
+            /** Vram Bytes */
+            vram_bytes: number;
+        };
         /** LoginVerifyRequest */
         LoginVerifyRequest: {
             /** Challenge Id */
@@ -532,6 +609,45 @@ export interface components {
             credential: {
                 [key: string]: unknown;
             };
+        };
+        /** MemoryReading */
+        MemoryReading: {
+            /** Available */
+            available: boolean;
+            /** Available Bytes */
+            available_bytes?: number | null;
+            /** Reason */
+            reason?: string | null;
+            /** Total Bytes */
+            total_bytes?: number | null;
+        };
+        /** ModelFit */
+        ModelFit: {
+            /** Default */
+            default: boolean;
+            /** Fits */
+            fits: boolean;
+            /** Installed */
+            installed: boolean | null;
+            /** Loaded */
+            loaded: boolean;
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
+            /** Role */
+            role: string;
+        };
+        /** OllamaStatus */
+        OllamaStatus: {
+            /** Detail */
+            detail: string | null;
+            /** Loaded */
+            loaded: components["schemas"]["LoadedModelResponse"][] | null;
+            /** Reachable */
+            reachable: boolean;
+            /** Version */
+            version: string | null;
         };
         /** PasskeyResponse */
         PasskeyResponse: {
@@ -615,6 +731,18 @@ export interface components {
             stop_id: string | null;
             /** Stopped */
             stopped: boolean;
+        };
+        /** SystemStatusResponse */
+        SystemStatusResponse: {
+            cpu: components["schemas"]["CpuReading"];
+            disk: components["schemas"]["DiskReading"];
+            gpu: components["schemas"]["GpuReading"];
+            memory: components["schemas"]["MemoryReading"];
+            /** Models */
+            models: components["schemas"]["ModelFit"][];
+            ollama: components["schemas"]["OllamaStatus"];
+            /** Taken At */
+            taken_at: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -2055,6 +2183,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResumeOptionsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSystemStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemStatusResponse"];
                 };
             };
             /** @description Bad Request */

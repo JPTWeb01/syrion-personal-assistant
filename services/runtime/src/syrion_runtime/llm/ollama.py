@@ -38,6 +38,15 @@ def check_loopback_url(url: str) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class LoadedModel:
+    """A model Ollama has in memory now (/api/ps)."""
+
+    name: str
+    vram_bytes: int
+    size_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
 class ProviderHealth:
     ok: bool
     version: str | None = None
@@ -222,6 +231,19 @@ class OllamaProvider:
         if not isinstance(models, list):
             raise LLMError("bad_response", "/api/tags models is not a list")
         return {m["name"] for m in models if isinstance(m, dict) and isinstance(m.get("name"), str)}
+
+    def loaded(self) -> list[LoadedModel]:
+        """The models in memory now, with how much VRAM each holds."""
+        models = self._get("/api/ps").get("models") or []
+        if not isinstance(models, list):
+            raise LLMError("bad_response", "/api/ps models is not a list")
+        out = []
+        for m in models:
+            if isinstance(m, dict) and isinstance(m.get("name"), str):
+                out.append(
+                    LoadedModel(m["name"], _count(m.get("size_vram")), _count(m.get("size")))
+                )
+        return out
 
     def stream(self, spec: ModelSpec, request: ChatRequest) -> Iterator[Chunk]:
         """The reply, chunk by chunk. Closing the iterator closes the connection, which makes

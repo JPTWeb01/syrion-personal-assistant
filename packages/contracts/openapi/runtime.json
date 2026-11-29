@@ -347,6 +347,52 @@
         "title": "CeremonyResponse",
         "type": "object"
       },
+      "CpuReading": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "cores": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cores"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "CpuReading",
+        "type": "object"
+      },
       "DenyRequest": {
         "properties": {
           "operation_hash": {
@@ -366,6 +412,52 @@
           "operation_hash"
         ],
         "title": "DenyRequest",
+        "type": "object"
+      },
+      "DiskReading": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "free_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Bytes"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "DiskReading",
         "type": "object"
       },
       "EngageRequest": {
@@ -470,6 +562,106 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "GpuDevice": {
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "memory_free_bytes": {
+            "title": "Memory Free Bytes",
+            "type": "integer"
+          },
+          "memory_total_bytes": {
+            "title": "Memory Total Bytes",
+            "type": "integer"
+          },
+          "memory_used_bytes": {
+            "title": "Memory Used Bytes",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "utilization_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utilization Percent"
+          }
+        },
+        "required": [
+          "index",
+          "name",
+          "memory_total_bytes",
+          "memory_used_bytes",
+          "memory_free_bytes",
+          "utilization_percent",
+          "temperature_c"
+        ],
+        "title": "GpuDevice",
+        "type": "object"
+      },
+      "GpuReading": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "devices": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GpuDevice"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "driver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "GpuReading",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -542,6 +734,24 @@
         "title": "InFlightResponse",
         "type": "object"
       },
+      "LoadedModelResponse": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "vram_bytes": {
+            "title": "Vram Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "vram_bytes"
+        ],
+        "title": "LoadedModelResponse",
+        "type": "object"
+      },
       "LoginVerifyRequest": {
         "properties": {
           "challenge_id": {
@@ -560,6 +770,154 @@
           "credential"
         ],
         "title": "LoginVerifyRequest",
+        "type": "object"
+      },
+      "MemoryReading": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "available_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Bytes"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "MemoryReading",
+        "type": "object"
+      },
+      "ModelFit": {
+        "properties": {
+          "default": {
+            "title": "Default",
+            "type": "boolean"
+          },
+          "fits": {
+            "title": "Fits",
+            "type": "boolean"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installed"
+          },
+          "loaded": {
+            "title": "Loaded",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role",
+          "default",
+          "installed",
+          "loaded",
+          "fits",
+          "reason"
+        ],
+        "title": "ModelFit",
+        "type": "object"
+      },
+      "OllamaStatus": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "loaded": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LoadedModelResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loaded"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "reachable",
+          "version",
+          "detail",
+          "loaded"
+        ],
+        "title": "OllamaStatus",
         "type": "object"
       },
       "PasskeyResponse": {
@@ -817,6 +1175,47 @@
           "in_flight"
         ],
         "title": "StopStatusResponse",
+        "type": "object"
+      },
+      "SystemStatusResponse": {
+        "properties": {
+          "cpu": {
+            "$ref": "#/components/schemas/CpuReading"
+          },
+          "disk": {
+            "$ref": "#/components/schemas/DiskReading"
+          },
+          "gpu": {
+            "$ref": "#/components/schemas/GpuReading"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/MemoryReading"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelFit"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "ollama": {
+            "$ref": "#/components/schemas/OllamaStatus"
+          },
+          "taken_at": {
+            "title": "Taken At",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taken_at",
+          "cpu",
+          "memory",
+          "disk",
+          "gpu",
+          "ollama",
+          "models"
+        ],
+        "title": "SystemStatusResponse",
         "type": "object"
       },
       "ValidationError": {
@@ -2506,6 +2905,84 @@
           }
         },
         "summary": "Resume Options"
+      }
+    },
+    "/api/system/status": {
+      "get": {
+        "operationId": "getSystemStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "System Status"
       }
     }
   }

@@ -2,7 +2,13 @@
 
 from syrion_runtime.llm.breaker import CircuitBreaker
 from syrion_runtime.llm.errors import LLMError
-from syrion_runtime.llm.ollama import OllamaProvider, ProviderHealth, check_loopback_url
+from syrion_runtime.llm.guard import Fit, ResourceGuard
+from syrion_runtime.llm.ollama import (
+    LoadedModel,
+    OllamaProvider,
+    ProviderHealth,
+    check_loopback_url,
+)
 from syrion_runtime.llm.registry import DEFAULT_MODELS, ModelRegistry, ModelSpec
 from syrion_runtime.llm.router import LLMRouter, ModelStatus, Provider
 from syrion_runtime.llm.types import (
@@ -23,14 +29,17 @@ __all__ = [
     "ChatResult",
     "Chunk",
     "CircuitBreaker",
+    "Fit",
     "LLMError",
     "LLMRouter",
+    "LoadedModel",
     "ModelRegistry",
     "ModelSpec",
     "ModelStatus",
     "OllamaProvider",
     "Provider",
     "ProviderHealth",
+    "ResourceGuard",
     "ToolCall",
     "ToolDefinition",
     "Usage",

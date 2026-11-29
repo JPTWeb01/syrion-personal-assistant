@@ -99,7 +99,7 @@ introduced only where isolation is needed (risky tools, voice).
 | `agents` | Agent registry and orchestration. Agents call `llm` and `tools` only through public interfaces. |
 | `tools` | Allowlisted tool registry. Each tool declares a parameter schema, risk tier, data classes, reversibility, and an executor that runs only with a consumed approval. |
 | `integrations` | `obsidian`, `files`, `job_finder` adapters, each exposed as tools. |
-| `hardware` | CPU/RAM/GPU/VRAM/disk monitoring (NVML, `psutil`) and the resource guard. |
+| `hardware` | CPU/RAM/GPU/VRAM/disk monitoring (NVML, `psutil`). The resource guard that uses it sits in `llm` (ADR-0019). |
 | `relay_client` | Outbound polling, end-to-end envelope encryption, device-token auth. |
 | `storage` | SQLite access, migrations, backup/restore. |
 
@@ -210,6 +210,11 @@ split at 4k/8k/16k context, tool-call and JSON compliance — with normal deskto
 [`docs/benchmarks/`](benchmarks/). **Default: `qwen3:4b` at 8k context** (~100 tok/s, fully on GPU,
 passes tool and JSON checks). `qwen3:8b` is offered for short-context quality; above ~7 GiB models
 spill to CPU and slow down 2–4×.
+
+**The resource guard (ADR-0019)** runs before every local model load. It reads free VRAM and RAM
+fresh and asks Ollama what is loaded. A model that is already loaded, or fits with a 0.5 GiB margin,
+is sent; otherwise the request is refused with `insufficient_resources`, naming the models that fit.
+If the GPU or RAM can't be read, the load is refused. It never picks another model by itself.
 
 SDKs (versions pinned in Phase 1 after checking current releases): Google's `google-genai` for
 Gemini; Groq's official `groq` SDK; Ollama's REST API.

@@ -16,6 +16,7 @@ export type ApproveResponse = Schemas["ApproveResponse"];
 export type StopStatus = Schemas["StopStatusResponse"];
 export type EngageResponse = Schemas["EngageResponse"];
 export type ResumeOptions = Schemas["ResumeOptionsResponse"];
+export type SystemStatus = Schemas["SystemStatusResponse"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -106,6 +107,7 @@ export const api = {
   resumeOptions: () => request<ResumeOptions>("POST", "/api/stop/resume/options"),
   resume: (stop_id: string, credential: unknown) =>
     request<void>("POST", "/api/stop/resume", { stop_id, credential }),
+  systemStatus: () => request<SystemStatus>("GET", "/api/system/status"),
 };
 
 const MESSAGES: Record<string, string> = {

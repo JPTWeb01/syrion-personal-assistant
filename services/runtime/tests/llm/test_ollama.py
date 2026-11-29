@@ -264,6 +264,30 @@ def test_health_and_installed() -> None:
     assert provider.installed() == {"qwen3:8b"}
 
 
+def test_loaded_models_and_their_vram() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/api/ps"
+        models = [
+            {"name": INSTRUCT_4B, "size": 4_000, "size_vram": 3_500},
+            {"name": "gemma3:4b", "size": "big", "size_vram": -1},  # nonsense counts as 0
+            {"size": 1},  # no name: skipped
+            "junk",
+        ]
+        return httpx2.Response(200, json={"models": models})
+
+    assert [(m.name, m.vram_bytes, m.size_bytes) for m in _provider(handler).loaded()] == [
+        (INSTRUCT_4B, 3_500, 4_000),
+        ("gemma3:4b", 0, 0),
+    ]
+
+
+def test_loaded_with_nothing_or_nonsense() -> None:
+    assert _provider(lambda _: httpx2.Response(200, json={})).loaded() == []
+    with pytest.raises(LLMError) as caught:
+        _provider(lambda _: httpx2.Response(200, json={"models": {"a": 1}})).loaded()
+    assert caught.value.code == "bad_response"
+
+
 def test_health_when_ollama_is_down() -> None:
     def down(request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ConnectError("refused", request=request)
