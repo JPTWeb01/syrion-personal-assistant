@@ -156,6 +156,12 @@ memory or results unless that transfer is itself an approved operation.
   handle is refused if it is a link, has another hard link, or its final path differs from the
   target (a junction, symlink, short name or mount point on the way). Reading and listing use that
   same handle. The checks run at proposal and again after the approval is consumed.
+- **Windows permissions (ADR-0017):** `scripts\windows\Set-SyrionAccess.ps1` creates the
+  standard account `syrion-runtime` and limits the data folder (`%ProgramData%\Syrion`) to SYSTEM,
+  Administrators, the owner and that account. It gives the account read access to PRIVATE roots
+  and an NTFS deny on RESTRICTED roots, so Windows refuses those even if the path policy failed.
+  It revokes grants for removed roots, and `-Verify` reports any drift. The runtime starts running
+  as that account when the installer lands.
 - **File tools (Phase 2d):** `files.read` (UTF-8 text, at most 1 MiB) and `files.list` (one level,
   at most 500 entries, links shown but never followed). Both are R0 and take no parameters. No HTTP
   route proposes or executes an operation; agents call the gateway in-process.
@@ -288,7 +294,7 @@ most restrictive applicable class wins.
 - **Known limit.** Someone who can write the database file can drop the triggers and delete the
   newest events; the shorter chain still verifies. Only a copy of the head hash kept off the PC
   detects that, so `audit verify` prints it for the owner to note. Phase 3 may anchor the head hash
-  in the relay. The runtime's Windows account and file ACLs (Phase 2d) are the main defence.
+  in the relay. The runtime's Windows account and file ACLs (ADR-0017) are the main defence.
 
 ## 11. Secrets
 

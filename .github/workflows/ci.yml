@@ -71,6 +71,9 @@ jobs:
         run: uv run mypy
       - name: Tests
         run: uv run pytest
+        env:
+          # The runner is elevated: also run Set-SyrionAccess.ps1 for real (ADR-0017)
+          SYRION_ACL_TESTS: "1"
 
   contracts:
     name: Contracts (OpenAPI drift)

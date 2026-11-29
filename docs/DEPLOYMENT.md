@@ -102,9 +102,15 @@ npm run dev
 
 ### Production-like setup on the owner's PC
 
-1. Create a standard Windows account `syrion-runtime`, with no admin rights.
-2. Grant it NTFS read (and, where approved, write) permission only on configured folders: the
-   Obsidian vault subfolders and the runtime data directory.
+1. Add the folders file tools may read with `uv run syrion roots add PATH` (step 7), then run
+   `scripts\windows\Set-SyrionAccess.ps1` (ADR-0017). Without switches it only shows the plan.
+   With `-Apply`, in an administrator PowerShell, it creates the standard account `syrion-runtime`
+   and moves the data to `%ProgramData%\Syrion`, open only to SYSTEM, Administrators, the owner and
+   that account. It sets `SYRION_DATA_DIR` for the machine, and gives the account read access to
+   each PRIVATE root and an explicit deny on each RESTRICTED one. Run `-Apply` again after
+   changing roots, and `-Verify` to check.
+2. Write access to vault folders, when a later phase adds write tools, will be granted the same
+   way, only to approved folders.
 3. Store API keys in Credential Manager under that account (setup wizard).
 4. Register a Task Scheduler task that runs the runtime as `syrion-runtime` at logon, restarts on
    failure, and stops when the owner logs off.
@@ -118,7 +124,7 @@ npm run dev
 ### Data directory
 
 ```
-%ProgramData%\Syrion\                (or a configurable path; ACL: syrion-runtime + owner)
+%ProgramData%\Syrion\                (SYRION_DATA_DIR; ACL: SYSTEM, Administrators, owner, syrion-runtime)
 ├── syrion.db                         SQLite: state, approvals, audit
 ├── index/                            vector index (Phase 6)
 ├── backups/                          encrypted backups

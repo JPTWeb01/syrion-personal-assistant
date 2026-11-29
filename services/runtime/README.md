@@ -16,7 +16,8 @@ Run from this folder. [uv](https://docs.astral.sh/uv/) installs Python 3.13 and 
 | Add a passkey (the first one, or recovery) | `uv run syrion passkey enroll`, then open http://localhost:8765/enroll/ |
 | List or revoke passkeys | `uv run syrion passkey list`, `uv run syrion passkey revoke ID` |
 | Allow a folder for file tools | `uv run syrion roots add PATH` (add `--restricted` for a folder inside it that must never be read) |
-| List or remove allowed folders | `uv run syrion roots list`, `uv run syrion roots remove ID` |
+| List or remove allowed folders | `uv run syrion roots list` (add `--json` for scripts), `uv run syrion roots remove ID` |
+| Set up the `syrion-runtime` account and folder permissions (Windows, ADR-0017) | From the repository root: `powershell -ExecutionPolicy Bypass -File scripts\windows\Set-SyrionAccess.ps1` shows the plan; add `-Apply` in an administrator PowerShell to make it so, `-Verify` to check later. Run `-Apply` again after adding or removing roots |
 | Emergency stop (cancels pending requests, blocks new ones) | `uv run syrion stop` (add `--reason TEXT`), or the Stop button in the dashboard. Resume in the dashboard with your passkey |
 | Check whether a stop is on | `uv run syrion status` |
 | Tray icon and the Ctrl+Alt+Shift+S stop hotkey (Windows) | `uv run syrion tray`. To start it at logon with no console window, put a shortcut to `.venv\Scripts\syrion-tray.exe` in the Startup folder (`shell:startup`); it logs to `tray.log` in the data folder |
@@ -36,7 +37,7 @@ Environment variables, all optional:
 |---|---|---|
 | `SYRION_PORT` | `8765` | |
 | `SYRION_HOST` | `127.0.0.1` | Loopback addresses only; anything else is refused at startup. |
-| `SYRION_DATA_DIR` | `~/.syrion` | Holds `syrion.db`. |
+| `SYRION_DATA_DIR` | `~/.syrion` | Holds `syrion.db`. `Set-SyrionAccess.ps1 -Apply` moves the data to `%ProgramData%\Syrion` and sets this for the whole machine. |
 | `SYRION_LOG_LEVEL` | `INFO` | |
 | `SYRION_ALLOWED_ORIGINS` | `[]` | JSON list, e.g. `["http://localhost:3000"]` for the dashboard dev server. |
 | `SYRION_DASHBOARD_DIR` | `apps/dashboard/out` | The built dashboard to serve. Without an `index.html` there, only the API is served. |
