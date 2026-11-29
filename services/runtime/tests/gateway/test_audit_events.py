@@ -137,7 +137,8 @@ def test_refused_steps_are_recorded(gateway: PermissionGateway, engine: Engine) 
     assert summary == [
         ("approval.refused", "writer", {"step": "consume", "code": "agent_mismatch"}),
         ("approval.refused", "research", {"step": "consume", "code": "hash_mismatch"}),
-        ("approval.refused", "owner", {"step": "approve", "code": "verification_failed"}),
+        # Already approved: refused before the verifier is even asked.
+        ("approval.refused", "owner", {"step": "approve", "code": "invalid_state"}),
         ("approval.consumed", "research", {}),
         ("approval.refused", "research", {"step": "consume", "code": "invalid_state"}),
     ]

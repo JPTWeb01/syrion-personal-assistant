@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy import Connection
+
 from syrion_runtime.gateway import (
     ApprovalError,
     OperationProposal,
@@ -13,6 +15,7 @@ from syrion_runtime.gateway import (
     PermissionGateway,
     RiskTier,
     ToolSpec,
+    bundle_hash,
 )
 
 START = datetime(2026, 11, 28, 21, 0, 0, tzinfo=UTC)
@@ -31,20 +34,21 @@ class FakeClock:
 
 
 class FakeVerifier:
-    """Accepts evidence only when it names the exact operation hash, like a passkey challenge."""
+    """Accepts evidence only when it names the exact bundle hash, like a passkey challenge."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    def verify(self, operation_hash: str, evidence: object) -> str:
-        self.calls.append(operation_hash)
-        if evidence != evidence_for(operation_hash):
+    def verify(self, connection: Connection, bundle: str, evidence: object) -> str:
+        self.calls.append(bundle)
+        if evidence != {"signed": bundle}:
             raise ApprovalError("verification_failed", "evidence does not match")
         return "test-owner"
 
 
-def evidence_for(operation_hash: str) -> dict[str, str]:
-    return {"signed": operation_hash}
+def evidence_for(*operation_hashes: str) -> dict[str, str]:
+    """What the owner's passkey would sign to approve exactly these operations."""
+    return {"signed": bundle_hash(list(operation_hashes))}
 
 
 def _accept(_proposal: OperationProposal) -> None:
