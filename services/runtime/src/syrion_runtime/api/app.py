@@ -35,7 +35,9 @@ from syrion_runtime.relay_client.client import RelayClient
 from syrion_runtime.relay_client.devices import DeviceStore
 from syrion_runtime.relay_client.dispatch import Dispatcher, RelaySocket
 from syrion_runtime.relay_client.http import RelayHttp
+from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor
 from syrion_runtime.relay_client.pairing import PairingService
+from syrion_runtime.relay_client.policy import RelayPolicy
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import (
     create_db_engine,
@@ -108,8 +110,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.chat = ChatStore(engine)
         app.state.pairing = None
         app.state.relay_client = None
+        app.state.site_monitor = None
         relay_task: asyncio.Task[None] | None = None
+        site_task: asyncio.Task[None] | None = None
         http: RelayHttp | None = None
+        fetcher: Fetcher | None = None
         if relay is not None and remote is not None:
             app.state.pairing = PairingService(
                 engine,
@@ -125,18 +130,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 logger.warning("relay: no device token; run `syrion relay setup`")
             else:
                 http = RelayHttp(relay.url, token)
-                client = _relay_client(app, engine, http, remote)
+                # Remote approvals wait for the site's first integrity check (ADR-0027).
+                relay_policy = RelayPolicy(engine, system_clock)
+                fetcher = Fetcher()
+                monitor = IntegrityMonitor(
+                    site=relay.url, fetcher=fetcher, clock=system_clock, record=relay_policy.record
+                )
+                relay_policy.attach(monitor)
+                app.state.site_monitor = monitor
+                client = _relay_client(app, engine, http, remote, relay_policy)
                 app.state.relay_client = client
                 relay_task = asyncio.create_task(client.run())
+                site_task = asyncio.create_task(monitor.run(lambda: _relay_enabled(engine)))
         try:
             yield
         finally:
-            if relay_task is not None:
-                relay_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await relay_task
+            for task in (relay_task, site_task):
+                if task is not None:
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await task
             if http is not None:
                 http.close()
+            if fetcher is not None:
+                fetcher.close()
             app.state.local_ai.close()
             engine.dispose()
 
@@ -196,7 +213,14 @@ def _relay_changed(app: FastAPI) -> None:
         client.changed()
 
 
-def _relay_client(app: FastAPI, engine: Any, http: RelayHttp, remote: PasskeyAuth) -> RelayClient:
+def _relay_enabled(engine: Any) -> bool:
+    config = relay_config.load(engine)
+    return config is not None and config.enabled
+
+
+def _relay_client(
+    app: FastAPI, engine: Any, http: RelayHttp, remote: PasskeyAuth, policy: RelayPolicy
+) -> RelayClient:
     state = app.state
 
     def chat(socket: RelaySocket, check: Any, device: str) -> Any:
@@ -219,12 +243,9 @@ def _relay_client(app: FastAPI, engine: Any, http: RelayHttp, remote: PasskeyAut
         remote=remote,
         devices=state.devices,
         chat_factory=chat,
+        policy=policy,
         on_status=on_status,
     )
-
-    def enabled() -> bool:
-        config = relay_config.load(engine)
-        return config is not None and config.enabled
 
     client = RelayClient(
         http=http,
@@ -233,6 +254,6 @@ def _relay_client(app: FastAPI, engine: Any, http: RelayHttp, remote: PasskeyAut
         dispatcher=dispatcher,
         pairing=state.pairing,
         clock=system_clock,
-        enabled=enabled,
+        enabled=lambda: _relay_enabled(engine),
     )
     return client

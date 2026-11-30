@@ -117,3 +117,23 @@ def disable(engine: Engine) -> bool:
         was = _get(connection, ENABLED_KEY) == "1"
         connection.execute(delete(RuntimeMeta).where(RuntimeMeta.key == ENABLED_KEY))
     return was
+
+
+REMOTE_R2_KEY = "relay_remote_r2"
+
+
+def remote_r2(engine: Engine) -> bool:
+    """Whether a paired device may approve high-risk (R2) operations. No by default (ADR-0027)."""
+    with engine.connect() as connection:
+        return _get(connection, REMOTE_R2_KEY) == "1"
+
+
+def set_remote_r2(engine: Engine, allowed: bool) -> bool:
+    """Set it from the PC's command line only. Returns whether it changed."""
+    with engine.begin() as connection:
+        was = _get(connection, REMOTE_R2_KEY) == "1"
+        if allowed:
+            _set(connection, REMOTE_R2_KEY, "1")
+        else:
+            connection.execute(delete(RuntimeMeta).where(RuntimeMeta.key == REMOTE_R2_KEY))
+    return was != allowed

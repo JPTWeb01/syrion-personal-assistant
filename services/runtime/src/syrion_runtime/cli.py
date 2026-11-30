@@ -60,6 +60,7 @@ from syrion_runtime.llm.factory import LocalAI, create_local_ai
 from syrion_runtime.logging_setup import configure_logging
 from syrion_runtime.relay_client import config as relay_config
 from syrion_runtime.relay_client.devices import DeviceError, DeviceStore
+from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor, SiteState
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger, Limits, money
@@ -786,7 +787,51 @@ def relay_status(settings: Settings) -> int:
         token = f"unreadable ({error})"
     print(f"Device token: {token}")
     print(f"Paired devices: {len(devices)}")
+    with _engine(settings) as engine:
+        r2 = relay_config.remote_r2(engine)
+    print(f"High-risk (R2) approvals from a phone: {'allowed' if r2 else 'refused (PC only)'}")
     return EXIT_OK
+
+
+def relay_r2(settings: Settings, allow: bool) -> int:
+    """Whether a paired phone may approve R2 operations, such as each cloud chat message."""
+    with _engine(settings) as engine:
+        changed = relay_config.set_remote_r2(engine, allow)
+        if changed:
+            _audit(engine, "relay.remote_high_risk", allowed=allow)
+    if allow:
+        print("A paired phone may now approve high-risk (R2) operations, with its passkey.")
+        print("Only the site's integrity check guards the page it signs on (ADR-0027).")
+    else:
+        print("High-risk (R2) approvals are refused from a phone; approve them on this PC.")
+    print("Takes effect at once; no restart needed.")
+    return EXIT_OK
+
+
+def relay_check(settings: Settings) -> int:
+    """Check the relay's site against the release manifest now, and print the result."""
+    with _engine(settings) as engine:
+        config = relay_config.load(engine)
+    if config is None:
+        print("Relay: not set up.", file=sys.stderr)
+        return EXIT_BROKEN
+    fetcher = Fetcher()
+    try:
+        monitor = IntegrityMonitor(
+            site=config.url, fetcher=fetcher, clock=_utc_now, record=lambda event, data: None
+        )
+        status = monitor.check()
+    finally:
+        fetcher.close()
+    print(f"Site {config.url}: {status.state.value}")
+    if status.commit:
+        print(f"Release: {status.commit}")
+    if status.detail:
+        print(f"Detail: {status.detail}")
+    for path in status.files:
+        print(f"  differs: {path}")
+    print("The running runtime keeps its own result; it checks every 15 minutes.")
+    return EXIT_OK if status.state is SiteState.OK else EXIT_BROKEN
 
 
 def _utc_now() -> datetime:
@@ -907,6 +952,11 @@ def build_parser() -> argparse.ArgumentParser:
     relay_commands.add_parser("devices", help="list paired devices")
     relay_revoke_command = relay_commands.add_parser("revoke", help="unpair a device")
     relay_revoke_command.add_argument("device", help="the id shown by `syrion relay devices`")
+    relay_r2_command = relay_commands.add_parser(
+        "r2", help="whether a phone may approve high-risk (R2) operations (default: deny)"
+    )
+    relay_r2_command.add_argument("choice", choices=["allow", "deny"])
+    relay_commands.add_parser("check", help="check the relay's site against the release now")
     return parser
 
 
@@ -981,6 +1031,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return relay_devices(settings)
         if args.relay_command == "revoke":
             return relay_revoke(settings, args.device)
+        if args.relay_command == "r2":
+            return relay_r2(settings, args.choice == "allow")
+        if args.relay_command == "check":
+            return relay_check(settings)
     return EXIT_UNAVAILABLE  # pragma: no cover - argparse rejects anything else
 
 

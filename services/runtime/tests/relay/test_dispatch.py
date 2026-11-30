@@ -182,3 +182,72 @@ def test_relay_socket_refuses_frames_once_closed() -> None:
         assert await socket.receive_text() == "one"
 
     asyncio.run(scenario())
+
+
+# -- the PC's remote rules (ADR-0027) ------------------------------------------------------------
+
+
+def _propose_r2(world: World) -> list[dict[str, str]]:
+    pending = world.gateway.propose(make_proposal(tool="test.delete"))
+    return [{"approval_id": pending.approval_id, "operation_hash": pending.operation_hash}]
+
+
+def test_an_unverified_site_approves_nothing_but_can_still_deny_and_stop(
+    world: World, phone: SimPhone
+) -> None:
+    world.policy.site = False
+    items = _propose(world, 1)
+    assert _ask(world, phone, "approvals.options", items=items)["error"] == "site_unverified"
+    # Even a signature made while the site was verified is refused now.
+    answer = _ask(world, phone, "approvals.approve", items=items, credential={"id": "x"})
+    assert answer == {"type": "result", "rid": "r", "ok": False, "error": "site_unverified"}
+    assert len(world.gateway.list_pending()) == 1
+    assert [code for _, code, _ in world.policy.refusals] == ["site_unverified"] * 2
+    assert world.policy.refusals[0] == (phone.device, "site_unverified", [items[0]["approval_id"]])
+
+    assert _ask(world, phone, "approvals.list")["ok"] is True
+    assert _ask(world, phone, "approvals.deny", **items[0])["ok"] is True
+    assert _ask(world, phone, "stop.engage")["ok"] is True
+    assert world.stops.status() is not None
+
+
+def test_an_unverified_site_cant_resume(world: World, phone: SimPhone) -> None:
+    assert _ask(world, phone, "stop.engage")["ok"] is True
+    options = _ask(world, phone, "stop.resume.options")
+    world.policy.site = False
+    assert _ask(world, phone, "stop.resume.options")["error"] == "site_unverified"
+    credential = phone.authenticator.login(options["options"])
+    answer = _ask(world, phone, "stop.resume", stop_id=options["stop_id"], credential=credential)
+    assert answer["error"] == "site_unverified"
+    assert world.stops.status() is not None
+
+
+def test_high_risk_approvals_stay_on_the_pc_by_default(world: World, phone: SimPhone) -> None:
+    items = _propose_r2(world)
+    assert _ask(world, phone, "approvals.options", items=items)["error"] == "local_only"
+    answer = _ask(world, phone, "approvals.approve", items=items, credential={"id": "x"})
+    assert answer["error"] == "local_only"
+    assert len(world.gateway.list_pending()) == 1
+    # R0 and R1 still work from the phone.
+    low = _propose(world, 1)
+    assert _ask(world, phone, "approvals.options", items=low)["ok"] is True
+
+
+def test_the_owner_can_allow_high_risk_approvals_from_the_phone(
+    world: World, phone: SimPhone
+) -> None:
+    world.policy.r2 = True
+    items = _propose_r2(world)
+    options = _ask(world, phone, "approvals.options", items=items)
+    assert options["ok"] is True
+    credential = phone.authenticator.login(options["options"])
+    assert _ask(world, phone, "approvals.approve", items=items, credential=credential)["ok"]
+    assert world.gateway.list_pending() == []
+
+
+def test_the_status_says_what_the_phone_may_do(world: World, phone: SimPhone) -> None:
+    world.policy.site = False
+    _ask(world, phone, "status.get")
+    status = phone.read_status(world.relay.statuses[phone.device], now=world.now)
+    assert status["site_verified"] is False
+    assert status["remote_r2"] is False

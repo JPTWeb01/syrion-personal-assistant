@@ -164,6 +164,8 @@ def test_the_status_is_sealed_for_each_device(world: World, phone: SimPhone) -> 
         "stopped": False,
         "stop": None,
         "pending_approvals": 0,
+        "site_verified": True,
+        "remote_r2": False,
         "at": world.now,
     }
 
