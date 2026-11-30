@@ -16,6 +16,7 @@ test("navigation reaches every page and marks the current one", async ({ page, v
     ["Chat", "Chat"],
     ["Agents", "Agents"],
     ["Approvals", "Approvals"],
+    ["Usage", "Usage"],
     ["Audit", "Audit log"],
     ["Settings", "Settings"],
     ["Home", "Home"],

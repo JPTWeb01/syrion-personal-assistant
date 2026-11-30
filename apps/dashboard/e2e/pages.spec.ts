@@ -6,6 +6,7 @@ const PAGES = [
   { path: "/chat/", heading: "Chat" },
   { path: "/agents/", heading: "Agents" },
   { path: "/approvals/", heading: "Approvals" },
+  { path: "/usage/", heading: "Usage" },
   { path: "/audit/", heading: "Audit log" },
   { path: "/settings/", heading: "Settings" },
   { path: "/login/", heading: "Sign in" },

@@ -476,3 +476,26 @@ test("a cloud failure offers other models and never picks one itself", async ({ 
   await expect(page.getByLabel("Model")).toHaveValue(DEFAULT);
   expect(sent.map((f) => f.model)).toEqual([GROQ, DEFAULT]);
 });
+
+test("a used-up daily limit says so and offers other models", async ({ page }) => {
+  await signedIn(page);
+  const sent = await fakeSocket(page, (frame, ws) => {
+    if (frame.type === "send" && frame.model === GROQ)
+      ws.send(
+        JSON.stringify({
+          type: "refused",
+          code: "daily_limit",
+          detail:
+            "openai/gpt-oss-120b has reached Syrion's limit of 900 requests in 24 hours. Change it with `syrion cloud limits` at the PC.",
+        }),
+      );
+  });
+  await page.goto("/chat/");
+  await page.getByLabel("Model").selectOption(GROQ);
+  await page.getByLabel("Message", { exact: true }).fill("Plan my week");
+  await page.getByRole("button", { name: "Review and send" }).click();
+  await expect(page.getByText(/limit of 900 requests in 24 hours/)).toBeVisible();
+  const offer = page.getByRole("group", { name: "Try another model" });
+  await expect(offer.getByRole("button", { name: `Try ${DEFAULT}` })).toBeVisible();
+  expect(sent).toHaveLength(1); // nothing else was sent: the owner picks
+});
