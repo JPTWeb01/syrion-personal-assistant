@@ -111,7 +111,12 @@ npm run dev
    changing roots, and `-Verify` to check.
 2. Write access to vault folders, when a later phase adds write tools, will be granted the same
    way, only to approved folders.
-3. Store API keys in Credential Manager under that account (setup wizard).
+3. Store API keys in Credential Manager as the account that runs the runtime:
+   `uv run syrion keys set groq` and `uv run syrion keys set gemini` (ADR-0021). Keys set as the
+   owner must be set again as `syrion-runtime` after `-Apply`. To stay free:
+   - Groq: create the key at console.groq.com and keep no card under Settings, Billing.
+   - Gemini: create the key in AI Studio in a Google Cloud project with no billing account.
+     Google may use free-tier content, so Syrion never sends PRIVATE content to it.
 4. Register a Task Scheduler task that runs the runtime as `syrion-runtime` at logon, restarts on
    failure, and stops when the owner logs off.
 5. Ollama stays bound to `127.0.0.1:11434`. Set `OLLAMA_MAX_LOADED_MODELS=1` and a short

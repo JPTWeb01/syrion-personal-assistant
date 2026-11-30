@@ -98,7 +98,8 @@ UI shows no fabricated metrics.
 
 ## Phase 4: Cloud AI (v0.4)
 
-- Groq and Gemini adapters through the router (official SDKs, versions checked when added)
+- [x] 4a: Groq and Gemini adapters through the router (official SDKs, versions checked when
+  added), API keys in Credential Manager, cloud models refused until approved (ADR-0021)
 - Cloud transmission cards, cost estimates, spending caps, usage dashboard
 - Escalation flow: the router explains the limitation and the owner approves or declines; no
   silent fallback
