@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://syrion.josepaulotimbang.com/contracts/relay/envelope.schema.json",
+  "title": "Relay envelope, version 1",
+  "description": "What the relay stores and forwards (ADR-0005, ADR-0024). Everything about the message, including its type, is inside ct. The AES-256-GCM additional data binds v, kind, device, seq and ts, so the relay can't change them without the receiver noticing. The relay also refuses ts more than 300 seconds from its clock.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "kind", "device", "seq", "ts", "nonce", "ct"],
+  "properties": {
+    "v": { "const": 1 },
+    "kind": {
+      "description": "in: browser to runtime. out: runtime to browser. status: the runtime's latest status for one device.",
+      "enum": ["in", "out", "status"]
+    },
+    "device": {
+      "description": "The paired browser device: 16 random bytes as lower-case hex.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "seq": {
+      "description": "Per device and direction, strictly increasing. The receiver refuses one it has seen.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "ts": {
+      "description": "Unix seconds when sent.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "nonce": {
+      "description": "The 12-byte AES-GCM nonce, unpadded base64url.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{16}$"
+    },
+    "ct": {
+      "description": "Ciphertext and 16-byte tag, unpadded base64url: 16 to 32769 bytes.",
+      "type": "string",
+      "minLength": 22,
+      "maxLength": 43692,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    }
+  }
+}

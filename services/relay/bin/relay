@@ -1,0 +1,66 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+// Relay maintenance, run over SSH or from cron on the host:
+//   php bin/relay migrate            apply pending migrations
+//   php bin/relay purge              delete expired envelopes, sessions and counters (cron, every 5 min)
+//   php bin/relay token HASH         set the PC's device token hash (64 hex characters)
+//   php bin/relay status             pending migrations and row counts, no content
+
+use Syrion\Relay\Config;
+use Syrion\Relay\Db;
+use Syrion\Relay\Migrator;
+use Syrion\Relay\Purger;
+use Syrion\Relay\Registry;
+use Syrion\Relay\SystemClock;
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$command = $argv[1] ?? '';
+try {
+    $db = Db::connect(Config::load(dirname(__DIR__) . '/config.php'));
+    $migrator = new Migrator($db, dirname(__DIR__) . '/migrations');
+    switch ($command) {
+        case 'migrate':
+            $done = $migrator->migrate();
+            echo $done === [] ? "Nothing to apply.\n" : 'Applied ' . implode(', ', $done) . ".\n";
+            break;
+        case 'purge':
+            $deleted = (new Purger($db))->purge();
+            echo 'Deleted ' . implode(', ', array_map(
+                static fn (string $table, int $rows): string => "$rows from $table",
+                array_keys($deleted),
+                $deleted,
+            )) . ".\n";
+            break;
+        case 'token':
+            (new Registry($db, new SystemClock()))->setTokenHash(strtolower($argv[2] ?? ''));
+            echo "Device token hash set. The previous token no longer works.\n";
+            break;
+        case 'status':
+            $pending = $migrator->pending();
+            echo $pending === [] ? "Migrations: up to date.\n" : 'Migrations pending: ' . implode(', ', $pending) . ".\n";
+            if ($pending === []) {
+                foreach (['owner_credentials', 'devices', 'sessions', 'envelopes', 'status_snapshots'] as $table) {
+                    $count = $db->query("SELECT COUNT(*) FROM $table");
+                    echo "$table: " . ($count === false ? '?' : $count->fetchColumn()) . "\n";
+                }
+            }
+            break;
+        default:
+            fwrite(STDERR, "usage: php bin/relay migrate|purge|token HASH|status\n");
+            exit(2);
+    }
+} catch (\Syrion\Relay\Http\HttpError) {
+    fwrite(STDERR, "The hash must be 64 hex characters: the SHA-256 of the token, never the token.\n");
+    exit(2);
+} catch (\Throwable $error) {
+    fwrite(STDERR, 'Failed: ' . $error::class . "\n");
+    exit(1);
+}
