@@ -109,15 +109,29 @@ function Readings({ status }: { status: SystemStatus }) {
             <li key={model.name} className="flex flex-wrap items-center gap-2">
               <span className="font-mono">{model.name}</span>
               {model.default && <Badge>default</Badge>}
-              {model.loaded ? (
+              {model.cloud ? (
+                // Runs elsewhere and uses nothing on this PC; each message needs approval.
+                <>
+                  <Badge>Cloud · {PROVIDER_LABELS[model.provider] ?? model.provider}</Badge>
+                  {model.installed ? (
+                    <Badge tone="success">API key set</Badge>
+                  ) : (
+                    <Badge tone="warning">No API key</Badge>
+                  )}
+                </>
+              ) : model.loaded ? (
                 <Badge tone="success">Loaded</Badge>
               ) : model.fits ? (
                 <Badge tone="success">Fits now</Badge>
               ) : (
                 <Badge tone="warning">Doesn&apos;t fit now</Badge>
               )}
-              {model.installed === false && <Badge tone="warning">Not installed</Badge>}
-              {!model.fits && <span className="text-muted-foreground">{model.reason}</span>}
+              {!model.cloud && model.installed === false && (
+                <Badge tone="warning">Not installed</Badge>
+              )}
+              {!model.cloud && !model.fits && (
+                <span className="text-muted-foreground">{model.reason}</span>
+              )}
             </li>
           ))}
         </ul>
@@ -125,6 +139,8 @@ function Readings({ status }: { status: SystemStatus }) {
     </div>
   );
 }
+
+const PROVIDER_LABELS: Record<string, string> = { groq: "Groq", gemini: "Gemini" };
 
 /** Live readings from this PC. Signed-in only: the runtime refuses without a session. */
 export function SystemStatusPanel() {

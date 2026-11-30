@@ -63,11 +63,16 @@ const REFUSALS: Record<string, string> = {
   unauthenticated: "Your session ended. Sign in again.",
   invalid_frame: "The runtime didn't understand that message.",
   frame_too_large: "That message is too long.",
+  approval_required: "Cloud models need your approval for each message, which isn't built yet.",
+  not_configured: "That cloud provider has no API key. Set one with `syrion keys set` at the PC.",
+  auth_failed: "The cloud provider refused its API key. Set a new one with `syrion keys set`.",
 };
 
 function refusal(code: string, detail: string): string {
   // The guard's own sentence is the useful part: it names what is short and which models fit.
   if (code === "insufficient_resources" && detail) return `Not enough free memory: ${detail}`;
+  // It says which free limit ran out and when to try again; the owner picks what to do next.
+  if (code === "rate_limited" && detail) return detail;
   return REFUSALS[code] ?? (detail || `The runtime refused (${code}).`);
 }
 
@@ -273,8 +278,11 @@ export function Chat() {
     api
       .systemStatus()
       .then((status) => {
-        setModels(status.models);
-        setModel((current) => current || (status.models.find((m) => m.default)?.name ?? ""));
+        // Cloud models need the owner's approval for each message, and the approval cards
+        // aren't built yet (ADR-0021), so the chat offers only the models on this PC.
+        const local = status.models.filter((m) => !m.cloud);
+        setModels(local);
+        setModel((current) => current || (local.find((m) => m.default)?.name ?? ""));
       })
       .catch((error: unknown) => setNotice(describeError(error)));
     loadHistory();

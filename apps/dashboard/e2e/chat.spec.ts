@@ -19,6 +19,8 @@ const MODELS: SystemStatus["models"] = [
   {
     name: DEFAULT,
     role: "instruct",
+    provider: "ollama",
+    cloud: false,
     default: true,
     installed: true,
     loaded: false,
@@ -28,6 +30,8 @@ const MODELS: SystemStatus["models"] = [
   {
     name: "qwen3:8b",
     role: "reasoning",
+    provider: "ollama",
+    cloud: false,
     default: false,
     installed: true,
     loaded: false,
@@ -37,11 +41,24 @@ const MODELS: SystemStatus["models"] = [
   {
     name: "gemma3:4b",
     role: "vision",
+    provider: "ollama",
+    cloud: false,
     default: false,
     installed: true,
     loaded: false,
     fits: true,
     reason: "fits",
+  },
+  {
+    name: "openai/gpt-oss-120b",
+    role: "Cloud (Groq): strong and fast",
+    provider: "groq",
+    cloud: true,
+    default: false,
+    installed: true,
+    loaded: false,
+    fits: true,
+    reason: "does not run on this PC",
   },
 ];
 
@@ -176,6 +193,9 @@ test("a reply streams in with the chosen model shown", async ({ page }) => {
   const picker = page.getByLabel("Model");
   await expect(picker).toHaveValue(DEFAULT);
   await expect(picker.locator("option", { hasText: "qwen3:8b" })).toHaveText(/doesn't fit now/);
+  // Cloud models aren't offered until each message can be approved (ADR-0021).
+  await expect(picker.locator("option")).toHaveCount(3);
+  await expect(picker.locator("option", { hasText: "gpt-oss" })).toHaveCount(0);
   await picker.selectOption("gemma3:4b");
 
   await page.getByLabel("Message", { exact: true }).fill("Hi Syrion");

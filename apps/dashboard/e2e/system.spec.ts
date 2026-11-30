@@ -45,6 +45,8 @@ const READINGS: SystemStatus = {
     {
       name: "qwen3:4b-instruct-2507-q4_K_M",
       role: "instruct",
+      provider: "ollama",
+      cloud: false,
       default: true,
       installed: true,
       loaded: false,
@@ -54,6 +56,8 @@ const READINGS: SystemStatus = {
     {
       name: "qwen3:8b",
       role: "reasoning",
+      provider: "ollama",
+      cloud: false,
       default: false,
       installed: false,
       loaded: false,
@@ -64,11 +68,35 @@ const READINGS: SystemStatus = {
     {
       name: "gemma3:4b",
       role: "vision",
+      provider: "ollama",
+      cloud: false,
       default: false,
       installed: true,
       loaded: true,
       fits: true,
       reason: "already loaded",
+    },
+    {
+      name: "openai/gpt-oss-120b",
+      role: "Cloud (Groq): strong and fast",
+      provider: "groq",
+      cloud: true,
+      default: false,
+      installed: true,
+      loaded: false,
+      fits: true,
+      reason: "does not run on this PC",
+    },
+    {
+      name: "gemini-3.8-flash",
+      role: "Cloud (Gemini): harder questions",
+      provider: "gemini",
+      cloud: true,
+      default: false,
+      installed: false,
+      loaded: false,
+      fits: true,
+      reason: "does not run on this PC",
     },
   ],
 };
@@ -118,6 +146,12 @@ test("the system panel shows the readings and which models fit", async ({ page }
   await expect(system.getByText("Doesn't fit now")).toBeVisible();
   await expect(system.getByText(/only 4\.50 GiB is free/)).toBeVisible();
   await expect(system.getByText("Unavailable")).toHaveCount(0);
+  // Cloud models show their API key state, never a fit: they use nothing on this PC.
+  await expect(system.getByText("Cloud · Groq")).toBeVisible();
+  await expect(system.getByText("API key set")).toBeVisible();
+  await expect(system.getByText("Cloud · Gemini")).toBeVisible();
+  await expect(system.getByText("No API key")).toBeVisible();
+  await expect(system.getByText("does not run on this PC")).toHaveCount(0);
 
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
