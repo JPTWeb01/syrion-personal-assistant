@@ -134,7 +134,8 @@ anything. It never registers passkeys or pairs devices: the runtime pushes both
 
 FastAPI generates OpenAPI for the local API; TypeScript types are generated from it. Relay
 envelope formats are defined as JSON Schema in `packages/contracts/relay`, with shared test vectors,
-and validated in PHP (5a), Python (5b) and TypeScript (5c). The schema is the single source of truth across all three languages.
+and validated in PHP (5a), Python (5b) and TypeScript (5c). Pairing and the envelope keys are in
+[ADR-0025](decisions/0025-relay-pairing-and-envelope-keys.md). The schema is the single source of truth across all three languages.
 
 ## 5. Key flows
 
