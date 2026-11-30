@@ -1,0 +1,175 @@
+name: Deploy relay
+
+# Deploys the remote dashboard and the PHP relay to Hostinger (DEPLOYMENT §2, ADR-0027).
+# Started by hand from main only, and only after the owner approves the relay-production
+# environment. Nothing deploys on push.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, and a running deploy is never cancelled halfway.
+concurrency:
+  group: deploy-relay
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "24"
+  UV_VERSION: "0.13.x"
+  ORIGIN: https://syrion.josepaulotimbang.com
+
+jobs:
+  deploy:
+    name: Build, test and deploy
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: relay-production
+      url: https://syrion.josepaulotimbang.com
+    permissions:
+      contents: write # the GitHub release that carries the manifest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: services/runtime/uv.lock
+
+      # -- build and test ---------------------------------------------------------------------
+      - name: Install
+        run: |
+          npm ci
+          (cd services/runtime && uv sync --locked)
+      - name: Dashboard checks and static export
+        run: |
+          npm run format:check -w @syrion/dashboard
+          npm run lint -w @syrion/dashboard
+          npm run typecheck -w @syrion/dashboard
+          npm run build -w @syrion/dashboard
+      - name: No API keys in the bundle (S-11)
+        run: |
+          if grep -rEnIo 'GROQ_API_KEY|GEMINI_API_KEY|gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{35}' apps/dashboard/out; then
+            echo "::error::an API key or key name is in apps/dashboard/out"
+            exit 1
+          fi
+      - name: Runtime relay tests (release, integrity, dispatch)
+        working-directory: services/runtime
+        run: uv run pytest -q tests/relay
+      - name: Relay tests (PHP 8.2, MariaDB 11.8, as on Hostinger)
+        working-directory: services/relay
+        env:
+          PHP_VERSION: "8.2"
+          DB_IMAGE: mariadb:11.8
+        run: |
+          docker compose -f compose.test.yaml run --rm --build test
+          docker compose -f compose.test.yaml down -v
+
+      # -- stage --------------------------------------------------------------------------------
+      - name: Release manifest and .htaccess files
+        working-directory: services/runtime
+        run: >
+          uv run python -m syrion_runtime.relay_client.release ../../apps/dashboard/out
+          --origin "$ORIGIN" --commit "$GITHUB_SHA" --manifest ../../relay-manifest.json
+      - name: Stage the docroot and the relay code
+        run: |
+          mkdir -p stage
+          cp -a apps/dashboard/out stage/docroot
+          mkdir -p stage/docroot/api
+          cp services/relay/public/api/index.php services/relay/public/api/.htaccess stage/docroot/api/
+          mkdir -p stage/relay
+          cp -a services/relay/src services/relay/bin services/relay/migrations \
+            services/relay/composer.json services/relay/composer.lock stage/relay/
+          # Production dependencies only, from the lock file.
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/stage/relay:/app" -w /app composer:2.8 \
+            install --no-dev --classmap-authoritative --no-interaction --no-progress --no-scripts
+          test ! -e stage/relay/config.php
+          test ! -e stage/docroot/config.php
+
+      # -- deploy -------------------------------------------------------------------------------
+      - name: SSH key and pinned host key
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          test -s ~/.ssh/deploy_key && test -s ~/.ssh/known_hosts
+      - name: Upload the relay code, then migrate
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          SSH="ssh -p 65002 -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o ConnectTimeout=20"
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i failed"; sleep $((i * 10)); done; return 1; }
+          # --delete only inside syrion-relay/, and never config.php.
+          retry rsync -rlptz --delete --filter='P /config.php' --exclude='/config.php' \
+            -e "$SSH" stage/relay/ "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/syrion-relay/"
+          # shellcheck disable=SC2086 # $SSH is the command and its options
+          retry $SSH "$SSH_USER@$SSH_HOST" "cd '$DEPLOY_PATH/syrion-relay' && php bin/relay migrate"
+      - name: Upload the static site
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          SSH="ssh -p 65002 -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o ConnectTimeout=20"
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i failed"; sleep $((i * 10)); done; return 1; }
+          # --delete only inside public_html/syrion/. The host's certificate challenges and PHP
+          # settings, if any, are kept.
+          retry rsync -rlptz --delete \
+            --filter='P /.well-known/' --filter='P /.user.ini' --filter='P /config.php' \
+            -e "$SSH" stage/docroot/ "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/public_html/syrion/"
+      - name: Remove the SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
+
+      # -- check --------------------------------------------------------------------------------
+      - name: Smoke test
+        run: |
+          set -u
+          fail() { echo "::error::$1"; exit 1; }
+          curl -fsS --retry 3 "$ORIGIN/api/health" | grep -q '"status":"ok"' || fail "/api/health"
+          headers=$(curl -fsS -D - -o /dev/null "$ORIGIN/")
+          csp=$(jq -r .csp relay-manifest.json)
+          grep -qiF "content-security-policy: $csp" <<<"$headers" || fail "CSP differs from the manifest"
+          grep -qi '^strict-transport-security: max-age=31536000' <<<"$headers" || fail "HSTS"
+          grep -qi '^x-frame-options: DENY' <<<"$headers" || fail "X-Frame-Options"
+          grep -qi '^x-content-type-options: nosniff' <<<"$headers" || fail "nosniff"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "http://${ORIGIN#https://}/")
+          [ "$code" = 301 ] || fail "plain HTTP is not redirected ($code)"
+          for path in .htaccess api/.htaccess api/index.php.bak config.php _next/; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/$path")
+            case "$code" in 403|404) ;; *) fail "/$path answered $code" ;; esac
+          done
+      - name: Every file matches the manifest
+        run: |
+          set -u
+          jq -r '.files | to_entries[] | "\(.value)  \(.key)"' relay-manifest.json | while read -r digest path; do
+            got=$(curl -fsS --retry 2 "$ORIGIN/$path" | sha256sum | cut -d' ' -f1)
+            [ "$got" = "$digest" ] || { echo "::error::$path differs"; exit 1; }
+          done
+
+      # -- publish the manifest -----------------------------------------------------------------
+      # The runtime checks the site against the latest release (THREAT_MODEL T-03). It is
+      # created only after the site matched, so a failed deploy leaves the PC warning.
+      - name: GitHub release with the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="relay-$(date -u +%Y%m%d)-${GITHUB_SHA::12}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" relay-manifest.json \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Relay $tag" \
+            --notes "Remote dashboard and relay deployed to $ORIGIN from $GITHUB_SHA. relay-manifest.json lists the SHA-256 of every file served."
