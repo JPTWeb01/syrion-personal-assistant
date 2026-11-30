@@ -20,6 +20,10 @@ export type StatusSnapshot = {
   stopped: boolean;
   stop: { stop_id: string; reason: string | null; engaged_at: number } | null;
   pending_approvals: number;
+  /** The PC's last integrity check of this site passed and is fresh (ADR-0027). */
+  site_verified?: boolean;
+  /** The PC lets this phone approve high-risk (R2) requests. */
+  remote_r2?: boolean;
 };
 
 export type PcState =
