@@ -26,7 +26,47 @@ def test_default_is_the_instruct_build_that_does_not_think() -> None:
 
 def test_registered_models_and_their_contexts() -> None:
     contexts = {m.name: m.num_ctx for m in ModelRegistry().all()}
-    assert contexts == {INSTRUCT_4B: 8192, "qwen3:4b": 8192, "qwen3:8b": 4096, "gemma3:4b": 16384}
+    assert contexts == {
+        INSTRUCT_4B: 8192,
+        "qwen3:4b": 8192,
+        "qwen3:8b": 4096,
+        "gemma3:4b": 16384,
+        "openai/gpt-oss-120b": 8000,
+        "openai/gpt-oss-20b": 8000,
+        "gemini-3.5-flash-lite": 32768,
+        "gemini-3.8-flash": 32768,
+    }
+
+
+def test_cloud_models_are_marked_and_priced() -> None:
+    models = {m.name: m for m in ModelRegistry().all()}
+    cloud = {name for name, m in models.items() if m.cloud}
+    assert cloud == {
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+    }
+    for name in cloud:
+        spec = models[name]
+        assert spec.memory_gib == 0
+        assert spec.price_in > 0
+        assert spec.price_out > 0
+        assert isinstance(spec.price_in, int)
+        assert isinstance(spec.price_out, int)
+        assert spec.checked.startswith("2026-")
+    # Google may use free-tier requests; Groq's terms don't say so.
+    assert {n for n in cloud if models[n].free_tier_trains} == {
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+    }
+    for spec in models.values():
+        if not spec.cloud:
+            assert (spec.price_in, spec.price_out, spec.free_tier_trains) == (0, 0, False)
+
+
+def test_default_model_is_local() -> None:
+    assert not ModelRegistry().get(DEFAULT_MODEL).cloud
 
 
 def test_unknown_model_is_refused() -> None:

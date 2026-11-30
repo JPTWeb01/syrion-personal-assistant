@@ -95,7 +95,7 @@ def test_models_shows_which_models_do_not_fit(
     assert main(["models"]) == EXIT_OK
     out = capsys.readouterr().out
     lines = {line.split()[0]: line for line in out.splitlines() if line.startswith("qwen3:")}
-    fits_column = 4  # model, context, tools, installed, fits now
+    fits_column = 6  # model, "this PC", context, tools, installed, fits now
     assert lines[INSTRUCT_4B].split()[fits_column] == "yes"
     assert lines["qwen3:8b"].split()[fits_column] == "NO"
     assert "qwen3:8b: needs about 5.70 GiB of VRAM" in out

@@ -19,6 +19,9 @@ dependencies = [
     # The hardware monitor and the resource guard (ADR-0019).
     "psutil>=7.2.2",
     "nvidia-ml-py>=13.615.71",
+    # Cloud providers (ADR-0021): the official SDKs, pinned exactly.
+    "groq==1.7.0",
+    "google-genai==3.6.1",
 ]
 
 [dependency-groups]

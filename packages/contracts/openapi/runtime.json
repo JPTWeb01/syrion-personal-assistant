@@ -995,6 +995,10 @@
       },
       "ModelFit": {
         "properties": {
+          "cloud": {
+            "title": "Cloud",
+            "type": "boolean"
+          },
           "default": {
             "title": "Default",
             "type": "boolean"
@@ -1022,6 +1026,10 @@
             "title": "Name",
             "type": "string"
           },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
@@ -1034,6 +1042,8 @@
         "required": [
           "name",
           "role",
+          "provider",
+          "cloud",
           "default",
           "installed",
           "loaded",

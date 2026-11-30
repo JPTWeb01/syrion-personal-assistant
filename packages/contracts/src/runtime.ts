@@ -755,6 +755,8 @@ export interface components {
         };
         /** ModelFit */
         ModelFit: {
+            /** Cloud */
+            cloud: boolean;
             /** Default */
             default: boolean;
             /** Fits */
@@ -765,6 +767,8 @@ export interface components {
             loaded: boolean;
             /** Name */
             name: string;
+            /** Provider */
+            provider: string;
             /** Reason */
             reason: string;
             /** Role */

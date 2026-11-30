@@ -1,0 +1,102 @@
+"""API keys (SECURITY §11, ADR-0021): checked on the way in, never shown, and tests never touch the
+real Credential Manager."""
+
+from __future__ import annotations
+
+import os
+import pickle
+import sys
+
+import pytest
+
+from syrion_runtime import credentials
+from syrion_runtime.credentials import ApiKey, KeyStoreError, MemoryKeyStore
+
+KEY = "gsk_" + "x" * 40
+
+
+def test_an_api_key_never_shows_its_value() -> None:
+    key = ApiKey(KEY)
+    for text in (repr(key), str(key), f"{key}", f"{key!r}", repr([key]), repr({"k": key})):
+        assert KEY not in text
+        assert "hidden" in text
+    assert key.reveal() == KEY
+
+
+def test_an_api_key_can_not_be_pickled_into_a_file() -> None:
+    with pytest.raises(TypeError):
+        pickle.dumps(ApiKey(KEY))
+
+
+def test_pasted_whitespace_is_trimmed() -> None:
+    assert ApiKey(f"  {KEY}\n").reveal() == KEY
+
+
+@pytest.mark.parametrize(
+    "bad", ["", "short", "has space " + "x" * 30, "x" * 257, '"' + "x" * 30, "ключ" * 10]
+)
+def test_things_that_are_not_keys_are_refused_without_echoing_them(bad: str) -> None:
+    with pytest.raises(KeyStoreError) as caught:
+        ApiKey(bad)
+    if bad.strip():
+        assert bad.strip() not in str(caught.value)
+
+
+def test_unknown_providers_are_refused() -> None:
+    store = MemoryKeyStore()
+    for call in (lambda: store.get("openai"), lambda: store.set("openai", ApiKey(KEY))):
+        with pytest.raises(KeyStoreError, match="unknown provider"):
+            call()
+
+
+def test_memory_store_round_trip() -> None:
+    store = MemoryKeyStore()
+    assert store.get("groq") is None
+    store.set("groq", ApiKey(KEY))
+    assert store.get("groq") == ApiKey(KEY)
+    assert store.get("gemini") is None
+    assert store.remove("groq") is True
+    assert store.remove("groq") is False
+
+
+def test_a_read_only_store_refuses_changes() -> None:
+    store = MemoryKeyStore(writable=False)
+    with pytest.raises(KeyStoreError):
+        store.set("groq", ApiKey(KEY))
+    with pytest.raises(KeyStoreError):
+        store.remove("groq")
+
+
+def test_tests_get_the_in_memory_store(key_store: MemoryKeyStore) -> None:
+    assert credentials.default_key_store() is key_store
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Credential Manager exists on Windows")
+def test_elsewhere_there_is_no_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.undo()  # the autouse fixture's patch
+    store = credentials.default_key_store()
+    assert store.get("groq") is None
+    with pytest.raises(KeyStoreError, match="Credential Manager"):
+        store.set("groq", ApiKey(KEY))
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" or os.environ.get("SYRION_CREDMAN_TESTS") != "1",
+    reason="set SYRION_CREDMAN_TESTS=1 on Windows to use the real Credential Manager",
+)
+def test_windows_credential_manager_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Under a test prefix, so a real Syrion key is never read, replaced or removed."""
+    monkeypatch.setattr(credentials, "TARGET_PREFIX", "SyrionTest/")
+    store = credentials.WindowsKeyStore()  # type: ignore[attr-defined]
+    store.remove("groq")
+    try:
+        assert store.get("groq") is None
+        store.set("groq", ApiKey(KEY))
+        assert store.get("groq") == ApiKey(KEY)
+        store.set("groq", ApiKey(KEY + "y"))
+        assert store.get("groq") == ApiKey(KEY + "y")
+        assert store.remove("groq") is True
+        assert store.get("groq") is None
+        assert store.remove("groq") is False
+    finally:
+        store.remove("groq")

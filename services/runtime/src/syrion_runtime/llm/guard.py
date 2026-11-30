@@ -133,15 +133,17 @@ class ResourceGuard:
         fit = self.assess(spec, snapshot=snapshot, loaded=loaded, loaded_known=known)
         if fit.ok:
             return
+        # Only local models: a full PC is never a reason to suggest sending data to the cloud.
         others = [
             s.name
             for s in self._registry.all()
             if s.name != spec.name
+            and s.provider in LOCAL_PROVIDERS
             and self.assess(s, snapshot=snapshot, loaded=loaded, loaded_known=known).ok
         ]
         hint = (
             f"Models that fit now: {', '.join(others)}"
             if others
-            else "No registered model fits now; close GPU-heavy apps and try again"
+            else "No local model fits now; close GPU-heavy apps and try again"
         )
         raise LLMError("insufficient_resources", f"{spec.name} {fit.reason}. {hint}")

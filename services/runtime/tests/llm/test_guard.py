@@ -128,7 +128,7 @@ def test_check_names_the_models_that_fit_but_uses_none_of_them() -> None:
 def test_check_when_nothing_fits() -> None:
     with pytest.raises(LLMError) as caught:
         _guard(free_gib=1.0).check(DEFAULT)
-    assert "No registered model fits now" in caught.value.detail
+    assert "No local model fits now" in caught.value.detail
 
 
 def test_check_reads_fresh_numbers() -> None:

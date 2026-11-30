@@ -1,5 +1,6 @@
-"""Build the local AI pieces the runtime and the CLI use: Ollama only until Phase 4 adds cloud
-providers, with the hardware monitor and the resource guard in front of it (ADR-0019)."""
+"""Build the AI pieces the runtime and the CLI use: Ollama with the hardware monitor and the
+resource guard in front of it (ADR-0019), and the cloud providers (ADR-0021). Cloud models are
+refused by the router until the owner approves each request (Phase 4b)."""
 
 from __future__ import annotations
 
@@ -7,8 +8,11 @@ from dataclasses import dataclass
 
 from sqlalchemy import Engine
 
+from syrion_runtime import credentials
 from syrion_runtime.gateway.stop import active_stop_id
 from syrion_runtime.hardware import HardwareMonitor
+from syrion_runtime.llm.gemini_provider import GeminiProvider
+from syrion_runtime.llm.groq_provider import GroqProvider
 from syrion_runtime.llm.guard import ResourceGuard
 from syrion_runtime.llm.ollama import OllamaProvider
 from syrion_runtime.llm.registry import ModelRegistry
@@ -40,9 +44,11 @@ def create_local_ai(settings: Settings, engine: Engine) -> LocalAI:
         with engine.connect() as connection:
             return active_stop_id(connection) is not None
 
+    keys = credentials.default_key_store()  # through the module, so tests can replace it
+    groq, gemini = GroqProvider(keys), GeminiProvider(keys)
     router = LLMRouter(
         registry,
-        {ollama.name: ollama},
+        {ollama.name: ollama, groq.name: groq, gemini.name: gemini},
         usage=UsageLog(engine),
         stopped=stopped,
         guard=guard.check,

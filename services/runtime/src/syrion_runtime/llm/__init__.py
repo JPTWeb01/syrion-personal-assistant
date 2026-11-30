@@ -2,6 +2,8 @@
 
 from syrion_runtime.llm.breaker import CircuitBreaker
 from syrion_runtime.llm.errors import LLMError
+from syrion_runtime.llm.gemini_provider import GeminiProvider
+from syrion_runtime.llm.groq_provider import GroqProvider
 from syrion_runtime.llm.guard import Fit, ResourceGuard
 from syrion_runtime.llm.ollama import (
     LoadedModel,
@@ -9,8 +11,8 @@ from syrion_runtime.llm.ollama import (
     ProviderHealth,
     check_loopback_url,
 )
-from syrion_runtime.llm.registry import DEFAULT_MODELS, ModelRegistry, ModelSpec
-from syrion_runtime.llm.router import LLMRouter, ModelStatus, Provider
+from syrion_runtime.llm.registry import CLOUD_PROVIDERS, DEFAULT_MODELS, ModelRegistry, ModelSpec
+from syrion_runtime.llm.router import CloudGate, LLMRouter, ModelStatus, Provider
 from syrion_runtime.llm.types import (
     ChatMessage,
     ChatRequest,
@@ -23,13 +25,17 @@ from syrion_runtime.llm.types import (
 from syrion_runtime.llm.usage import UsageLog
 
 __all__ = [
+    "CLOUD_PROVIDERS",
     "DEFAULT_MODELS",
     "ChatMessage",
     "ChatRequest",
     "ChatResult",
     "Chunk",
     "CircuitBreaker",
+    "CloudGate",
     "Fit",
+    "GeminiProvider",
+    "GroqProvider",
     "LLMError",
     "LLMRouter",
     "LoadedModel",
