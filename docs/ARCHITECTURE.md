@@ -96,7 +96,7 @@ introduced only where isolation is needed (risky tools, voice).
 | `chat` | Chat history in SQLite and the context sent with each message; the streaming socket is in `api` (ADR-0020). |
 | `gateway` | Permission Gateway: operation canonicalization, approval lifecycle, signature verification, atomic consumption, emergency stop. |
 | `audit` | Append-only, hash-chained audit log in SQLite. |
-| `llm` | LLM Router, provider adapters (Ollama, Groq, Gemini), model registry, health, circuit breakers, usage/cost tracking. Cloud models are refused until approved (ADR-0021). |
+| `llm` | LLM Router, provider adapters (Ollama, Groq, Gemini), model registry, health, circuit breakers, usage/cost tracking. Each cloud request needs a consumed `cloud.chat` approval (ADR-0021, ADR-0022). |
 | `credentials` | API keys in Windows Credential Manager, never shown in logs or output (ADR-0021). |
 | `agents` | Agent registry and orchestration. Agents call `llm` and `tools` only through public interfaces. |
 | `tools` | Allowlisted tool registry. Each tool declares a parameter schema, risk tier, data classes, reversibility, and an executor that runs only with a consumed approval. |
@@ -168,7 +168,9 @@ If a local model cannot do a task (context too large, capability missing, qualit
 the router **stops and explains why**. The owner can approve one cloud request — the card shows
 provider, model, exact payload, included files, purpose, and cost estimate — or decline and
 continue locally. There is no automatic fallback between providers
-([ADR-0009](decisions/0009-local-first-routing-no-silent-fallback.md)).
+([ADR-0009](decisions/0009-local-first-routing-no-silent-fallback.md)). In the chat, a failure
+offers other models as buttons and each cloud choice makes a new card
+([ADR-0022](decisions/0022-cloud-transmission-cards.md)).
 
 ### 5.4 Remote use through the relay
 
