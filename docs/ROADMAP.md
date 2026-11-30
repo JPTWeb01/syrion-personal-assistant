@@ -111,7 +111,10 @@ UI shows no fabricated metrics.
 
 ## Phase 5: Remote dashboard and deployment (v0.5)
 
-- PHP relay: passkey login, sessions, device token, envelope queues, TTL cron, rate limits
+- [x] 5a: PHP relay, tested locally and not yet deployed: passkey login from keys the runtime
+  pushes, sessions, a hashed device token, ciphertext inbox/outbox/status queues with TTLs and a
+  purge job, rate limits, security headers, the envelope schema and vectors in
+  `packages/contracts/relay`, CI on PHP 8.2/8.4 × MySQL 8.4/MariaDB 11.4 (ADR-0024)
 - E2E pairing and envelope encryption (browser WebCrypto ↔ runtime)
 - Transport abstraction in the dashboard (local WebSocket vs relay polling)
 - Dashboard integrity monitor (THREAT_MODEL T-03) and local-only R2 policy

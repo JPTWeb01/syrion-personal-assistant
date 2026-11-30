@@ -249,7 +249,13 @@ most restrictive applicable class wins.
   Domain attribute) so cookies from other `josepaulotimbang.com` subdomains can't overwrite or read
   them. Short idle timeout, CSRF tokens on state-changing requests, and rate-limited login.
 - **Runtime ↔ relay:** a 256-bit device token, stored only as a hash on the relay and in Credential
-  Manager on the PC. It can be rotated and revoked from the local dashboard.
+  Manager on the PC. It can be rotated and revoked from the local dashboard. Runtime routes refuse
+  any request with an `Origin` header.
+- **Relay login (ADR-0024):** the relay never registers a passkey. The runtime verifies
+  registrations at home and pushes the public keys (ES256 or RS256 only); it also pushes the paired
+  device IDs. Revoking at home removes the passkey from the relay and ends its sessions. Sessions
+  are 15 minutes idle and 8 hours absolute, stored as SHA-256. 10 failed logins per address or 50
+  in all in 5 minutes return 429.
 - **Local dashboard (ADR-0013):** the runtime binds to `127.0.0.1` only and serves the dashboard
   itself at `http://localhost:8765`; page requests to `127.0.0.1` are redirected there because the
   passkey RP ID is `localhost`. Host and Origin headers are validated (DNS rebinding protection).
@@ -269,7 +275,8 @@ most restrictive applicable class wins.
   the pairing is confirmed with a short code shown on both sides.
 - Each envelope is encrypted with AES-256-GCM, using a key derived with HKDF from the shared secret,
   a per-message nonce, and associated data (type, sequence, timestamp).
-- The relay stores ciphertext and minimal routing metadata only. Sequence numbers and timestamps
+- The relay stores ciphertext and minimal routing metadata only: direction, device, sequence,
+  timestamp and size. The message type is inside the ciphertext. Envelopes live 15 minutes at most. Sequence numbers and timestamps
   prevent replay and reordering. Devices can be revoked one at a time.
 
 ## 9. Emergency stop
@@ -388,6 +395,13 @@ and `'none'` for `base-uri`, `form-action` and `frame-ancestors`. The page CSP i
 revalidations, because browsers apply those headers to the cached page. API responses get
 `default-src 'none'` and `Cache-Control: no-store`.
 
+The relay's API sends the same `default-src 'none'` CSP with `frame-ancestors`, `base-uri` and
+`form-action` set to `'none'`, `no-store`, `nosniff`, `X-Frame-Options: DENY`,
+`Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer`, and HSTS (two years)
+over HTTPS. It has no CORS: only the configured origin is accepted, `Sec-Fetch-Site` must be
+`same-origin` when sent, and state-changing requests need an HMAC CSRF header. Errors never echo
+input, and a crash logs only the exception's class and location.
+
 ## 13. Prompt injection and RAG safety
 
 - Retrieved notes, web pages, tool output and transcripts are wrapped and labelled as **data** in
@@ -441,7 +455,7 @@ Where each test is proved at the end of Phase 2 (paths under `services/runtime/t
 | S-09 | `gateway/test_stop.py` (`test_s09_*`, including a restart), `auth/test_stop_api.py` |
 | S-10 | Phase 2 part: file text that looks like an operation or approval creates and approves nothing (`tools/test_file_tools.py`, `test_s10_*`). Completed with agents and RAG in Phase 6 |
 | S-11 | Logs: `test_redaction.py`. Dashboard bundle: the CI step "No API keys in the bundle (S-11)". Repository: Gitleaks. Relay storage: Phase 5 |
-| S-12 | Phase 5 (relay) |
+| S-12 | Phase 5. The relay side (5a): unknown devices, reused sequence numbers, malformed envelopes and clock skew are refused (`services/relay/tests/QueueTest.php`, `ContractTest.php`). The MAC and sequence checks at each end come in 5b |
 | S-13 | `gateway/test_security.py`, `tools/test_file_tools.py` (`test_s08_s13_*`) |
 | S-14 | `tools/test_file_tools.py` (`test_s14_*`), `tools/test_paths.py`; secrets in a cloud payload: `gateway/test_cloud.py` |
 | S-15 | `test_local_only.py` |

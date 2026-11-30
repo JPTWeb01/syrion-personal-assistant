@@ -124,14 +124,17 @@ opaque encrypted envelopes in short-lived queues:
 | `outbox` | runtime → browser | Response chunks, approval requests, events |
 | `status` | runtime → browser | Latest status snapshot (overwritten, not queued) |
 
-Envelopes are deleted after acknowledgement or TTL expiry. The relay never sees plaintext
-([ADR-0005](decisions/0005-end-to-end-relay-encryption.md)) and cannot authorize anything.
+Envelopes are deleted after acknowledgement or TTL expiry (15 minutes; status 10). The relay never
+sees plaintext ([ADR-0005](decisions/0005-end-to-end-relay-encryption.md)) and cannot authorize
+anything. It never registers passkeys or pairs devices: the runtime pushes both
+([ADR-0024](decisions/0024-relay-design-and-webauthn-library.md)). Routes, limits and errors are in
+[services/relay/README.md](../services/relay/README.md).
 
 ### 4.4 Contracts
 
 FastAPI generates OpenAPI for the local API; TypeScript types are generated from it. Relay
-envelope formats are defined as JSON Schema in `packages/contracts` and validated in PHP, Python and
-TypeScript. The schema is the single source of truth across all three languages.
+envelope formats are defined as JSON Schema in `packages/contracts/relay`, with shared test vectors,
+and validated in PHP (5a), Python (5b) and TypeScript (5c). The schema is the single source of truth across all three languages.
 
 ## 5. Key flows
 
