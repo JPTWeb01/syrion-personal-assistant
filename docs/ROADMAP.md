@@ -100,9 +100,10 @@ UI shows no fabricated metrics.
 
 - [x] 4a: Groq and Gemini adapters through the router (official SDKs, versions checked when
   added), API keys in Credential Manager, cloud models refused until approved (ADR-0021)
-- Cloud transmission cards, cost estimates, spending caps, usage dashboard
-- Escalation flow: the router explains the limitation and the owner approves or declines; no
-  silent fallback
+- [x] 4b: cloud transmission cards approved with a passkey, PRIVATE never to Gemini's free tier,
+  RESTRICTED never to any cloud, no retries, and after a failure the owner picks another model
+  (ADR-0022)
+- Cost estimates, spending caps, usage dashboard (4c)
 
 **Exit:** S-04 passes; tests prove that a provider failure never triggers another provider.
 
