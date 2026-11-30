@@ -96,7 +96,8 @@ introduced only where isolation is needed (risky tools, voice).
 | `chat` | Chat history in SQLite and the context sent with each message; the streaming socket is in `api` (ADR-0020). |
 | `gateway` | Permission Gateway: operation canonicalization, approval lifecycle, signature verification, atomic consumption, emergency stop. |
 | `audit` | Append-only, hash-chained audit log in SQLite. |
-| `llm` | LLM Router, provider adapters (Ollama, Groq, Gemini), model registry, health, circuit breakers, usage/cost tracking. |
+| `llm` | LLM Router, provider adapters (Ollama, Groq, Gemini), model registry, health, circuit breakers, usage/cost tracking. Cloud models are refused until approved (ADR-0021). |
+| `credentials` | API keys in Windows Credential Manager, never shown in logs or output (ADR-0021). |
 | `agents` | Agent registry and orchestration. Agents call `llm` and `tools` only through public interfaces. |
 | `tools` | Allowlisted tool registry. Each tool declares a parameter schema, risk tier, data classes, reversibility, and an executor that runs only with a consumed approval. |
 | `integrations` | `obsidian`, `files`, `job_finder` adapters, each exposed as tools. |

@@ -180,6 +180,8 @@ purpose, and estimated cost. Each transmission is a separate R2 approval.
 - No silent fallback. If a provider fails, the router reports the failure. Trying another provider
   is a new request needing a new approval.
 - PRIVATE content in a cloud payload is highlighted. RESTRICTED content can never be included.
+- Until the cards exist (Phase 4b), the router refuses every cloud model with `approval_required`
+  (ADR-0021).
 - Paid usage is off by default. A spending cap per provider is set in settings, and requests that
   would exceed it are refused.
 
@@ -300,6 +302,8 @@ most restrictive applicable class wins.
   count) and `chat.history_deleted` (counts), written in the deleting transaction. Message text is
   never logged. Deletes overwrite the text in the database file (`secure_delete`) and checkpoint
   the write-ahead log.
+- **API keys (Phase 4a, ADR-0021):** `cloud.key_set` (provider, and whether a key was replaced)
+  and `cloud.key_removed` (provider). The key is never logged.
 - **Added by later phases:** cloud transmissions (provider, model, payload hash, token count, cost),
   device pairing and revocation, and configuration changes.
 - Events hold identifiers, hashes, tool names, risk tiers and reason codes only: never operation
@@ -322,6 +326,10 @@ most restrictive applicable class wins.
   tool-readable roots.
 - Never in frontend code, browser storage, logs, the relay database, or installers.
 - `.env.example` contains names and comments only.
+- **Built (Phase 4a, ADR-0021):** `syrion keys set|list|remove groq|gemini` stores each key as a
+  Credential Manager generic credential (`Syrion/groq`, `Syrion/gemini`) for the Windows account
+  that runs it, read with a hidden prompt. In memory a key never shows in `repr`, logs or
+  pickles. The runtime reads no API key from environment variables or `.env`.
 - CI runs secret scanning on every push. A test asserts that no key pattern appears in the
   dashboard build output.
 

@@ -25,3 +25,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0018](0018-llm-router-and-ollama.md) | One LLM router with a model registry, same-model retries only, and Ollama on loopback | Accepted |
 | [0019](0019-hardware-monitor-and-resource-guard.md) | Real hardware readings or "unavailable", and a resource guard that refuses loads without room and never swaps models | Accepted |
 | [0020](0020-dashboard-chat.md) | Dashboard chat over a local WebSocket, history kept until the owner deletes it, every stop ends a reply at once | Accepted |
+| [0021](0021-cloud-adapters-and-api-keys.md) | Groq and Gemini adapters with keys in Credential Manager, refused by the router until each message is approved | Accepted |
