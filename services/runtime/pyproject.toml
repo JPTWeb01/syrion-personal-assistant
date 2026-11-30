@@ -22,6 +22,9 @@ dependencies = [
     # Cloud providers (ADR-0021): the official SDKs, pinned exactly.
     "groq==1.7.0",
     "google-genai==3.6.1",
+    # The relay's end-to-end encryption (ADR-0025): X25519, HKDF and AES-GCM. It came in through
+    # webauthn already; named here because the runtime now uses it directly.
+    "cryptography>=50.0.2",
 ]
 
 [dependency-groups]

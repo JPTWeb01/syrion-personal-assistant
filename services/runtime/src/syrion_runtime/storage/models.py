@@ -423,3 +423,31 @@ class CloudLimit(Base):
     daily_tokens: Mapped[int | None] = mapped_column(Integer)  # None: no daily token limit
     spend_cap_micro_usd: Mapped[int] = mapped_column(Integer)
     updated_at: Mapped[int] = mapped_column(Integer)
+
+
+# -- relay devices (ADR-0025, migration 0010) ---------------------------------------------------
+
+
+class RelayDevice(Base):
+    """A paired remote device: its X25519 public key, its passkey for the relay's RP ID, and the
+    sequence numbers of each direction. The envelope keys are in Credential Manager, never here."""
+
+    __tablename__ = "relay_devices"
+    __table_args__ = (
+        CheckConstraint("length(id) = 32", name="ck_relay_devices_id_length"),
+        CheckConstraint("length(public_key) = 32", name="ck_relay_devices_public_key_length"),
+        CheckConstraint(
+            "in_seq >= 0 AND out_seq >= 0 AND status_seq >= 0", name="ck_relay_devices_seq"
+        ),
+        UniqueConstraint("passkey_id", name="uq_relay_devices_passkey_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    label: Mapped[str] = mapped_column(String(64))
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)  # the device's X25519 key, raw
+    passkey_id: Mapped[str] = mapped_column(String(32), ForeignKey("passkeys.id"))
+    created_at: Mapped[int] = mapped_column(Integer)
+    revoked_at: Mapped[int | None] = mapped_column(Integer)
+    in_seq: Mapped[int] = mapped_column(Integer)  # the last seq accepted from the device
+    out_seq: Mapped[int] = mapped_column(Integer)  # the last seq sent to it
+    status_seq: Mapped[int] = mapped_column(Integer)  # the last status seq sent

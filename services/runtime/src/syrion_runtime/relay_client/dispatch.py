@@ -1,0 +1,302 @@
+"""What a paired device may ask for, through the relay (ADR-0025). Deny by default.
+
+Each request carries an ``rid`` the answer repeats:
+
+  approvals.list                            pending approval cards
+  approvals.options {items}                 WebAuthn options over the bundle hash, for the relay's
+                                            RP ID; the phone's passkey signs them
+  approvals.approve {items, credential}     the gateway checks it exactly as for the dashboard
+  approvals.deny {approval_id, operation_hash, reason?}
+  stop.engage {reason?}                     an emergency stop, recorded as from relay:<device>
+  stop.resume.options / stop.resume {stop_id, credential}
+  status.get                                a fresh status snapshot
+
+and ``chat {frame}`` drives a chat exactly like the dashboard's WebSocket: the same frames, the same
+checks, the same cloud cards. Its server frames go back as ``chat {frames}``, with deltas merged.
+
+A device only ever acts as the owner it is: approving still needs a passkey assertion each time.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+from collections.abc import Callable
+from typing import Any, ClassVar
+
+from fastapi import WebSocketDisconnect
+from pydantic import BaseModel, Field, ValidationError
+
+from syrion_runtime.api.approvals import (
+    ApprovalItemModel,
+    Reason,
+    approval_response,
+)
+from syrion_runtime.auth.service import PasskeyAuth
+from syrion_runtime.gateway import ApprovalError, ApprovalItem, EmergencyStops, PermissionGateway
+from syrion_runtime.gateway.errors import GatewayError
+from syrion_runtime.relay_client.devices import DeviceStore
+
+logger = logging.getLogger(__name__)
+
+MAX_MERGED_DELTA = 8000  # characters in one merged delta frame, well inside an envelope
+MAX_QUEUED_FRAMES = 200  # client frames waiting for one chat; more are refused
+
+
+class _Items(BaseModel):
+    items: list[ApprovalItemModel] = Field(min_length=1, max_length=50)
+
+
+class _Approve(_Items):
+    credential: dict[str, Any]
+
+
+class _Deny(BaseModel):
+    approval_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    operation_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    reason: Reason = "denied by owner"
+
+
+class _Engage(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class _Resume(BaseModel):
+    stop_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    credential: dict[str, Any]
+
+
+class _ActiveDevice:
+    """The chat's session check: a device may chat while it stays paired."""
+
+    def __init__(self, devices: DeviceStore) -> None:
+        self._devices = devices
+
+    def authenticate(self, token: str | None) -> object | None:
+        return True if token and self._devices.is_active(token) else None
+
+
+class RelaySocket:
+    """One device's chat transport: frames in from envelopes, frames out to be sealed."""
+
+    def __init__(self) -> None:
+        self._incoming: asyncio.Queue[str | None] = asyncio.Queue(MAX_QUEUED_FRAMES)
+        self.outgoing: list[dict[str, Any]] = []
+        self.closed = False
+
+    def feed(self, text: str) -> bool:
+        if self.closed:
+            return False
+        try:
+            self._incoming.put_nowait(text)
+        except asyncio.QueueFull:
+            return False
+        return True
+
+    async def receive_text(self) -> str:
+        text = await self._incoming.get()
+        if text is None:
+            raise WebSocketDisconnect(1000)
+        return text
+
+    async def send_json(self, data: Any) -> None:
+        if not self.closed and isinstance(data, dict):
+            self.outgoing.append(data)
+
+    async def close(self, code: int = 1000) -> None:
+        if not self.closed:
+            self.closed = True
+            with contextlib.suppress(asyncio.QueueFull):
+                self._incoming.put_nowait(None)
+
+    def take(self) -> list[dict[str, Any]]:
+        """The frames to send, consecutive deltas merged."""
+        frames, self.outgoing = self.outgoing, []
+        merged: list[dict[str, Any]] = []
+        for frame in frames:
+            last = merged[-1] if merged else None
+            if (
+                last is not None
+                and frame.get("type") == "delta"
+                and last.get("type") == "delta"
+                and len(last["content"]) + len(frame.get("content", "")) <= MAX_MERGED_DELTA
+            ):
+                merged[-1] = {"type": "delta", "content": last["content"] + frame["content"]}
+            else:
+                merged.append(frame)
+        return merged
+
+
+ChatFactory = Callable[[RelaySocket, Any, str], Any]  # (socket, session check, device) -> run()
+
+
+class Dispatcher:
+    def __init__(
+        self,
+        *,
+        gateway: PermissionGateway,
+        stops: EmergencyStops,
+        remote: PasskeyAuth,
+        devices: DeviceStore,
+        chat_factory: ChatFactory | None,
+        on_status: Callable[[str], None] = lambda device: None,
+    ) -> None:
+        self._gateway = gateway
+        self._stops = stops
+        self._remote = remote
+        self._devices = devices
+        self._chat_factory = chat_factory
+        self._on_status = on_status
+        self._chats: dict[str, tuple[RelaySocket, asyncio.Task[None]]] = {}
+
+    # -- chat ------------------------------------------------------------------------------------
+
+    def chat_active(self) -> bool:
+        return any(not task.done() for _, task in self._chats.values())
+
+    def take_chat_frames(self) -> dict[str, list[dict[str, Any]]]:
+        out: dict[str, list[dict[str, Any]]] = {}
+        for device, (socket, task) in list(self._chats.items()):
+            frames = socket.take()
+            if frames:
+                out[device] = frames
+            if task.done() and not socket.outgoing:
+                del self._chats[device]
+        return out
+
+    async def close_chat(self, device: str) -> None:
+        entry = self._chats.pop(device, None)
+        if entry is not None:
+            socket, task = entry
+            await socket.close()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await asyncio.wait_for(task, timeout=10)
+
+    async def close(self) -> None:
+        for device in list(self._chats):
+            await self.close_chat(device)
+
+    def _chat(self, device: str, message: dict[str, Any]) -> dict[str, Any] | None:
+        if self._chat_factory is None:
+            return {"type": "chat", "frames": [{"type": "error", "code": "unavailable"}]}
+        frame = message.get("frame")
+        if not isinstance(frame, dict):
+            return {"type": "chat", "frames": [{"type": "error", "code": "invalid_frame"}]}
+        entry = self._chats.get(device)
+        if entry is None or entry[1].done():
+            socket = RelaySocket()
+            run = self._chat_factory(socket, _ActiveDevice(self._devices), device)
+            entry = (socket, asyncio.create_task(run))
+            self._chats[device] = entry
+        if not entry[0].feed(json.dumps(frame)):
+            return {"type": "chat", "frames": [{"type": "error", "code": "busy"}]}
+        return None
+
+    # -- requests --------------------------------------------------------------------------------
+
+    async def handle(self, device: str, message: dict[str, Any]) -> dict[str, Any] | None:
+        """Act on one opened message; returns the answer to seal, if any."""
+        kind = message.get("type")
+        if kind == "chat":
+            return self._chat(device, message)
+        rid = message.get("rid")
+        if not isinstance(rid, str) or not 1 <= len(rid) <= 64 or not rid.isprintable():
+            return {"type": "result", "rid": None, "ok": False, "error": "bad_request"}
+        handler = self._HANDLERS.get(kind) if isinstance(kind, str) else None
+        if handler is None:
+            return {"type": "result", "rid": rid, "ok": False, "error": "unknown_type"}
+        try:
+            data = await asyncio.to_thread(handler, self, device, message)
+        except ValidationError:
+            return {"type": "result", "rid": rid, "ok": False, "error": "bad_request"}
+        except (ApprovalError, GatewayError) as error:
+            return {"type": "result", "rid": rid, "ok": False, "error": error.code}
+        except ValueError:
+            return {"type": "result", "rid": rid, "ok": False, "error": "bad_request"}
+        return {"type": "result", "rid": rid, "ok": True, **data}
+
+    def _list(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "approvals": [
+                approval_response(p).model_dump(mode="json") for p in self._gateway.list_pending()
+            ]
+        }
+
+    @staticmethod
+    def _items(body: _Items) -> list[ApprovalItem]:
+        return [ApprovalItem(i.approval_id, i.operation_hash) for i in body.items]
+
+    def _options(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        body = _Items.model_validate({"items": message.get("items")})
+        bundle = self._gateway.bundle_challenge(self._items(body))
+        return {"bundle": bundle, "options": self._remote.approval_options(bundle)}
+
+    def _approve(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        body = _Approve.model_validate(
+            {"items": message.get("items"), "credential": message.get("credential")}
+        )
+        items = self._items(body)
+        bundle = self._gateway.approve_bundle(items, body.credential)
+        return {"bundle": bundle, "approved": len(items)}
+
+    def _deny(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        body = _Deny.model_validate(
+            {k: message[k] for k in ("approval_id", "operation_hash", "reason") if k in message}
+        )
+        self._gateway.deny(body.approval_id, body.operation_hash, body.reason)
+        return {}
+
+    def _engage(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        body = _Engage.model_validate({"reason": message.get("reason")})
+        result = self._stops.engage("dashboard", body.reason, actor=f"relay:{device}")
+        self._on_status(device)
+        return {
+            "stop_id": result.stop_id,
+            "already_stopped": result.already_stopped,
+            "cancelled": result.cancelled,
+        }
+
+    def _resume_options(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        stop_id, challenge = self._stops.resume_challenge()
+        return {
+            "stop_id": stop_id,
+            "challenge": challenge,
+            "options": self._remote.approval_options(challenge),
+        }
+
+    def _resume(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        body = _Resume.model_validate(
+            {"stop_id": message.get("stop_id"), "credential": message.get("credential")}
+        )
+        resumed_by = self._stops.resume(body.stop_id, body.credential)
+        self._on_status(device)
+        return {"resumed_by": resumed_by}
+
+    def _status(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        self._on_status(device)
+        return {}
+
+    def snapshot(self) -> dict[str, Any]:
+        """The status every paired device sees, sealed per device."""
+        stop = self._stops.status()
+        return {
+            "type": "status",
+            "stopped": stop is not None,
+            "stop": None
+            if stop is None
+            else {"stop_id": stop.stop_id, "reason": stop.reason, "engaged_at": stop.engaged_at},
+            "pending_approvals": len(self._gateway.list_pending()),
+        }
+
+    _HANDLERS: ClassVar[dict[str, Callable[[Dispatcher, str, dict[str, Any]], dict[str, Any]]]] = {
+        "approvals.list": _list,
+        "approvals.options": _options,
+        "approvals.approve": _approve,
+        "approvals.deny": _deny,
+        "stop.engage": _engage,
+        "stop.resume.options": _resume_options,
+        "stop.resume": _resume,
+        "status.get": _status,
+    }
