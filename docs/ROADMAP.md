@@ -124,8 +124,16 @@ UI shows no fabricated metrics.
   transport in WebCrypto for chat, approvals, stop and status, only derived non-extractable keys
   in IndexedDB, PC offline / relay unreachable / clock wrong / unpaired states, and crypto vectors
   shared with the runtime (ADR-0026)
-- 5d: GitHub Actions deploy to `syrion.josepaulotimbang.com`, `.htaccess`, the dashboard integrity
-  monitor (THREAT_MODEL T-03) and local-only R2 policy
+- 5d: deploying to `syrion.josepaulotimbang.com` (ADR-0027)
+  - [x] Part A, in code: a manual deploy workflow from main through a protected environment
+    (rsync over SSH with a pinned host key, migrate, smoke test, every file hashed), `.htaccess`
+    and the release manifest written at build time, the integrity monitor against the GitHub
+    release (THREAT_MODEL T-03), remote approve and resume refused while unverified, R2 local-only
+    by default (`syrion relay r2`, `syrion relay check`), MariaDB 11.8 in CI
+  - Part B: the server (subdomain, database, `config.php`, SSH key, the `relay-production`
+    environment and its secrets, cron)
+  - Part C: the first deploy, pairing a phone and the end-to-end check
+  - Part D: PHP 8.4 on the host before PHP 8.2's support ends (2026-12-31)
 
 **Exit:** S-12 passes; end-to-end remote chat and approval from a phone; relay load measured;
 T-03 reassessed.
