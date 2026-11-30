@@ -5,7 +5,7 @@ The first real tools, files.read and files.list, live in syrion_runtime.tools.fi
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,6 +13,8 @@ from syrion_runtime.gateway.operation import OperationFields, OperationRequest, 
 
 ParamValidator = Callable[[OperationFields], None]
 Executor = Callable[[OperationRequest], dict[str, Any]]
+# Yields what the operation produces as it goes and returns a summary of how it ended.
+StreamExecutor = Callable[[OperationRequest], Generator[Any, None, dict[str, Any]]]
 
 
 def _accept_nothing(_operation: OperationFields) -> None:
@@ -38,6 +40,9 @@ class ToolSpec:
     reversible: bool
     validate: ParamValidator = _accept_nothing
     execute: Executor = _run_nothing
+    # For an operation that produces its result over time (a cloud reply, ADR-0022). Run only by
+    # PermissionGateway.execute_stream, after consuming the approval.
+    stream: StreamExecutor | None = None
 
 
 class ToolRegistry:

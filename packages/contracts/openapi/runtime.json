@@ -1007,6 +1007,10 @@
             "title": "Fits",
             "type": "boolean"
           },
+          "free_tier_trains": {
+            "title": "Free Tier Trains",
+            "type": "boolean"
+          },
           "installed": {
             "anyOf": [
               {
@@ -1044,6 +1048,7 @@
           "role",
           "provider",
           "cloud",
+          "free_tier_trains",
           "default",
           "installed",
           "loaded",

@@ -20,6 +20,7 @@ from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddlewa
 from syrion_runtime.api.security import LocalOnlyMiddleware
 from syrion_runtime.auth import PasskeyApprovalVerifier, PasskeyAuth
 from syrion_runtime.chat import ChatStore
+from syrion_runtime.chat.cloud import CloudChat
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
 from syrion_runtime.llm.factory import create_local_ai
 from syrion_runtime.settings import Settings, get_settings
@@ -29,6 +30,7 @@ from syrion_runtime.storage.database import (
     ensure_data_dir,
     upgrade_to_head,
 )
+from syrion_runtime.tools.cloud import CloudLink, cloud_tools
 from syrion_runtime.tools.files import file_tools
 from syrion_runtime.tools.paths import PathPolicy
 from syrion_runtime.tools.roots import RootStore
@@ -56,15 +58,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         policy = PathPolicy(roots.views, protected=roots.protected)
         verifier = PasskeyApprovalVerifier(auth)
         app.state.stops = EmergencyStops(engine, verifier=verifier)
-        # The tools are registered, but no HTTP route proposes or executes: agents arrive in
-        # Phase 3 and call the gateway in-process.
+        # No HTTP route proposes or executes. The one agent so far, the chat, proposes cloud.chat
+        # in-process and runs it after the owner's passkey approval (ADR-0022).
+        cloud = CloudLink()
         app.state.gateway = PermissionGateway(
             engine,
-            registry=ToolRegistry(file_tools(policy)),
+            registry=ToolRegistry([*file_tools(policy), *cloud_tools(cloud)]),
             verifier=verifier,
         )
-        # The hardware monitor, the resource guard and the router (ADR-0019).
-        app.state.local_ai = create_local_ai(settings, engine)
+        # The hardware monitor, the resource guard and the router (ADR-0019). The router sends to
+        # the cloud only what the gateway has just consumed for cloud.chat.
+        app.state.local_ai = create_local_ai(settings, engine, cloud_gate=cloud.gate)
+        cloud.attach(router=app.state.local_ai.router, gateway=app.state.gateway)
+        app.state.cloud_chat = CloudChat(app.state.gateway, engine)
         # Dashboard chat history, kept until the owner deletes it (ADR-0020).
         app.state.chat = ChatStore(engine)
         try:
