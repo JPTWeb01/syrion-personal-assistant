@@ -65,18 +65,39 @@ domains/josepaulotimbang.com/
 > further change. The portfolio's backend deploy only writes to `public_html/api/` and
 > `portfolio-api/`, so it never touches `syrion/` or `syrion-relay/`.
 
-### Deploy pipeline (GitHub Actions, on `main`)
+### Deploy pipeline (`.github/workflows/deploy-relay.yml`, ADR-0027)
 
-1. Build the dashboard (`next build` with static export) and run the tests.
-2. Generate a **release manifest** (SHA-256 of every static file). It is published with the GitHub
-   release and bundled into the runtime for the integrity monitor (THREAT_MODEL T-03).
-3. Rsync static files to `public_html/syrion/` and relay code to `syrion-relay/` over SSH on port
-   65002 (retry on the known intermittent SSH timeouts).
-4. Run pending relay migrations (`php syrion-relay/bin/relay migrate`).
-5. Smoke test: `/api/health`, security headers present.
+Started by hand from the Actions tab (**Deploy relay → Run workflow**) on `main`; any other branch
+is skipped. The job waits for the owner's approval of the `relay-production` environment.
 
-Secrets (`SSH_HOST`, `SSH_PORT`, `SSH_USER`, `SSH_KEY`, `DEPLOY_PATH`) are available only to the
-deploy job on `main`, through a protected GitHub environment.
+1. Build and check the dashboard (format, lint, types, static export, no API keys in the bundle),
+   run the runtime's relay tests, and the PHP relay's tests on PHP 8.2 with MariaDB 11.8.
+2. Write the **release manifest** and the `.htaccess` files:
+   `uv run python -m syrion_runtime.relay_client.release apps/dashboard/out --origin ORIGIN
+   --commit SHA --manifest relay-manifest.json`.
+3. Stage `out/` plus `api/index.php` and `api/.htaccess` as the docroot, and `src/`, `bin/`,
+   `migrations/`, `composer.*` and `vendor/` (Composer, no dev packages) as the relay code.
+4. Rsync the relay code to `syrion-relay/`, run `php bin/relay migrate`, then rsync the docroot to
+   `public_html/syrion/`. SSH on port 65002, host key pinned, three tries each. `--delete` acts
+   only inside those two folders; `config.php`, `.well-known/` and `.user.ini` are never removed.
+5. Smoke test: `/api/health`, the CSP equal to the manifest's, HSTS and the other headers, plain
+   HTTP redirected, and dotfiles, PHP and folders refused. Then every file is downloaded and
+   hashed.
+6. Publish `relay-manifest.json` on a new GitHub release marked latest. The runtime's integrity
+   monitor reads it from there (THREAT_MODEL T-03), so the repository's releases must be public.
+
+Secrets in the `relay-production` environment only: `SSH_HOST`, `SSH_USER`, `SSH_KEY` (a key used
+for nothing else), `SSH_KNOWN_HOSTS` (the host's key line from `ssh-keyscan -p 65002`, checked
+against hPanel) and `DEPLOY_PATH` (the folder holding `public_html/` and `syrion-relay/`, for
+example `domains/josepaulotimbang.com`). The environment should allow only `main` and require the
+owner's review.
+
+### Site integrity at the PC
+
+While the relay is enabled the runtime checks the site against the latest release every 15
+minutes. `syrion relay check` runs one check now. `syrion relay status` shows whether phones may
+approve high-risk requests, and `syrion relay r2 allow|deny` changes it. While the site is
+unverified, phones can deny and stop but not approve or resume, and the PC's dashboard warns.
 
 ### Cron
 

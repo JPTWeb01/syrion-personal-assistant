@@ -298,6 +298,13 @@ most restrictive applicable class wins.
   secret is read from the URL fragment once and removed from the address bar and history. The
   relay's CSRF token stays in memory; nothing goes in `localStorage`. A request the PC doesn't
   answer in 60 seconds is reported as such, never retried elsewhere.
+- **The served site is checked (ADR-0027, T-03).** Every 15 minutes the runtime compares every
+  file the relay's site serves, and each page's CSP, with the manifest on the latest GitHub
+  release. Until a check passes, and once the last pass is 35 minutes old, the PC refuses remote
+  approve and resume with `site_unverified`. Deny, stop, chat and status still work.
+- **High-risk approvals stay on the PC by default.** A phone gets `local_only` for any R2 item
+  until the owner runs `syrion relay r2 allow` at the PC (`syrion relay r2 deny` turns it off
+  again). The phone shows "Approve this on your PC" and can still deny.
 
 ## 9. Emergency stop
 
@@ -376,6 +383,11 @@ most restrictive applicable class wins.
   `relay.enabled` (the address), `relay.disabled`, `relay.device_paired` (device, passkey,
   label), `relay.pair_refused` (a reason code) and `relay.device_revoked`. Secrets, codes and
   keys are never logged.
+- **Relay site and remote policy (Phase 5d, ADR-0027):** `relay.site_checked` (state, release
+  commit, a detail code or count, and up to 20 differing paths; one per change of state, not per
+  check), `relay.refused` (actor `relay:<device>`: `site_unverified` or `local_only`, with the
+  approval ids) and `relay.remote_high_risk` (whether phones may approve R2, written at the PC
+  only on a change).
 - **Added by later phases:** other configuration changes.
 - Events hold identifiers, hashes, tool names, risk tiers and reason codes only: never operation
   parameters, targets, file content, secrets or passkey material. Malformed identifiers from a
@@ -428,6 +440,13 @@ The relay's API sends the same `default-src 'none'` CSP with `frame-ancestors`, 
 over HTTPS. It has no CORS: only the configured origin is accepted, `Sec-Fetch-Site` must be
 `same-origin` when sent, and state-changing requests need an HMAC CSRF header. Errors never echo
 input, and a crash logs only the exception's class and location.
+
+On Hostinger the static site's headers come from the `.htaccess` the deploy writes (ADR-0027):
+HTTPS only (redirected to the configured origin, never the request's `Host`), HSTS, the same
+headers as above, no directory listing, and dotfiles and PHP refused outside `api/`. Apache can't
+vary a header per file, so one CSP covers every page: the union of every page's inline-script
+hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and sends
+`default-src 'none'`.
 
 ## 13. Prompt injection and RAG safety
 
