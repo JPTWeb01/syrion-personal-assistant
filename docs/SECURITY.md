@@ -186,8 +186,39 @@ purpose, and estimated cost. Each transmission is a separate R2 approval.
   and is sent once. Content is PRIVATE unless the owner marks it as containing nothing private;
   PRIVATE content is refused for Gemini's free tier, which may train on it. Text that looks like a
   secret is RESTRICTED and refused for every provider. A failure is never retried.
-- Paid usage is off by default. A spending cap per provider is set in settings, and requests that
-  would exceed it are refused.
+- Usage and limits (Phase 4c, ADR-0023): every send is counted in `cloud_usage` before it goes,
+  in the same transaction that checks the limits. Each cloud model has a daily request limit, a
+  daily token limit where the provider publishes one, and a monthly spending cap. The defaults are a
+  tenth below the free tier's published limits, and every cap is $0. Limits are checked before a
+  card is made and again at send. Over a limit the request is refused with `daily_limit` or
+  `spend_cap`, never sent to another model. The owner changes limits only at the PC with
+  `syrion cloud limits`, and each change is audited. The dashboard's Usage page shows them
+  read-only.
+- Free tier only. Paid usage is off: `cloud_usage.tier` allows only `free`, and a free-tier
+  request is charged $0.
+
+**If billing is turned on at a provider.** Syrion can't tell which tier a key is on, because
+neither Groq's nor Gemini's API reports it. Until a paid tier is added as its own reviewed change,
+Syrion treats every request as free tier:
+
+- Each request is recorded with a $0 charge, so the spending cap does not see real charges.
+- The per-model daily limits still hold: 18 a day for Gemini 3.8 Flash, 450 for 3.5 Flash Lite
+  and 900 for each Groq model. Every message still needs a passkey approval, so charges are
+  bounded by how many messages the owner approves.
+- The Usage page's paid-equivalent cost estimates what the provider would bill, from the published
+  prices in the model registry, checked on 2026-11-29.
+- PRIVATE content stays blocked from Gemini, even though Google's paid terms say requests aren't
+  used for training.
+
+Enabling a paid tier needs, in order:
+
+1. a migration that adds `paid` to `cloud_usage.tier`
+2. a per-model tier setting that only the owner can change at the PC
+3. a spending cap above $0, which refuses any request that would take the month's charges past it
+4. an ADR for any change to the PRIVATE rule
+
+At the provider, set a budget as well. A Google Cloud budget only alerts and does not stop charges,
+so Syrion's cap is the stop.
 
 ## 6. Data classification
 
@@ -311,7 +342,10 @@ most restrictive applicable class wins.
 - **Cloud transmissions (Phase 4b, ADR-0022):** `cloud.transmitted` (provider, model,
   classification, outcome, error code, token counts), with the approval id and operation hash.
   The text is never logged.
-- **Added by later phases:** cloud cost, device pairing and revocation, and configuration changes.
+- **Cloud limits (Phase 4c, ADR-0023):** `cloud.limits_changed` (provider, model, the old and new
+  limits, and whether the new ones are the defaults), written by `syrion cloud limits` at the PC.
+  Each send's counts and cost are in the `cloud_usage` table, never the text.
+- **Added by later phases:** device pairing and revocation, and configuration changes.
 - Events hold identifiers, hashes, tool names, risk tiers and reason codes only: never operation
   parameters, targets, file content, secrets or passkey material. Malformed identifiers from a
   caller are replaced (`invalid-agent-id`, or left empty) rather than written to the log. Event
@@ -401,7 +435,7 @@ Where each test is proved at the end of Phase 2 (paths under `services/runtime/t
 | S-01 | `tools/test_file_tools.py` (`test_s01_*`), `tools/test_paths.py` |
 | S-02 | `tools/test_file_tools.py` (`test_s02_*`), `tools/test_paths.py` |
 | S-03 | `tools/test_file_tools.py` (`test_s03_*`: `..`, roots, hard links, junctions, swaps after approval), `tools/test_fs.py`, `tools/test_paths.py` (ADS, UNC and device paths) |
-| S-04 | Phase 4 (cloud providers) |
+| S-04 | `gateway/test_cloud.py` (`test_s04_*`: an approved card can't go to another model or provider, a provider failure never calls another provider, a limit refusal before or after approval sends nothing anywhere), the router's gate tests in the same file, `chat/test_cloud_chat.py` |
 | S-05, S-06, S-07 | `gateway/test_security.py`, and again with real tools in `tools/test_file_tools.py` |
 | S-08 | A subagent cannot use its parent's approval: `gateway/test_security.py`, `tools/test_file_tools.py`. No tool runs outside the gateway: `gateway/test_boundary.py`. The chat, the first agent, sends to the cloud only through a consumed approval: `gateway/test_cloud.py`, `chat/test_cloud_chat.py`. Repeated for every agent in Phase 7 |
 | S-09 | `gateway/test_stop.py` (`test_s09_*`, including a restart), `auth/test_stop_api.py` |

@@ -103,9 +103,11 @@ UI shows no fabricated metrics.
 - [x] 4b: cloud transmission cards approved with a passkey, PRIVATE never to Gemini's free tier,
   RESTRICTED never to any cloud, no retries, and after a failure the owner picks another model
   (ADR-0022)
-- Cost estimates, spending caps, usage dashboard (4c)
+- [x] 4c: every send counted before it goes, daily limits per model a tenth below the free
+  tier's, a $0 spending cap, `syrion cloud limits` at the PC, and the Usage page (ADR-0023)
 
-**Exit:** S-04 passes; tests prove that a provider failure never triggers another provider.
+- [x] **Exit:** S-04 passes; tests prove that a provider failure never triggers another provider
+  (`gateway/test_cloud.py`, `test_s04_*`).
 
 ## Phase 5: Remote dashboard and deployment (v0.5)
 

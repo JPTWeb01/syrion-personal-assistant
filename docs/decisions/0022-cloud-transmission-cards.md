@@ -63,4 +63,4 @@ content never goes to any cloud.
   message.
 - S-08 now covers a real agent: the chat proposes and executes only through the gateway
   (`gateway/test_boundary.py`, `gateway/test_cloud.py`).
-- Cost limits, the usage page and the S-04 exit check follow in 4c.
+- Cost limits, the usage page and the S-04 exit check followed in 4c (ADR-0023).

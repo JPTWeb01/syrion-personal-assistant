@@ -27,3 +27,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0020](0020-dashboard-chat.md) | Dashboard chat over a local WebSocket, history kept until the owner deletes it, every stop ends a reply at once | Accepted |
 | [0021](0021-cloud-adapters-and-api-keys.md) | Groq and Gemini adapters with keys in Credential Manager, refused by the router until each message is approved | Accepted |
 | [0022](0022-cloud-transmission-cards.md) | One passkey-approved card per cloud message, sent once, and the owner chooses after a failure | Accepted |
+| [0023](0023-cloud-usage-and-limits.md) | Every cloud send counted before it goes, limits per model below the free tier's, and a refusal never reroutes | Accepted |
