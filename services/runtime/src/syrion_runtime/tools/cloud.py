@@ -9,6 +9,9 @@ The router checks again, through ``CloudLink.gate``: a cloud request goes out on
 field for field, an approved operation that the gateway has consumed and not yet finished, and
 each operation can be sent once. Nothing here retries or picks another provider (ADR-0009).
 
+Each send is counted against the model's limits first (``CloudUsageLedger.reserve``, ADR-0023). A
+send over a limit is refused before the router is called, and is never sent anywhere else.
+
 Content refused before a card is made:
 - RESTRICTED: anything that looks like a secret (API keys, private keys, passwords) never goes to
   any cloud.
@@ -22,7 +25,7 @@ from __future__ import annotations
 import re
 import threading
 from collections.abc import Generator
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from syrion_runtime.gateway import (
     OperationFields,
@@ -36,6 +39,9 @@ from syrion_runtime.llm.registry import ModelRegistry, ModelSpec, estimate_token
 from syrion_runtime.llm.router import LLMRouter
 from syrion_runtime.llm.types import MAX_MESSAGE_CHARS, MAX_MESSAGES, ChatMessage, ChatRequest
 
+if TYPE_CHECKING:
+    from syrion_runtime.tools.cloud_usage import CloudUsageLedger
+
 TOOL = "cloud.chat"
 Classification = Literal["PUBLIC", "PRIVATE"]
 HistoryMode = Literal["full", "new"]
@@ -45,6 +51,8 @@ CloudCode = Literal[
     "context_too_long",
     "invalid_params",
     "unavailable",
+    "daily_limit",  # Syrion's limit for the model in the last 24 hours is reached (ADR-0023)
+    "spend_cap",  # the request could take this month's charges past the model's cap
 ]
 
 _PARAM_KEYS = frozenset(
@@ -132,18 +140,23 @@ class CloudLink:
     """Joins the cloud.chat tool, the LLM router and the gateway, which are built apart.
 
     ``app.py`` puts ``cloud_tools(link)`` in the gateway's registry, gives ``link.gate`` to the
-    router as its cloud gate, then attaches both. Until attached, every cloud request is refused.
+    router as its cloud gate, then attaches both and the usage ledger. Until attached, every cloud
+    request is refused.
     """
 
     def __init__(self) -> None:
         self._registry: ModelRegistry | None = None
         self._router: LLMRouter | None = None
         self._gateway: PermissionGateway | None = None
+        self._usage: CloudUsageLedger | None = None
         self._lock = threading.Lock()
         self._sent: set[str] = set()
 
-    def attach(self, *, router: LLMRouter, gateway: PermissionGateway) -> None:
+    def attach(
+        self, *, router: LLMRouter, gateway: PermissionGateway, usage: CloudUsageLedger
+    ) -> None:
         self._registry, self._router, self._gateway = router.registry, router, gateway
+        self._usage = usage
 
     @property
     def registry(self) -> ModelRegistry:
@@ -209,18 +222,40 @@ class CloudLink:
             raise CloudRefused("invalid_params", "the estimate does not match the request")
 
     def stream(self, operation: OperationRequest) -> Generator[Any, None, dict[str, Any]]:
-        """Send the consumed operation once through the router; yields its chunks."""
-        if self._router is None:
+        """Count the consumed operation against its limits, then send it once through the router;
+        yields its chunks."""
+        if self._router is None or self._usage is None:
             raise CloudRefused("unavailable", "the cloud link is not set up")
         request = request_of(operation.params)
+        spec = self.registry.get(operation.params["model"])
+        key = operation.operation_hash()
+        self._usage.reserve(spec, key, operation.params["estimate"])  # raises over a limit
         usage = None
         done_reason = None
         chars = 0
-        for chunk in self._router.stream(request, approval=operation.operation_hash()):
-            chars += len(chunk.content)
-            if chunk.done:
-                usage, done_reason = chunk.usage, chunk.done_reason
-            yield chunk
+        outcome, code = "cancelled", None
+        try:
+            for chunk in self._router.stream(request, approval=key):
+                chars += len(chunk.content)
+                if chunk.done:
+                    usage, done_reason = chunk.usage, chunk.done_reason
+                yield chunk
+            outcome = "ok"
+        except GeneratorExit:
+            raise
+        except Exception as error:
+            outcome, code = "error", str(getattr(error, "code", "") or "tool_error")
+            raise
+        finally:
+            self._usage.finish(
+                spec,
+                key,
+                outcome=outcome,
+                error_code=code,
+                prompt_tokens=usage.prompt_tokens if usage else None,
+                completion_tokens=usage.completion_tokens if usage else None,
+                reply_chars=chars,
+            )
         return {
             "provider": operation.params["provider"],
             "model": operation.params["model"],

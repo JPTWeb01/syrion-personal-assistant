@@ -235,3 +235,18 @@ def test_the_history_goes_only_when_chosen(
             {"role": "user", "content": "Plan my week"}
         ]
     _cancelled(api, new)
+
+
+def test_a_used_up_daily_limit_is_said_before_a_card(
+    api: TestClient, device: SoftAuthenticator, groq: FakeCloud, gemini: FakeCloud
+) -> None:
+    api.app.state.cloud_usage.set_limits(GROQ, daily_requests=0)  # type: ignore[attr-defined]
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Plan my week", model=GROQ)
+        refused = ws.receive_json()
+    assert refused["type"] == "refused"
+    assert refused["code"] == "daily_limit"
+    assert "syrion cloud limits" in refused["detail"]
+    assert _gateway(api).list_pending() == []
+    assert groq.requests == []
+    assert gemini.requests == []  # never another model: the owner chooses (ADR-0009)

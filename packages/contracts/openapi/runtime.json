@@ -347,6 +347,95 @@
         "title": "CeremonyResponse",
         "type": "object"
       },
+      "CloudLimits": {
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "checked": {
+            "title": "Checked",
+            "type": "string"
+          },
+          "daily_requests": {
+            "title": "Daily Requests",
+            "type": "integer"
+          },
+          "daily_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Tokens"
+          },
+          "free_requests_per_day": {
+            "title": "Free Requests Per Day",
+            "type": "integer"
+          },
+          "free_tokens_per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Tokens Per Day"
+          },
+          "spend_cap_micro_usd": {
+            "title": "Spend Cap Micro Usd",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "daily_requests",
+          "daily_tokens",
+          "spend_cap_micro_usd",
+          "changed",
+          "free_requests_per_day",
+          "free_tokens_per_day",
+          "checked"
+        ],
+        "title": "CloudLimits",
+        "type": "object"
+      },
+      "CloudUsageResponse": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsageResponse"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "month_start": {
+            "title": "Month Start",
+            "type": "integer"
+          },
+          "taken_at": {
+            "title": "Taken At",
+            "type": "integer"
+          },
+          "tier": {
+            "const": "free",
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier",
+          "taken_at",
+          "month_start",
+          "models"
+        ],
+        "title": "CloudUsageResponse",
+        "type": "object"
+      },
       "ConversationDetailResponse": {
         "properties": {
           "conversation": {
@@ -1058,6 +1147,70 @@
         "title": "ModelFit",
         "type": "object"
       },
+      "ModelUsageResponse": {
+        "properties": {
+          "last_24h": {
+            "$ref": "#/components/schemas/UsageTotals"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/CloudLimits"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "next_free_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Free At"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "requests_left": {
+            "title": "Requests Left",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "this_month": {
+            "$ref": "#/components/schemas/UsageTotals"
+          },
+          "tokens_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Left"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "role",
+          "limits",
+          "last_24h",
+          "this_month",
+          "requests_left",
+          "tokens_left",
+          "next_free_at"
+        ],
+        "title": "ModelUsageResponse",
+        "type": "object"
+      },
       "OllamaStatus": {
         "properties": {
           "detail": {
@@ -1425,6 +1578,44 @@
           "arguments"
         ],
         "title": "ToolCallResponse",
+        "type": "object"
+      },
+      "UsageTotals": {
+        "properties": {
+          "charged_micro_usd": {
+            "title": "Charged Micro Usd",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "paid_equivalent_micro_usd": {
+            "title": "Paid Equivalent Micro Usd",
+            "type": "integer"
+          },
+          "rate_limited": {
+            "title": "Rate Limited",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "tokens",
+          "failed",
+          "rate_limited",
+          "paid_equivalent_micro_usd",
+          "charged_micro_usd"
+        ],
+        "title": "UsageTotals",
         "type": "object"
       },
       "ValidationError": {
@@ -3568,6 +3759,84 @@
           }
         },
         "summary": "System Status"
+      }
+    },
+    "/api/usage/cloud": {
+      "get": {
+        "operationId": "getCloudUsage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudUsageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Cloud Usage"
       }
     }
   }

@@ -396,6 +396,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/usage/cloud": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cloud Usage */
+        get: operations["getCloudUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -530,6 +547,37 @@ export interface components {
             options: {
                 [key: string]: unknown;
             };
+        };
+        /** CloudLimits */
+        CloudLimits: {
+            /** Changed */
+            changed: boolean;
+            /** Checked */
+            checked: string;
+            /** Daily Requests */
+            daily_requests: number;
+            /** Daily Tokens */
+            daily_tokens: number | null;
+            /** Free Requests Per Day */
+            free_requests_per_day: number;
+            /** Free Tokens Per Day */
+            free_tokens_per_day: number | null;
+            /** Spend Cap Micro Usd */
+            spend_cap_micro_usd: number;
+        };
+        /** CloudUsageResponse */
+        CloudUsageResponse: {
+            /** Models */
+            models: components["schemas"]["ModelUsageResponse"][];
+            /** Month Start */
+            month_start: number;
+            /** Taken At */
+            taken_at: number;
+            /**
+             * Tier
+             * @constant
+             */
+            tier: "free";
         };
         /** ConversationDetailResponse */
         ConversationDetailResponse: {
@@ -776,6 +824,24 @@ export interface components {
             /** Role */
             role: string;
         };
+        /** ModelUsageResponse */
+        ModelUsageResponse: {
+            last_24h: components["schemas"]["UsageTotals"];
+            limits: components["schemas"]["CloudLimits"];
+            /** Model */
+            model: string;
+            /** Next Free At */
+            next_free_at: number | null;
+            /** Provider */
+            provider: string;
+            /** Requests Left */
+            requests_left: number;
+            /** Role */
+            role: string;
+            this_month: components["schemas"]["UsageTotals"];
+            /** Tokens Left */
+            tokens_left: number | null;
+        };
         /** OllamaStatus */
         OllamaStatus: {
             /** Detail */
@@ -890,6 +956,21 @@ export interface components {
             };
             /** Name */
             name: string;
+        };
+        /** UsageTotals */
+        UsageTotals: {
+            /** Charged Micro Usd */
+            charged_micro_usd: number;
+            /** Failed */
+            failed: number;
+            /** Paid Equivalent Micro Usd */
+            paid_equivalent_micro_usd: number;
+            /** Rate Limited */
+            rate_limited: number;
+            /** Requests */
+            requests: number;
+            /** Tokens */
+            tokens: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -2735,6 +2816,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemStatusResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCloudUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudUsageResponse"];
                 };
             };
             /** @description Bad Request */

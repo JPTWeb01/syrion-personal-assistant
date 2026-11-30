@@ -41,6 +41,7 @@ from syrion_runtime.tools.cloud import (
     check_content,
     estimate,
 )
+from syrion_runtime.tools.cloud_usage import CloudUsageLedger, money
 
 AGENT = "chat"
 # Earlier messages sent to a cloud model are capped, so one operation stays well inside the
@@ -59,19 +60,17 @@ def _messages_bytes(messages: Sequence[ChatMessage]) -> int:
     return len(canonical_bytes([{"role": m.role, "content": m.content} for m in messages]))
 
 
-def _money(micro_usd: int) -> str:
-    return f"${micro_usd / 1_000_000:.6f}".rstrip("0").rstrip(".")
-
-
 class CloudChat:
     def __init__(
         self,
         gateway: PermissionGateway,
         engine: Engine,
+        usage: CloudUsageLedger,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._gateway = gateway
         self._engine = engine
+        self._usage = usage
         self._clock = clock
 
     def propose(
@@ -103,6 +102,7 @@ class CloudChat:
         check_content(spec, [m.content for m in messages], classification)
         request = ChatRequest(messages=messages, model=spec.name, max_tokens=REPLY_TOKENS)
         cost = estimate(spec, request)
+        self._usage.check(spec, cost)  # a card that would be refused at send is never shown
         params: dict[str, Any] = {
             "provider": spec.provider,
             "model": spec.name,
@@ -141,7 +141,7 @@ class CloudChat:
             destination=f"{spec.role}: the {spec.provider} API.",
             expected_result=(
                 f"A reply of up to {REPLY_TOKENS} tokens in this chat. Free tier: $0. "
-                f"On the paid tier it would cost at most {_money(cost['paid_cost_micro_usd'])}."
+                f"On the paid tier it would cost at most {money(cost['paid_cost_micro_usd'])}."
             ),
             risks=risks,
             provenance=Provenance(conversation_id=conversation_id),
