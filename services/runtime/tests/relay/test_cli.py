@@ -99,3 +99,31 @@ def test_devices_and_revoke_with_nothing_paired(
     assert "No paired devices" in capsys.readouterr().out
     assert main(["relay", "revoke", "a" * 32]) == EXIT_BROKEN
     assert "No active device" in capsys.readouterr().err
+
+
+def test_high_risk_approvals_from_a_phone_are_off_until_allowed_on_the_pc(
+    data_dir: Path, secret_store: MemorySecretStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["relay", "status"]) == EXIT_OK
+    assert "High-risk (R2) approvals from a phone: refused (PC only)" in capsys.readouterr().out
+    assert main(["relay", "r2", "allow"]) == EXIT_OK
+    assert main(["relay", "r2", "allow"]) == EXIT_OK  # no change, no second event
+    assert main(["relay", "status"]) == EXIT_OK
+    assert "High-risk (R2) approvals from a phone: allowed" in capsys.readouterr().out
+    assert main(["relay", "r2", "deny"]) == EXIT_OK
+    engine = create_db_engine(get_settings().database_url)
+    try:
+        assert relay_config.remote_r2(engine) is False
+    finally:
+        engine.dispose()
+    assert _events() == [
+        ("relay.remote_high_risk", {"allowed": True}),
+        ("relay.remote_high_risk", {"allowed": False}),
+    ]
+
+
+def test_check_needs_a_configured_relay(
+    data_dir: Path, secret_store: MemorySecretStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["relay", "check"]) == EXIT_BROKEN
+    assert "not set up" in capsys.readouterr().err

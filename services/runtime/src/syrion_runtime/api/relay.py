@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from syrion_runtime.api.auth import ERRORS, SAME_ORIGIN, CurrentSession
 from syrion_runtime.relay_client.devices import DeviceError, DeviceStore
+from syrion_runtime.relay_client.integrity import IntegrityMonitor
 from syrion_runtime.relay_client.pairing import PairingError, PairingService
 
 STATUS = {
@@ -59,6 +60,18 @@ class DeviceResponse(BaseModel):
     label: str
     passkey_id: str
     created_at: int
+
+
+class SiteResponse(BaseModel):
+    """The relay site's last integrity check (ADR-0027). ``state`` is null when the relay isn't
+    running here."""
+
+    state: str | None
+    verified: bool
+    checked_at: int | None
+    commit: str | None
+    detail: str | None
+    files: list[str]
 
 
 class _RelayError(Exception):
@@ -168,6 +181,24 @@ def revoke_device(
     client = getattr(request.app.state, "relay_client", None)
     if client is not None:
         client.changed()
+
+
+@router.get("/site", operation_id="getRelaySite", response_model=SiteResponse)
+def get_site(request: Request, _: CurrentSession) -> SiteResponse:
+    monitor: IntegrityMonitor | None = getattr(request.app.state, "site_monitor", None)
+    if monitor is None:
+        return SiteResponse(
+            state=None, verified=False, checked_at=None, commit=None, detail=None, files=[]
+        )
+    status = monitor.status()
+    return SiteResponse(
+        state=status.state.value,
+        verified=monitor.verified(),
+        checked_at=status.checked_at,
+        commit=status.commit,
+        detail=status.detail,
+        files=list(status.files),
+    )
 
 
 def install(app: FastAPI) -> None:

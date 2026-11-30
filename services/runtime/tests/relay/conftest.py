@@ -28,6 +28,24 @@ LOCAL_ORIGIN = "http://localhost:8765"
 
 
 @dataclass
+class FakePolicy:
+    """The PC's remote rules, set by each test. The site counts as verified unless a test says."""
+
+    site: bool = True
+    r2: bool = False
+    refusals: list[tuple[str, str, list[str]]] = field(default_factory=list)
+
+    def site_verified(self) -> bool:
+        return self.site
+
+    def remote_r2(self) -> bool:
+        return self.r2
+
+    def refused(self, device: str, code: str, approval_ids: list[str]) -> None:
+        self.refusals.append((device, code, approval_ids))
+
+
+@dataclass
 class World:
     engine: Engine
     clock: FakeClock
@@ -43,6 +61,7 @@ class World:
     http: RelayHttp
     enabled: list[bool] = field(default_factory=lambda: [True])
     chat_factory: ChatFactory | None = None
+    policy: FakePolicy = field(default_factory=FakePolicy)
     _client: RelayClient | None = None
 
     @property
@@ -58,6 +77,7 @@ class World:
                 remote=self.remote,
                 devices=self.devices,
                 chat_factory=self.chat_factory,
+                policy=self.policy,
                 on_status=lambda device: self.client.status_changed(device),
             )
             self._client = RelayClient(

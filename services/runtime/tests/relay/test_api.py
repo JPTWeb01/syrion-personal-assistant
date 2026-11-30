@@ -82,7 +82,7 @@ def _confirm(client: TestClient, laptop: SoftAuthenticator, code: str) -> Any:
 
 
 def test_everything_needs_a_session(api: TestClient) -> None:
-    for method, path in [*ROUTES, ("GET", "/api/relay/devices")]:
+    for method, path in [*ROUTES, ("GET", "/api/relay/devices"), ("GET", "/api/relay/site")]:
         assert _call(api, method, path).status_code == 401, path
     assert _post(api, "/api/relay/devices/" + "a" * 32 + "/revoke").status_code == 401
 
@@ -102,6 +102,14 @@ def test_without_a_relay_pairing_is_unavailable(bare: TestClient) -> None:
         assert response.status_code == 503, path
         assert response.json() == {"error": "relay_not_configured"}
     assert bare.get("/api/relay/devices").json() == []
+    assert bare.get("/api/relay/site").json() == {
+        "state": None,
+        "verified": False,
+        "checked_at": None,
+        "commit": None,
+        "detail": None,
+        "files": [],
+    }
 
 
 def test_pair_list_and_unpair_from_the_dashboard(api: TestClient) -> None:

@@ -15,6 +15,10 @@ and ``chat {frame}`` drives a chat exactly like the dashboard's WebSocket: the s
 checks, the same cloud cards. Its server frames go back as ``chat {frames}``, with deltas merged.
 
 A device only ever acts as the owner it is: approving still needs a passkey assertion each time.
+
+Two more checks apply to approving and resuming, never to stopping or denying (ADR-0027): the
+relay's site must have passed its last integrity check (``site_unverified``), and a high-risk (R2)
+approval is refused unless the owner allowed that from the PC's command line (``local_only``).
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ import contextlib
 import json
 import logging
 from collections.abc import Callable
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Protocol
 
 from fastapi import WebSocketDisconnect
 from pydantic import BaseModel, Field, ValidationError
@@ -35,7 +39,13 @@ from syrion_runtime.api.approvals import (
     approval_response,
 )
 from syrion_runtime.auth.service import PasskeyAuth
-from syrion_runtime.gateway import ApprovalError, ApprovalItem, EmergencyStops, PermissionGateway
+from syrion_runtime.gateway import (
+    ApprovalError,
+    ApprovalItem,
+    EmergencyStops,
+    PermissionGateway,
+    RiskTier,
+)
 from syrion_runtime.gateway.errors import GatewayError
 from syrion_runtime.relay_client.devices import DeviceStore
 
@@ -43,6 +53,22 @@ logger = logging.getLogger(__name__)
 
 MAX_MERGED_DELTA = 8000  # characters in one merged delta frame, well inside an envelope
 MAX_QUEUED_FRAMES = 200  # client frames waiting for one chat; more are refused
+
+
+class RemotePolicy(Protocol):
+    """What the PC allows a paired device beyond the gateway's own checks. Deny by default."""
+
+    def site_verified(self) -> bool: ...
+
+    def remote_r2(self) -> bool: ...
+
+    def refused(self, device: str, code: str, approval_ids: list[str]) -> None: ...
+
+
+class RemoteRefusedError(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class _Items(BaseModel):
@@ -141,6 +167,7 @@ class Dispatcher:
         remote: PasskeyAuth,
         devices: DeviceStore,
         chat_factory: ChatFactory | None,
+        policy: RemotePolicy,
         on_status: Callable[[str], None] = lambda device: None,
     ) -> None:
         self._gateway = gateway
@@ -148,6 +175,7 @@ class Dispatcher:
         self._remote = remote
         self._devices = devices
         self._chat_factory = chat_factory
+        self._policy = policy
         self._on_status = on_status
         self._chats: dict[str, tuple[RelaySocket, asyncio.Task[None]]] = {}
 
@@ -211,7 +239,7 @@ class Dispatcher:
             data = await asyncio.to_thread(handler, self, device, message)
         except ValidationError:
             return {"type": "result", "rid": rid, "ok": False, "error": "bad_request"}
-        except (ApprovalError, GatewayError) as error:
+        except (ApprovalError, GatewayError, RemoteRefusedError) as error:
             return {"type": "result", "rid": rid, "ok": False, "error": error.code}
         except ValueError:
             return {"type": "result", "rid": rid, "ok": False, "error": "bad_request"}
@@ -228,8 +256,26 @@ class Dispatcher:
     def _items(body: _Items) -> list[ApprovalItem]:
         return [ApprovalItem(i.approval_id, i.operation_hash) for i in body.items]
 
+    def _may_approve(self, device: str, items: list[ApprovalItem]) -> None:
+        code = None
+        if not self._policy.site_verified():
+            code = "site_unverified"
+        elif not self._policy.remote_r2():
+            tiers = {p.approval_id: p.operation.risk_tier for p in self._gateway.list_pending()}
+            if any(tiers.get(item.approval_id) == RiskTier.R2 for item in items):
+                code = "local_only"
+        if code is not None:
+            self._policy.refused(device, code, [item.approval_id for item in items])
+            raise RemoteRefusedError(code)
+
+    def _may_resume(self, device: str) -> None:
+        if not self._policy.site_verified():
+            self._policy.refused(device, "site_unverified", [])
+            raise RemoteRefusedError("site_unverified")
+
     def _options(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
         body = _Items.model_validate({"items": message.get("items")})
+        self._may_approve(device, self._items(body))
         bundle = self._gateway.bundle_challenge(self._items(body))
         return {"bundle": bundle, "options": self._remote.approval_options(bundle)}
 
@@ -238,6 +284,7 @@ class Dispatcher:
             {"items": message.get("items"), "credential": message.get("credential")}
         )
         items = self._items(body)
+        self._may_approve(device, items)
         bundle = self._gateway.approve_bundle(items, body.credential)
         return {"bundle": bundle, "approved": len(items)}
 
@@ -259,6 +306,7 @@ class Dispatcher:
         }
 
     def _resume_options(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        self._may_resume(device)
         stop_id, challenge = self._stops.resume_challenge()
         return {
             "stop_id": stop_id,
@@ -270,6 +318,7 @@ class Dispatcher:
         body = _Resume.model_validate(
             {"stop_id": message.get("stop_id"), "credential": message.get("credential")}
         )
+        self._may_resume(device)
         resumed_by = self._stops.resume(body.stop_id, body.credential)
         self._on_status(device)
         return {"resumed_by": resumed_by}
@@ -288,6 +337,8 @@ class Dispatcher:
             if stop is None
             else {"stop_id": stop.stop_id, "reason": stop.reason, "engaged_at": stop.engaged_at},
             "pending_approvals": len(self._gateway.list_pending()),
+            "site_verified": self._policy.site_verified(),
+            "remote_r2": self._policy.remote_r2(),
         }
 
     _HANDLERS: ClassVar[dict[str, Callable[[Dispatcher, str, dict[str, Any]], dict[str, Any]]]] = {
