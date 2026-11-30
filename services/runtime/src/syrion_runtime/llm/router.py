@@ -5,6 +5,10 @@ resource guard whether the PC has room to load the model (ADR-0019), honours the
 breaker, retries a few times on the same provider and model when nothing has
 been produced yet, and records usage. It never sends a request to a different provider or model
 than the one checked (ADR-0009): a failure is reported to the caller, who decides what to do.
+
+A cloud model (ADR-0021) also needs the owner's approval for that exact request. The router asks
+its cloud gate, and without a gate every cloud request is refused with ``approval_required``. A
+cloud request is never retried, because each try sends the data again.
 """
 
 from __future__ import annotations
@@ -23,6 +27,10 @@ from syrion_runtime.llm.usage import UsageLog
 
 # Errors that say something about the provider's health, so they count towards its breaker.
 _PROVIDER_FAULTS = frozenset({"unavailable", "timeout", "provider_error", "bad_response"})
+
+
+# Checks that a cloud request was approved, given the approval the caller names; raises LLMError.
+CloudGate = Callable[[ModelSpec, ChatRequest, str | None], None]
 
 
 class Provider(Protocol):
@@ -51,6 +59,7 @@ class LLMRouter:
         usage: UsageLog | None = None,
         stopped: Callable[[], bool] = lambda: False,
         guard: Callable[[ModelSpec], None] | None = None,
+        cloud_gate: CloudGate | None = None,
         retries: int = 2,
         backoff_s: float = 0.5,
         breaker: Callable[[], CircuitBreaker] = CircuitBreaker,
@@ -63,6 +72,7 @@ class LLMRouter:
         self._usage = usage
         self._stopped = stopped
         self._guard = guard
+        self._cloud_gate = cloud_gate
         self._retries = retries
         self._backoff = backoff_s
         self._breakers = {name: breaker() for name in self._providers}
@@ -99,24 +109,35 @@ class LLMRouter:
 
     # -- requests ---------------------------------------------------------------------------------
 
-    def stream(self, request: ChatRequest) -> Iterator[Chunk]:
-        """The reply chunk by chunk. Raises LLMError; closing the iterator cancels the request."""
+    def stream(self, request: ChatRequest, *, approval: str | None = None) -> Iterator[Chunk]:
+        """The reply chunk by chunk. Raises LLMError; closing the iterator cancels the request.
+
+        ``approval`` names the owner's approval for a cloud request; local models ignore it.
+        """
         spec = self.registry.check(request)
         provider = self._providers.get(spec.provider)
         if provider is None:
             raise LLMError("unavailable", f"the {spec.provider} provider is not configured")
         if self._stopped():
             raise LLMError("stopped", "the emergency stop is on; resume it in the dashboard")
+        if spec.cloud:
+            if self._cloud_gate is None:
+                raise LLMError(
+                    "approval_required",
+                    f"sending to {spec.provider} needs your approval for this message, and "
+                    "approval cards for the cloud are not built yet",
+                )
+            self._cloud_gate(spec, request, approval)
         if self._guard is not None:  # raises insufficient_resources; never picks another model
             self._guard(spec)
         return self._run(spec, provider, request)
 
-    def chat(self, request: ChatRequest) -> ChatResult:
+    def chat(self, request: ChatRequest, *, approval: str | None = None) -> ChatResult:
         content: list[str] = []
         thinking: list[str] = []
         calls: list[ToolCall] = []
         last = Chunk()
-        for chunk in self.stream(request):
+        for chunk in self.stream(request, approval=approval):
             content.append(chunk.content)
             thinking.append(chunk.thinking)
             calls.extend(chunk.tool_calls)
@@ -151,6 +172,7 @@ class LLMRouter:
                 )
 
         attempt = 0
+        retries = 0 if spec.cloud else self._retries  # a retry would send the data again
         while True:
             if not breaker.allow():
                 error = LLMError(
@@ -183,7 +205,7 @@ class LLMRouter:
                     breaker.failure()
                 else:
                     breaker.release()
-                if error.retryable and not produced and attempt < self._retries:
+                if error.retryable and not produced and attempt < retries:
                     self._sleep(self._backoff * 2**attempt)
                     attempt += 1
                     continue

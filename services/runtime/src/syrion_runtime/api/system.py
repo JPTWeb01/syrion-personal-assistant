@@ -71,6 +71,10 @@ class OllamaStatus(BaseModel):
 class ModelFit(BaseModel):
     name: str
     role: str
+    provider: str
+    # A cloud model (ADR-0021) runs elsewhere: ``installed`` means its API key is set, and it
+    # always fits. Every request to one needs the owner's approval.
+    cloud: bool
     default: bool
     installed: bool | None
     loaded: bool
@@ -150,6 +154,8 @@ def system_status(_: CurrentSession, local: Local) -> SystemStatusResponse:
             ModelFit(
                 name=m.spec.name,
                 role=m.spec.role,
+                provider=m.spec.provider,
+                cloud=m.spec.cloud,
                 default=m.default,
                 installed=m.installed,
                 loaded=fits[m.spec.name].loaded,

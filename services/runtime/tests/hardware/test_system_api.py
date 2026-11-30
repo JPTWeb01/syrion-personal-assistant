@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from syrion_runtime.api.app import create_app
+from syrion_runtime.credentials import ApiKey, MemoryKeyStore
 from syrion_runtime.hardware import GIB, HardwareReadError
 from syrion_runtime.llm import OllamaProvider
 from syrion_runtime.llm.registry import INSTRUCT_4B
@@ -132,3 +133,20 @@ def test_a_busy_gpu_shows_which_models_fit(signed_in: TestClient, hardware: Fake
     assert models["gemma3:4b"]["fits"]
     assert not models[INSTRUCT_4B]["fits"]
     assert "needs about 4.11 GiB of VRAM" in models[INSTRUCT_4B]["reason"]
+
+
+def test_cloud_models_show_their_key_state_and_use_nothing_here(
+    signed_in: TestClient, hardware: FakeHardware, key_store: MemoryKeyStore
+) -> None:
+    hardware.gpu.status = gpus(free_gib=0.5)  # a full GPU doesn't matter to a cloud model
+    key_store.set("gemini", ApiKey("AIza" + "g" * 35))
+    models = {m["name"]: m for m in _status(signed_in)["models"]}
+    groq, gemini = models["openai/gpt-oss-120b"], models["gemini-3.8-flash"]
+    assert (groq["provider"], groq["cloud"], groq["installed"]) == ("groq", True, False)
+    assert (gemini["provider"], gemini["cloud"], gemini["installed"]) == ("gemini", True, True)
+    assert groq["fits"]
+    assert gemini["fits"]
+    assert not groq["default"]
+    local = models[INSTRUCT_4B]
+    assert (local["provider"], local["cloud"]) == ("ollama", False)
+    assert "AIza" not in signed_in.get("/api/system/status").text

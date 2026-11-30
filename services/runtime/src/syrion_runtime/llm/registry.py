@@ -36,7 +36,22 @@ class ModelSpec:
     structured: bool
     thinking: Thinking
     memory_gib: float  # measured at num_ctx; the resource guard (Phase 3b) uses it
+    # Cloud models only (ADR-0021). Prices are the paid tier's, in micro-dollars per million
+    # tokens (integers: the gateway refuses decimals). Syrion uses the free tier only, so they are
+    # what a request would cost if billing were ever on, for the estimate on the approval card.
+    price_in: int = 0
+    price_out: int = 0
+    # Whether the provider may use free-tier requests to improve its products (and have people
+    # read them). PRIVATE content is never sent to such a model.
+    free_tier_trains: bool = False
+    checked: str = ""  # when and where the facts above were read
 
+    @property
+    def cloud(self) -> bool:
+        return self.provider in CLOUD_PROVIDERS
+
+
+CLOUD_PROVIDERS = frozenset({"groq", "gemini"})
 
 # The qwen3:4b tag in Ollama is the Thinking-2507 build, which always reasons first, so the default
 # is the instruct build of the same model (ADR-0018); its memory figure is measured separately.
@@ -51,6 +66,67 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
         "qwen3:8b", "ollama", "Higher quality, short context", 4096, True, True, "optional", 5.20
     ),
     ModelSpec("gemma3:4b", "ollama", "Long documents, no tools", 16384, False, True, "no", 2.70),
+    # Cloud models, free tier only (ADR-0021). Every request to one needs its own approval.
+    # Groq's free plan allows 8,000 tokens a minute, so one request can't be larger than that.
+    # Its Models page doesn't say which models call tools or give structured output, so both stay
+    # off until a request confirms them.
+    ModelSpec(
+        "openai/gpt-oss-120b",
+        "groq",
+        "Cloud (Groq): strong and fast",
+        8000,
+        False,
+        False,
+        "always",
+        0.0,
+        price_in=150_000,
+        price_out=600_000,
+        checked="2026-11-29, console.groq.com/docs/models",
+    ),
+    ModelSpec(
+        "openai/gpt-oss-20b",
+        "groq",
+        "Cloud (Groq): lighter and quicker",
+        8000,
+        False,
+        False,
+        "always",
+        0.0,
+        price_in=75_000,
+        price_out=300_000,
+        checked="2026-11-29, console.groq.com/docs/models",
+    ),
+    # Gemini takes about a million tokens; Syrion asks for 32,768 so every payload stays short
+    # enough to read on its approval card. Google may use free-tier requests (free_tier_trains).
+    ModelSpec(
+        "gemini-3.5-flash-lite",
+        "gemini",
+        "Cloud (Gemini): everyday, long documents",
+        32768,
+        True,
+        True,
+        "no",
+        0.0,
+        price_in=300_000,
+        price_out=2_500_000,
+        free_tier_trains=True,
+        checked="2026-11-29, aistudio.google.com/docs/pricing",
+    ),
+    # Its paid price rises to 1.50 / 7.50 dollars on 2027-01-01 (the pricing page).
+    ModelSpec(
+        "gemini-3.8-flash",
+        "gemini",
+        "Cloud (Gemini): harder questions",
+        32768,
+        True,
+        True,
+        "no",
+        0.0,
+        price_in=750_000,
+        price_out=3_750_000,
+        free_tier_trains=True,
+        checked="2026-11-29, aistudio.google.com/docs/pricing",
+    ),
 )
 DEFAULT_MODEL = INSTRUCT_4B
 

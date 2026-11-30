@@ -1,5 +1,5 @@
 """Owner command line: ``syrion audit verify``, ``passkey``, ``roots``, ``stop``, ``status``,
-``tray``, ``models``, ``ask``, ``system``.
+``tray``, ``models``, ``ask``, ``system``, ``keys``.
 
 Adding a passkey needs a one-time code from this command, so it needs a shell on this PC. That is
 also the recovery path when every passkey is lost (SECURITY §7). The folders file tools may read
@@ -15,11 +15,16 @@ stop. ``syrion-tray`` starts it without a console window and logs to ``tray.log`
 ``syrion models`` shows the registered models and whether Ollama has them; ``syrion ask`` sends one
 message through the LLM router to the local model and streams the reply (ADR-0018).
 ``syrion system`` shows what the PC has free and which models fit now (ADR-0019).
+
+``syrion keys set|list|remove groq|gemini`` keeps the cloud API keys in Windows Credential Manager
+(ADR-0021). A key is typed or pasted at a hidden prompt, never given as an argument (that would put
+it in the shell history), and is never printed: ``list`` says only whether each key is set.
 """
 
 from __future__ import annotations
 
 import argparse
+import getpass
 import io
 import json
 import sys
@@ -31,8 +36,10 @@ from urllib.parse import quote
 
 from sqlalchemy import create_engine, inspect
 
-from syrion_runtime.audit.chain import verify_chain
+from syrion_runtime import credentials
+from syrion_runtime.audit.chain import append_event, verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
+from syrion_runtime.credentials import PROVIDERS, ApiKey, KeyStoreError
 from syrion_runtime.desktop.controller import HOTKEY_LABEL, TrayController
 from syrion_runtime.gateway.stop import EmergencyStops, InFlight, check_reason
 from syrion_runtime.hardware import GIB, SystemSnapshot, Unavailable
@@ -198,6 +205,92 @@ def roots_remove(settings: Settings, root_id: str) -> int:
     return EXIT_OK
 
 
+_PROVIDER_LABELS = {"groq": "Groq", "gemini": "Gemini"}
+_FREE_TIER_NOTES = {
+    "groq": (
+        "Syrion uses Groq's free plan only. Check that the Groq account has no card:",
+        "console.groq.com, Settings, Billing. Without a card Groq can't charge anything.",
+    ),
+    "gemini": (
+        "Syrion uses Gemini's free tier only. Make the key in a Google Cloud project with no",
+        "billing account. Google may use free-tier requests and have people read them, so",
+        "Syrion never sends PRIVATE content to Gemini.",
+    ),
+}
+
+
+def _audit_key_change(settings: Settings, event: str, provider: str, **data: object) -> None:
+    """The change and the provider, never anything about the key itself."""
+    ensure_data_dir(settings.data_dir)
+    upgrade_to_head(settings.database_url)
+    engine = create_db_engine(settings.database_url)
+    try:
+        with engine.begin() as connection:
+            append_event(
+                connection,
+                ts=int(datetime.now(UTC).timestamp()),
+                type=event,
+                actor="owner",
+                data={"provider": provider, **data},
+            )
+    finally:
+        engine.dispose()
+
+
+def keys_set(settings: Settings, provider: str) -> int:
+    label = _PROVIDER_LABELS[provider]
+    store = credentials.default_key_store()
+    try:
+        replaced = store.get(provider) is not None
+    except KeyStoreError:
+        replaced = True  # an unreadable key is being replaced
+    try:
+        key = ApiKey(getpass.getpass(f"Paste the {label} API key (it won't be shown): "))
+        store.set(provider, key)
+    except KeyStoreError as error:
+        print(f"Not saved: {error}", file=sys.stderr)
+        return EXIT_BROKEN
+    except (EOFError, KeyboardInterrupt):
+        print("Not saved.", file=sys.stderr)
+        return EXIT_BROKEN
+    _audit_key_change(settings, "cloud.key_set", provider, replaced=replaced)
+    target = credentials.TARGET_PREFIX + provider
+    action = "Replaced" if replaced else "Saved"
+    print(f"{action} the {label} API key in Credential Manager ({target}).")
+    print("It is stored for this Windows account only.")
+    for line in _FREE_TIER_NOTES[provider]:
+        print(line)
+    print("Nothing is sent to the cloud without your approval for each message.")
+    return EXIT_OK
+
+
+def keys_list() -> int:
+    store = credentials.default_key_store()
+    for provider in PROVIDERS:
+        try:
+            state = "set" if store.get(provider) is not None else "not set"
+        except KeyStoreError as error:
+            state = f"unreadable ({error})"
+        print(f"{provider:<8} {state}")
+    return EXIT_OK
+
+
+def keys_remove(settings: Settings, provider: str) -> int:
+    label = _PROVIDER_LABELS[provider]
+    try:
+        removed = credentials.default_key_store().remove(provider)
+    except KeyStoreError as error:
+        print(f"Not removed: {error}", file=sys.stderr)
+        return EXIT_BROKEN
+    if not removed:
+        print(f"No {label} API key was set.")
+        return EXIT_OK
+    _audit_key_change(settings, "cloud.key_removed", provider)
+    print(f"Removed the {label} API key. {label} models can't be used until a key is set again.")
+    print(f"To stop the key working anywhere, also delete it in {label}'s console.")
+    return EXIT_OK
+
+
 @contextmanager
 def _stops(settings: Settings) -> Iterator[EmergencyStops]:
     ensure_data_dir(settings.data_dir)
@@ -267,25 +360,36 @@ def _print_models(local: LocalAI) -> list[str]:
     """The model table with whether each fits now; returns the models that are not installed."""
     listed = local.router.models()
     fits = local.guard.assess_all()
-    print(f"{'MODEL':<30} {'CONTEXT':>7}  {'TOOLS':<5}  {'INSTALLED':<9}  {'FITS NOW':<8}  ROLE")
+    print(
+        f"{'MODEL':<30} {'WHERE':<7}  {'CONTEXT':>7}  {'TOOLS':<5}  {'INSTALLED':<9}  "
+        f"{'FITS NOW':<8}  ROLE"
+    )
     notes = []
     for item in listed:
         spec = item.spec
-        installed = {True: "yes", False: "NO", None: "?"}[item.installed]
         fit = fits[spec.name]
-        fits_now = "loaded" if fit.loaded else ("yes" if fit.ok else "NO")
+        if spec.cloud:  # "installed" means its API key is set; it uses nothing on this PC
+            where, fits_now = "cloud", "-"
+            installed = {True: "key set", False: "no key", None: "?"}[item.installed]
+        else:
+            where = "this PC"
+            fits_now = "loaded" if fit.loaded else ("yes" if fit.ok else "NO")
+            installed = {True: "yes", False: "NO", None: "?"}[item.installed]
         if not fit.ok:
             notes.append(f"  {spec.name}: {fit.reason}")
         default = "  (default)" if item.default else ""
         tools = "yes" if spec.tools else "no"
-        columns = f"{spec.name:<30} {spec.num_ctx:>7}  {tools:<5}  {installed:<9}  {fits_now:<8}"
+        columns = (
+            f"{spec.name:<30} {where:<7}  {spec.num_ctx:>7}  {tools:<5}  {installed:<9}  "
+            f"{fits_now:<8}"
+        )
         print(f"{columns}  {spec.role}{default}")
     if notes:
         print()
         print("Does not fit now:")
         for note in notes:
             print(note)
-    return [i.spec.name for i in listed if i.installed is False]
+    return [i.spec.name for i in listed if i.installed is False and not i.spec.cloud]
 
 
 def models(settings: Settings) -> int:
@@ -300,6 +404,9 @@ def models(settings: Settings) -> int:
     if missing:
         print()
         print("Install a missing model with: ollama pull " + " ".join(missing))
+    print()
+    print("Cloud models need an API key (syrion keys set groq|gemini) and your approval for")
+    print("each message, which arrives in a later phase. Until then they are always refused.")
     return EXIT_OK if health.ok else EXIT_UNAVAILABLE
 
 
@@ -499,6 +606,13 @@ def build_parser() -> argparse.ArgumentParser:
     ask_command.add_argument("--model", default=None, help="a registered model (see syrion models)")
     ask_command.add_argument("--think", action="store_true", help="reason first and show it")
     commands.add_parser("system", help="show CPU, RAM, disk and GPU now, and which models fit")
+    keys = commands.add_parser("keys", help="cloud API keys in Windows Credential Manager")
+    keys_commands = keys.add_subparsers(dest="keys_command", required=True)
+    keys_set_command = keys_commands.add_parser("set", help="save a key (asked for, never shown)")
+    keys_set_command.add_argument("provider", choices=PROVIDERS)
+    keys_commands.add_parser("list", help="show which keys are set (never the keys)")
+    keys_remove_command = keys_commands.add_parser("remove", help="delete a saved key")
+    keys_remove_command.add_argument("provider", choices=PROVIDERS)
     return parser
 
 
@@ -538,6 +652,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return ask(get_settings(), args.text, model=args.model, think=args.think)
     if args.command == "system":
         return system(get_settings())
+    if args.command == "keys":
+        if args.keys_command == "set":
+            return keys_set(get_settings(), args.provider)
+        if args.keys_command == "list":
+            return keys_list()
+        if args.keys_command == "remove":
+            return keys_remove(get_settings(), args.provider)
     return EXIT_UNAVAILABLE  # pragma: no cover - argparse rejects anything else
 
 

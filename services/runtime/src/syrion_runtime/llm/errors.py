@@ -18,6 +18,11 @@ ErrorCode = Literal[
     "bad_response",  # the provider's answer could not be understood
     "stopped",  # the emergency stop is on
     "cancelled",  # the caller stopped reading
+    # Cloud providers (ADR-0021)
+    "approval_required",  # sending to a cloud model needs the owner's approval for this request
+    "not_configured",  # no API key is set for the provider
+    "auth_failed",  # the provider refused the API key
+    "rate_limited",  # the provider's free limit is used up; it says when to try again
 ]
 
 # Worth trying again, on the same provider and model, before any output was produced.

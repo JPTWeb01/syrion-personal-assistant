@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from syrion_runtime import credentials
 from syrion_runtime.api.app import create_app
 from syrion_runtime.hardware import HardwareMonitor
 from syrion_runtime.settings import Settings
@@ -23,6 +24,15 @@ def hardware(monkeypatch: pytest.MonkeyPatch) -> FakeHardware:
 
     monkeypatch.setattr("syrion_runtime.llm.factory.HardwareMonitor", monitor)
     return fake
+
+
+@pytest.fixture(autouse=True)
+def key_store(monkeypatch: pytest.MonkeyPatch) -> credentials.MemoryKeyStore:
+    """Tests never read or change the real Credential Manager: every runtime and CLI built in a
+    test gets this empty in-memory store, which tests can fill."""
+    store = credentials.MemoryKeyStore()
+    monkeypatch.setattr(credentials, "default_key_store", lambda: store)
+    return store
 
 
 @pytest.fixture
