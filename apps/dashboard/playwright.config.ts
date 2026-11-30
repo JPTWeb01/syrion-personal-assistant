@@ -39,9 +39,17 @@ export default defineConfig({
   projects: [
     ...VIEWPORTS.map(({ name, width, height }) => ({
       name,
-      testIgnore: /passkeys\.spec\.ts/,
+      testIgnore: [/passkeys\.spec\.ts/, /remote\.spec\.ts/, /\.unit\.spec\.ts/],
       use: { ...devices["Desktop Chrome"], viewport: { width, height } },
     })),
+    // Plain Node, no browser: the relay crypto against the runtime's shared vectors.
+    { name: "unit", testMatch: /\.unit\.spec\.ts/ },
+    // The relay's origin at phone size, with the relay and the PC faked in the test (ADR-0026).
+    {
+      name: "remote",
+      testMatch: /remote\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 780 } },
+    },
     {
       name: "passkeys",
       testMatch: /passkeys\.spec\.ts/,
