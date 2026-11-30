@@ -1,0 +1,42 @@
+# Runs the relay's tests against a real database, the same way locally and in CI:
+#   docker compose -f services/relay/compose.test.yaml run --rm test
+# DB_IMAGE and PHP_VERSION pick the matrix cell; the database is throwaway (tmpfs).
+name: syrion-relay-test
+
+services:
+  db:
+    image: ${DB_IMAGE:-mysql:8.4}
+    environment:
+      MYSQL_DATABASE: relay_test
+      MYSQL_USER: relay
+      MYSQL_PASSWORD: relay-test-only
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MARIADB_DATABASE: relay_test
+      MARIADB_USER: relay
+      MARIADB_PASSWORD: relay-test-only
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -urelay -prelay-test-only 2>/dev/null || mariadb-admin ping -h 127.0.0.1 -urelay -prelay-test-only"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  test:
+    build:
+      context: docker
+      args:
+        PHP_VERSION: ${PHP_VERSION:-8.2}
+    image: syrion-relay-test:${PHP_VERSION:-8.2}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      RELAY_TEST_DSN: mysql:host=db;dbname=relay_test;charset=utf8mb4
+      RELAY_TEST_USER: relay
+      RELAY_TEST_PASSWORD: relay-test-only
+    volumes:
+      - ../..:/repo
+    working_dir: /repo/services/relay
+    command: sh -c "composer install --no-interaction --no-progress --quiet && composer audit && vendor/bin/phpstan analyse --no-progress --memory-limit=1G && vendor/bin/phpunit"
