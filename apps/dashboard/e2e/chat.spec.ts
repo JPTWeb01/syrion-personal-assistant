@@ -21,6 +21,7 @@ const MODELS: SystemStatus["models"] = [
     role: "instruct",
     provider: "ollama",
     cloud: false,
+    free_tier_trains: false,
     default: true,
     installed: true,
     loaded: false,
@@ -32,6 +33,7 @@ const MODELS: SystemStatus["models"] = [
     role: "reasoning",
     provider: "ollama",
     cloud: false,
+    free_tier_trains: false,
     default: false,
     installed: true,
     loaded: false,
@@ -43,6 +45,7 @@ const MODELS: SystemStatus["models"] = [
     role: "vision",
     provider: "ollama",
     cloud: false,
+    free_tier_trains: false,
     default: false,
     installed: true,
     loaded: false,
@@ -54,13 +57,68 @@ const MODELS: SystemStatus["models"] = [
     role: "Cloud (Groq): strong and fast",
     provider: "groq",
     cloud: true,
+    free_tier_trains: false,
     default: false,
     installed: true,
     loaded: false,
     fits: true,
     reason: "does not run on this PC",
   },
+  {
+    name: "gemini-3.8-flash",
+    role: "Cloud (Gemini): harder questions",
+    provider: "gemini",
+    cloud: true,
+    free_tier_trains: true,
+    default: false,
+    installed: true,
+    loaded: false,
+    fits: true,
+    reason: "does not run on this PC",
+  },
+  {
+    name: "gemini-3.5-flash-lite",
+    role: "Cloud (Gemini): everyday",
+    provider: "gemini",
+    cloud: true,
+    free_tier_trains: true,
+    default: false,
+    installed: false,
+    loaded: false,
+    fits: true,
+    reason: "no API key",
+  },
 ];
+
+const GROQ = "openai/gpt-oss-120b";
+const GEMINI = "gemini-3.8-flash";
+
+/** What the runtime sends for a cloud card (a cloud.chat approval, ADR-0022). */
+function card(model: string, provider: string, messages: { role: string; content: string }[]) {
+  return {
+    type: "approval_needed",
+    context_messages: messages.length - 1,
+    approval: {
+      approval_id: "c".repeat(32),
+      operation_hash: "d".repeat(64),
+      agent_id: "chat",
+      tool: "cloud.chat",
+      target: `${provider}/${model}`,
+      params: { provider, model, messages, classification: "PRIVATE", history: "full" },
+      scope: "One chat request, sent once, never retried.",
+      data_read: "The chat history on this PC: your new message only.",
+      data_written_or_sent: "1 message (about 4 tokens), shown in full under Parameters.",
+      destination: `the ${provider} API.`,
+      expected_result: "Free tier: $0. On the paid tier it would cost at most $0.00123.",
+      risks: "The text leaves this PC and can't be taken back.",
+      risk_tier: "R2",
+      reversible: false,
+      created_at: NOW,
+      expires_at: NOW + 300,
+      provenance: { conversation_id: null, sources_read: [] },
+    },
+  };
+}
 
 const STATUS = {
   taken_at: NOW,
@@ -106,7 +164,15 @@ const DETAIL: ConversationDetail = {
   ],
 };
 
-type Sent = { type: string; content?: string; model?: string | null; conversation_id?: string };
+type Sent = {
+  type: string;
+  content?: string;
+  model?: string | null;
+  conversation_id?: string | null;
+  public?: boolean;
+  history?: string;
+  approval_id?: string;
+};
 
 async function signedIn(page: Page, history: Conversation[] = []) {
   const state = { history, deleted: [] as string[] };
@@ -193,9 +259,10 @@ test("a reply streams in with the chosen model shown", async ({ page }) => {
   const picker = page.getByLabel("Model");
   await expect(picker).toHaveValue(DEFAULT);
   await expect(picker.locator("option", { hasText: "qwen3:8b" })).toHaveText(/doesn't fit now/);
-  // Cloud models aren't offered until each message can be approved (ADR-0021).
-  await expect(picker.locator("option")).toHaveCount(3);
-  await expect(picker.locator("option", { hasText: "gpt-oss" })).toHaveCount(0);
+  // Cloud models are offered, each message needing approval; one without a key can't be chosen.
+  await expect(picker.locator("option", { hasText: GROQ })).toHaveText(/cloud, needs approval/);
+  await expect(picker.locator("option", { hasText: "flash-lite" })).toHaveText(/no API key/);
+  await expect(picker.locator("option", { hasText: "flash-lite" })).toBeDisabled();
   await picker.selectOption("gemma3:4b");
 
   await page.getByLabel("Message", { exact: true }).fill("Hi Syrion");
@@ -204,7 +271,14 @@ test("a reply streams in with the chosen model shown", async ({ page }) => {
   await expect(messages(page).getByText("Hello, owner.")).toBeVisible();
   await expect(messages(page).getByText("gemma3:4b")).toBeVisible();
   expect(sent).toEqual([
-    { type: "send", content: "Hi Syrion", model: "gemma3:4b", conversation_id: null },
+    {
+      type: "send",
+      content: "Hi Syrion",
+      model: "gemma3:4b",
+      conversation_id: null,
+      public: false,
+      history: "full",
+    },
   ]);
 
   const results = await new AxeBuilder({ page })
@@ -295,4 +369,110 @@ test("delete all clears the history", async ({ page }) => {
   await page.getByRole("button", { name: "Delete all", exact: true }).click();
   await expect(page.getByText("No saved conversations.")).toBeVisible();
   expect(state.deleted).toEqual(["all"]);
+});
+
+test("a cloud message shows what would leave the PC and waits", async ({ page }) => {
+  await signedIn(page);
+  const sent = await fakeSocket(page, (frame, ws) => {
+    if (frame.type === "send")
+      ws.send(JSON.stringify(card(GROQ, "groq", [{ role: "user", content: frame.content ?? "" }])));
+    if (frame.type === "discard")
+      ws.send(JSON.stringify({ type: "refused", code: "discarded", detail: "" }));
+  });
+  await page.goto("/chat/");
+  await page.getByLabel("Model").selectOption(GROQ);
+  await expect(page.getByText("Sending to groq")).toBeVisible();
+  await expect(page.getByLabel("This contains nothing private")).not.toBeChecked();
+  await page.getByLabel("Message", { exact: true }).fill("Plan my week");
+  await page.getByRole("button", { name: "Review and send" }).click();
+
+  const shown = page.getByRole("region", { name: `Send to groq/${GROQ}?` });
+  await expect(shown).toBeVisible();
+  await expect(shown.getByText("PRIVATE", { exact: true })).toBeVisible();
+  await expect(
+    shown
+      .getByRole("definition")
+      .getByText(/^Free tier: \$0\./)
+      .first(),
+  ).toBeVisible();
+  await expect(
+    shown
+      .getByRole("region", { name: "The messages that would be sent" })
+      .getByText("Plan my week"),
+  ).toBeVisible();
+  await expect(shown.getByRole("button", { name: "Approve and send with passkey" })).toBeVisible();
+  await expect(page.getByText("Waiting for your approval. Nothing is sent yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop reply" })).toHaveCount(0);
+
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+
+  await shown.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByText("Discarded. Nothing was sent.")).toBeVisible();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Plan my week");
+  await expect(shown).toHaveCount(0);
+  expect(sent).toEqual([
+    {
+      type: "send",
+      content: "Plan my week",
+      model: GROQ,
+      conversation_id: null,
+      public: false,
+      history: "full",
+    },
+    { type: "discard", approval_id: "c".repeat(32) },
+  ]);
+});
+
+test("Gemini gets only what is marked as containing nothing private", async ({ page }) => {
+  await signedIn(page);
+  const sent = await fakeSocket(page, (frame, ws) => {
+    if (frame.type === "send")
+      ws.send(JSON.stringify(card(GEMINI, "gemini", [{ role: "user", content: "x" }])));
+  });
+  await page.goto("/chat/");
+  await page.getByLabel("Model").selectOption(GEMINI);
+  await page.getByLabel("Message", { exact: true }).fill("What is a haiku?");
+  await expect(page.getByText(/Required: gemini.s free tier may use requests/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review and send" })).toBeDisabled();
+  await page.getByLabel("This contains nothing private").check();
+  await page.getByRole("button", { name: "Review and send" }).click();
+  await expect(page.getByRole("region", { name: /Send to gemini/ })).toBeVisible();
+  expect(sent[0]).toMatchObject({ model: GEMINI, public: true });
+});
+
+test("a cloud failure offers other models and never picks one itself", async ({ page }) => {
+  await signedIn(page);
+  const sent = await fakeSocket(page, (frame, ws) => {
+    if (frame.type === "send" && frame.model === GROQ)
+      ws.send(
+        JSON.stringify({
+          type: "refused",
+          code: "rate_limited",
+          detail: "Groq's free daily request limit is used up; it resets at 00:00 UTC.",
+        }),
+      );
+    if (frame.type === "send" && frame.model === DEFAULT) {
+      reply(ws, DEFAULT, "Here on the PC.");
+      done(ws);
+    }
+  });
+  await page.goto("/chat/");
+  await page.getByLabel("Model").selectOption(GROQ);
+  await page.getByLabel("Message", { exact: true }).fill("Plan my week");
+  await page.getByRole("button", { name: "Review and send" }).click();
+  await expect(page.getByText(/free daily request limit is used up/)).toBeVisible();
+  const offer = page.getByRole("group", { name: "Try another model" });
+  await expect(offer.getByRole("button")).toHaveCount(3);
+  await expect(offer.getByRole("button", { name: `Try ${DEFAULT}` })).toBeVisible();
+  // The model without a key, the one that doesn't fit and the one that failed aren't offered.
+  await expect(offer.getByRole("button", { name: /flash-lite|qwen3:8b|gpt-oss/ })).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+
+  await offer.getByRole("button", { name: `Try ${DEFAULT}` }).click();
+  await expect(messages(page).getByText("Here on the PC.")).toBeVisible();
+  await expect(page.getByLabel("Model")).toHaveValue(DEFAULT);
+  expect(sent.map((f) => f.model)).toEqual([GROQ, DEFAULT]);
 });
