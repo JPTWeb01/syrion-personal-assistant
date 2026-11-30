@@ -141,7 +141,7 @@ final class Queues
         }
     }
 
-    private static function duplicate(\PDOException $error): bool
+    public static function duplicate(\PDOException $error): bool
     {
         return ($error->errorInfo[1] ?? null) === 1062;
     }

@@ -20,6 +20,9 @@ final class App
     /** Browser bodies; the runtime may send up to Request::MAX_BODY. */
     public const MAX_BROWSER_BODY = 65536;
 
+    /** A pairing request: two sealed blobs at most, so far smaller than any other body. */
+    public const MAX_PAIR_BODY = 8192;
+
     /** How recently a session must have been used for the runtime to poll fast. */
     public const ACTIVE_WITHIN = 120;
 
@@ -33,6 +36,8 @@ final class App
         'GET /api/outbox' => 'readOutbox',
         'POST /api/outbox/ack' => 'ackOutbox',
         'GET /api/status' => 'readStatus',
+        'POST /api/pair' => 'postPair',
+        'GET /api/pair' => 'readPair',
         'GET /api/runtime/inbox' => 'runtimeReadInbox',
         'POST /api/runtime/inbox/ack' => 'runtimeAckInbox',
         'POST /api/runtime/outbox' => 'runtimePostOutbox',
@@ -40,6 +45,9 @@ final class App
         'PUT /api/runtime/credentials' => 'runtimeCredentials',
         'PUT /api/runtime/devices' => 'runtimeDevices',
         'PUT /api/runtime/token' => 'runtimeToken',
+        'GET /api/runtime/pair' => 'runtimeReadPairs',
+        'PUT /api/runtime/pair' => 'runtimeAnswerPair',
+        'POST /api/runtime/pair/delete' => 'runtimeDeletePair',
     ];
 
     private readonly OwnerAuth $auth;
@@ -50,6 +58,8 @@ final class App
 
     private readonly RateLimiter $limits;
 
+    private readonly Pairings $pairings;
+
     public function __construct(
         private readonly \PDO $db,
         private readonly Config $config,
@@ -59,6 +69,7 @@ final class App
         $this->queues = new Queues($db, $clock);
         $this->registry = new Registry($db, $clock);
         $this->limits = new RateLimiter($db, $clock, $config->addressKey);
+        $this->pairings = new Pairings($db, $clock);
     }
 
     public function handle(Request $request): Response
@@ -258,6 +269,30 @@ final class App
         return Response::json(['envelope' => $this->queues->status($device)]);
     }
 
+    // ---- Pairing (ADR-0025) -----------------------------------------------------------------
+
+    /**
+     * An unpaired phone has no session, so this is the one write anybody may make. It is small,
+     * short-lived and limited, and the runtime ignores anything not sealed with a secret it issued.
+     */
+    private function postPair(Request $request): Response
+    {
+        if (strlen($request->body) > self::MAX_PAIR_BODY) {
+            throw new HttpError(413, 'too_large');
+        }
+        $this->limits->hit($this->limits->address('pair', $request->remoteAddr), 10, 300);
+        $this->limits->hit('pair', 60, 300);
+        $body = Input::fromBody($request->body)->only(['id', 'request']);
+        $this->pairings->create($this->device($body->string('id', 32)), Pairings::blob($body->string('request', Pairings::MAX_BLOB)));
+
+        return Response::json(['expires_in' => Pairings::TTL], 201);
+    }
+
+    private function readPair(Request $request): Response
+    {
+        return Response::json(['reply' => $this->pairings->reply($this->device($request->query['id'] ?? ''))]);
+    }
+
     // ---- Runtime ----------------------------------------------------------------------------
 
     private function runtimeReadInbox(Request $request): Response
@@ -326,6 +361,26 @@ final class App
         $this->registry->setTokenHash($body->string('token_hash', 64));
 
         return Response::noContent();
+    }
+
+    private function runtimeReadPairs(Request $request): Response
+    {
+        return Response::json(['pairings' => $this->pairings->pending()]);
+    }
+
+    private function runtimeAnswerPair(Request $request): Response
+    {
+        $body = Input::fromBody($request->body)->only(['id', 'reply']);
+        $this->pairings->answer($this->device($body->string('id', 32)), Pairings::blob($body->string('reply', Pairings::MAX_BLOB)));
+
+        return Response::noContent();
+    }
+
+    private function runtimeDeletePair(Request $request): Response
+    {
+        $body = Input::fromBody($request->body)->only(['id']);
+
+        return Response::json(['deleted' => $this->pairings->delete($this->device($body->string('id', 32)))]);
     }
 
     // ---- Helpers ----------------------------------------------------------------------------

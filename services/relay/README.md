@@ -37,6 +37,10 @@ returned at login. Sessions end after 15 minutes idle or 8 hours.
 The relay never registers a passkey. The runtime verifies registrations at home and pushes the
 public keys with `PUT /api/runtime/credentials`. In the same way, only the runtime pairs devices.
 
+**A phone that is pairing** has no session. It may post one pairing request and read the reply,
+both opaque blobs MACed with a secret only the PC and phone know (ADR-0025). The relay only keeps
+them for 10 minutes.
+
 ## Routes
 
 All bodies are JSON (`Content-Type: application/json`). Responses are JSON with `no-store`.
@@ -52,12 +56,17 @@ All bodies are JSON (`Content-Type: application/json`). Responses are JSON with 
 | `GET /api/outbox?device=&after=` | browser | Up to 50 `out` envelopes for the device after the given id |
 | `POST /api/outbox/ack` | browser | `{device, ids}`: deletes delivered envelopes |
 | `GET /api/status?device=` | browser | The latest status envelope for the device, or `null` |
+| `POST /api/pair` | phone | `{id, request}`: a pairing request (10 minutes, at most 20 pending). 10 per 5 minutes per address, 60 in all |
+| `GET /api/pair?id=` | phone | `{reply}`: the runtime's reply, or `null` |
 | `GET /api/runtime/inbox?after=` | runtime | Up to 50 `in` envelopes, plus `remote_active` (a browser polled in the last 2 minutes) |
 | `POST /api/runtime/inbox/ack` | runtime | `{ids}`: deletes delivered envelopes |
 | `POST /api/runtime/outbox` | runtime | `{envelopes}`: up to 25 `out` envelopes, all or none |
 | `PUT /api/runtime/status` | runtime | `{envelope}` of kind `status`; kept only if its `seq` is newer |
 | `PUT /api/runtime/credentials` | runtime | `{credentials: [{passkey_id, credential_id, public_key}]}`: replaces the passkeys (ES256 or RS256, at most 20). Sessions of a removed or changed passkey end |
 | `PUT /api/runtime/devices` | runtime | `{devices: [hex32]}`: replaces the paired devices (at most 20). A removed device's envelopes and status go with it |
+| `GET /api/runtime/pair` | runtime | `{pairings: [{id, request}]}`: the pending requests |
+| `PUT /api/runtime/pair` | runtime | `{id, reply}`: answers a request |
+| `POST /api/runtime/pair/delete` | runtime | `{id}`: deletes a pairing; returns `{deleted}` |
 | `PUT /api/runtime/token` | runtime | `{token_hash}`: rotates the device token. The old one stops working at once |
 
 The envelope format is `packages/contracts/relay/envelope.schema.json`, with test vectors beside
@@ -100,7 +109,7 @@ Every error is `{"error": "<code>"}`.
 ```sh
 php bin/relay status          # pending migrations and row counts
 php bin/relay migrate         # apply pending migrations
-php bin/relay purge           # delete expired envelopes, sessions, challenges and old counters (cron)
+php bin/relay purge           # delete expired envelopes, pairings, sessions, challenges, old counters (cron)
 php bin/relay token HASH      # set the device token's SHA-256 (64 hex), e.g. on first setup
 ```
 

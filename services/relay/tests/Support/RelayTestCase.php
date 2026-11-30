@@ -29,7 +29,7 @@ abstract class RelayTestCase extends TestCase
 
     public const TABLES = [
         'runtime_token', 'owner_credentials', 'devices', 'login_challenges',
-        'sessions', 'envelopes', 'status_snapshots', 'rate_limits',
+        'sessions', 'envelopes', 'status_snapshots', 'rate_limits', 'pairings',
     ];
 
     private static ?\PDO $shared = null;

@@ -30,6 +30,7 @@ final class Purger
         };
         $run('envelopes', 'DELETE FROM envelopes WHERE expires_at <= ?', [$now]);
         $run('status_snapshots', 'DELETE FROM status_snapshots WHERE expires_at <= ?', [$now]);
+        $run('pairings', 'DELETE FROM pairings WHERE expires_at <= ?', [$now]);
         $run('login_challenges', 'DELETE FROM login_challenges WHERE expires_at <= ?', [$now]);
         $run(
             'sessions',
