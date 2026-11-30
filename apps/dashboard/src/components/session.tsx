@@ -14,13 +14,19 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { useMode } from "@/lib/mode";
+import { useLinkView } from "@/lib/relay/link";
 import { ApiError, api, type SessionResponse } from "@/lib/runtime";
 
 export type SessionState =
   | { kind: "checking" }
   | { kind: "signed-in"; session: SessionResponse }
   | { kind: "signed-out" }
-  | { kind: "offline" };
+  | { kind: "offline" }
+  /** Remote only: this browser holds no pairing. */
+  | { kind: "unpaired" }
+  /** Remote only: the relay no longer knows this phone (revoked on the PC). */
+  | { kind: "unknown-device" };
 
 type SessionContextValue = {
   state: SessionState;
@@ -40,7 +46,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       setState({ kind: "signed-in", session: await api.session() });
     } catch (error) {
-      setState(error instanceof ApiError ? { kind: "signed-out" } : { kind: "offline" });
+      if (error instanceof ApiError && error.code === "not_paired") setState({ kind: "unpaired" });
+      else setState(error instanceof ApiError ? { kind: "signed-out" } : { kind: "offline" });
     }
   }, []);
 
@@ -60,7 +67,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(timer);
   }, [refresh]);
 
-  const value = useMemo(() => ({ state, refresh, signOut }), [state, refresh, signOut]);
+  // On the relay's origin the link notices first when the session ends or the phone is revoked.
+  const ended = useLinkView()?.ended ?? null;
+  const shown = useMemo<SessionState>(() => {
+    if (state.kind !== "signed-in" || ended === null) return state;
+    return ended === "unknown_device" ? { kind: "unknown-device" } : { kind: "signed-out" };
+  }, [state, ended]);
+
+  const value = useMemo(() => ({ state: shown, refresh, signOut }), [shown, refresh, signOut]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
@@ -101,11 +115,42 @@ export function SessionMenu() {
 export function RequireSession({ children, what }: { children: ReactNode; what: string }) {
   const { state } = useSession();
   const pathname = usePathname();
+  const mode = useMode();
   if (state.kind === "signed-in") return <>{children}</>;
   return (
     <Card role="status" className="space-y-2">
       {state.kind === "checking" && <CardDescription>Checking your session…</CardDescription>}
-      {state.kind === "offline" && (
+      {state.kind === "offline" && mode === "remote" && (
+        <>
+          <CardTitle>Can&apos;t reach the relay</CardTitle>
+          <CardDescription>Check your connection, then reload to see {what}.</CardDescription>
+        </>
+      )}
+      {state.kind === "unpaired" && (
+        <>
+          <CardTitle>This phone isn&apos;t paired</CardTitle>
+          <CardDescription>
+            On your PC, open the dashboard&apos;s Settings, choose <strong>Pair a phone</strong> and
+            scan the code with this phone.
+          </CardDescription>
+        </>
+      )}
+      {state.kind === "unknown-device" && (
+        <>
+          <CardTitle>This phone was unpaired</CardTitle>
+          <CardDescription>
+            The relay no longer knows this phone. Forget it in Settings here, then pair it again
+            from your PC.
+          </CardDescription>
+          <Link
+            href="/settings/"
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            Open Settings
+          </Link>
+        </>
+      )}
+      {state.kind === "offline" && mode !== "remote" && (
         <>
           <CardTitle>Runtime offline</CardTitle>
           <CardDescription>

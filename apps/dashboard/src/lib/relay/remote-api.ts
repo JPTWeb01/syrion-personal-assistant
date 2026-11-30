@@ -1,0 +1,105 @@
+/**
+ * The dashboard's `api` on the relay's origin (ADR-0026). Signing in is the relay's; approvals and
+ * the emergency stop are sealed requests to the PC, answered through the outbox. Everything else
+ * (audit, passkeys, usage, history, pairing) stays on the PC's own dashboard and is refused here
+ * with `pc_only`, rather than half-working.
+ */
+import { ApiError } from "@/lib/errors";
+import { relay } from "@/lib/relay/client";
+import { currentLink, startLink, stopLink, type RelayLink } from "@/lib/relay/link";
+import { loadPhone } from "@/lib/relay/store";
+import type {
+  Approval,
+  ApprovalItem,
+  ApproveResponse,
+  BundleOptions,
+  CeremonyResponse,
+  EngageResponse,
+  ResumeOptions,
+  SessionResponse,
+  StopStatus,
+} from "@/lib/runtime";
+
+async function paired() {
+  const phone = await loadPhone();
+  if (!phone) throw new ApiError(428, "not_paired");
+  return phone;
+}
+
+function link(): RelayLink {
+  const live = currentLink();
+  if (!live) throw new ApiError(401, "unauthenticated");
+  return live;
+}
+
+async function signedIn(
+  session: Awaited<ReturnType<typeof relay.session>>,
+): Promise<SessionResponse> {
+  const phone = await paired();
+  startLink(phone);
+  return {
+    passkey_id: session.passkey_id,
+    passkey_label: phone.label,
+    created_at: session.created_at,
+    expires_at: session.expires_at,
+    idle_expires_at: session.idle_expires_at,
+  };
+}
+
+export const remoteApi = {
+  session: async (): Promise<SessionResponse> => {
+    await paired();
+    return signedIn(await relay.session());
+  },
+  logout: async (): Promise<void> => {
+    stopLink();
+    await relay.logout();
+  },
+  loginOptions: async (): Promise<CeremonyResponse> => {
+    await paired();
+    return (await relay.loginOptions()) as CeremonyResponse;
+  },
+  loginVerify: async (challenge_id: string, credential: unknown): Promise<SessionResponse> =>
+    signedIn(await relay.loginVerify(challenge_id, credential)),
+
+  approvals: async (): Promise<Approval[]> =>
+    (await link().request<{ approvals: Approval[] }>("approvals.list")).approvals,
+  approvalOptions: (items: ApprovalItem[]): Promise<BundleOptions> =>
+    link().request<BundleOptions>("approvals.options", { items }),
+  approve: (items: ApprovalItem[], credential: unknown): Promise<ApproveResponse> =>
+    link().request<ApproveResponse>("approvals.approve", { items, credential }),
+  deny: async (item: ApprovalItem, reason: string): Promise<void> => {
+    await link().request("approvals.deny", {
+      approval_id: item.approval_id,
+      operation_hash: item.operation_hash,
+      reason,
+    });
+  },
+
+  /** From the PC's last sealed snapshot. Who stopped it isn't in the snapshot. */
+  stopStatus: async (): Promise<StopStatus> => {
+    const { status } = await link().refreshStatus();
+    if (!status) throw new ApiError(503, "pc_offline");
+    return {
+      stopped: status.stopped,
+      stop_id: status.stop?.stop_id ?? null,
+      reason: status.stop?.reason ?? null,
+      engaged_at: status.stop?.engaged_at ?? null,
+      source: null,
+      in_flight: [],
+    };
+  },
+  engageStop: async (reason?: string): Promise<EngageResponse> => {
+    const result = await link().request<Omit<EngageResponse, "in_flight">>(
+      "stop.engage",
+      reason ? { reason } : {},
+    );
+    return { ...result, in_flight: [] };
+  },
+  resumeOptions: (): Promise<ResumeOptions> => link().request<ResumeOptions>("stop.resume.options"),
+  resume: async (stop_id: string, credential: unknown): Promise<void> => {
+    await link().request("stop.resume", { stop_id, credential });
+  },
+};
+
+export type RemoteApi = typeof remoteApi;

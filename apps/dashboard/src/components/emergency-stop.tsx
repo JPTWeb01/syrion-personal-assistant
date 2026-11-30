@@ -140,7 +140,8 @@ export function StopBanner() {
             Emergency stop is on
           </h2>
           <p className="text-sm">
-            Stopped since {since} from {SOURCES[status.source ?? ""] ?? "an unknown source"}.
+            Stopped since {since}
+            {status.source !== null && ` from ${SOURCES[status.source] ?? "an unknown source"}`}.
             Nothing can be proposed, approved or run. Pending requests were cancelled.
           </p>
           {status.reason && <p className="text-sm break-words">Reason: {status.reason}</p>}

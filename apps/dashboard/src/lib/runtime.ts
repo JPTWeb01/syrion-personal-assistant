@@ -1,5 +1,10 @@
 import type { components } from "@syrion/contracts/runtime";
 
+import { ApiError } from "@/lib/errors";
+import { currentMode } from "@/lib/mode";
+import { RelayChatSocket, currentLink } from "@/lib/relay/link";
+import { remoteApi } from "@/lib/relay/remote-api";
+
 type Schemas = components["schemas"];
 export type HealthResponse = Schemas["HealthResponse"];
 export type SessionResponse = Schemas["SessionResponse"];
@@ -36,16 +41,7 @@ export type RelayDevice = Schemas["DeviceResponse"];
  */
 export const RUNTIME_URL = process.env.NEXT_PUBLIC_RUNTIME_URL ?? "";
 
-/** A refusal from the runtime. `code` is the runtime's `{"error": code}`. */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-  ) {
-    super(code);
-    this.name = "ApiError";
-  }
-}
+export { ApiError };
 
 async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const init: RequestInit = {
@@ -81,7 +77,7 @@ export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse>
   return (await response.json()) as HealthResponse;
 }
 
-export const api = {
+const localApi = {
   session: () => request<SessionResponse>("GET", "/api/auth/session"),
   logout: () => request<void>("POST", "/api/auth/logout"),
   loginOptions: () => request<CeremonyResponse>("POST", "/api/auth/login/options"),
@@ -137,10 +133,59 @@ export const api = {
     request<void>("POST", `/api/relay/devices/${encodeURIComponent(id)}/revoke`),
 };
 
+type Api = typeof localApi;
+
+/** Only on the PC's own dashboard: refused on the relay's origin rather than half-working. */
+const pcOnly = () => Promise.reject(new ApiError(501, "pc_only"));
+
+/**
+ * The dashboard's calls. On this PC they go to the local runtime; on the relay's origin (ADR-0026)
+ * sign-in goes to the relay, approvals and the stop go to the PC as sealed requests, and the rest
+ * is refused with `pc_only`.
+ */
+export const api: Api = Object.fromEntries(
+  Object.entries(localApi).map(([name, local]) => [
+    name,
+    (...args: unknown[]) => {
+      if (currentMode() === "local") return (local as (...a: unknown[]) => unknown)(...args);
+      const remote = (remoteApi as Record<string, (...a: unknown[]) => unknown>)[name];
+      return remote ? remote(...args) : pcOnly();
+    },
+  ]),
+) as Api;
+
 /** The chat WebSocket (ADR-0020). The browser sends the session cookie and its Origin. */
 export function chatSocketUrl(): string {
   const base = RUNTIME_URL || window.location.origin;
   return `${base.replace(/^http/, "ws")}/api/chat/ws`;
+}
+
+export type ChatSocket = { readonly readyState: number; send(text: string): void; close(): void };
+export const SOCKET_OPEN = 1;
+
+/**
+ * The chat's transport: the runtime's WebSocket on this PC, or sealed envelopes through the relay
+ * (ADR-0026). Both carry the same frames.
+ */
+export function openChatSocket(on: {
+  open: () => void;
+  message: (data: string) => void;
+  close: () => void;
+}): ChatSocket {
+  if (currentMode() === "remote") {
+    const link = currentLink();
+    if (!link) throw new ApiError(401, "unauthenticated");
+    const socket = new RelayChatSocket(link);
+    socket.onopen = on.open;
+    socket.onmessage = (event) => on.message(event.data);
+    socket.onclose = on.close;
+    return socket;
+  }
+  const socket = new WebSocket(chatSocketUrl());
+  socket.onopen = () => on.open();
+  socket.onmessage = (event) => on.message(String(event.data));
+  socket.onclose = () => on.close();
+  return socket;
 }
 
 const MESSAGES: Record<string, string> = {
@@ -153,6 +198,11 @@ const MESSAGES: Record<string, string> = {
   rate_limited: "Too many failed attempts. Wait five minutes and try again.",
   last_passkey: "You can't revoke your only passkey here. Add another one first.",
   unauthenticated: "Your session ended. Sign in again.",
+  pc_only: "That's only on your PC's dashboard.",
+  pc_offline:
+    "Your PC didn't answer in time. If it comes back within 5 minutes it will still act on this.",
+  not_paired: "This phone isn't paired. Pair it from your PC's dashboard first.",
+  unknown_device: "The relay doesn't know this phone any more. Pair it again from your PC.",
   not_found: "That passkey no longer exists or is already revoked.",
 };
 
@@ -204,5 +254,7 @@ export function describeError(
   if (error instanceof DOMException && error.name === "NotAllowedError")
     return "The passkey prompt was cancelled or timed out.";
   if (error instanceof Error && error.name === "WebAuthnError") return error.message;
-  return "Can't reach the runtime. Is it running?";
+  return currentMode() === "remote"
+    ? "Can't reach the relay. Check your connection."
+    : "Can't reach the runtime. Is it running?";
 }

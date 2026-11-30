@@ -1,0 +1,54 @@
+"use client";
+
+import { PasskeyList } from "@/components/passkey-list";
+import { RelayDevices } from "@/components/relay-devices";
+import { RequireSession } from "@/components/session";
+import { ThisPhone } from "@/components/this-phone";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { useMode } from "@/lib/mode";
+
+const SECTIONS = [
+  {
+    title: "Models",
+    description:
+      "Default local model qwen3:4b at 8k context. Cloud providers need approval per request.",
+    phase: "Phase 2",
+  },
+  {
+    title: "Integrations",
+    description: "Obsidian vault, allowed folders and Job Finder access.",
+    phase: "Phase 4",
+  },
+] as const;
+
+export function Settings() {
+  const mode = useMode();
+  if (mode === null) return null;
+  // On a phone only its own pairing is here, and it is shown signed in or not, so a revoked phone
+  // can always be forgotten. Passkeys and paired phones are managed on the PC.
+  if (mode === "remote") return <ThisPhone />;
+  return (
+    <div className="space-y-6">
+      <RequireSession what="your passkeys">
+        <PasskeyList />
+      </RequireSession>
+      <RequireSession what="your paired phones">
+        <RelayDevices />
+      </RequireSession>
+      <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {SECTIONS.map((section) => (
+          <li key={section.title}>
+            <Card className="h-full space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle>{section.title}</CardTitle>
+                <Badge>{section.phase}</Badge>
+              </div>
+              <CardDescription>{section.description}</CardDescription>
+            </Card>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

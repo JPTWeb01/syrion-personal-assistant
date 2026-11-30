@@ -20,13 +20,16 @@ import { Card, CardDescription } from "@/components/ui/card";
 import {
   ApiError,
   api,
-  chatSocketUrl,
+  SOCKET_OPEN,
+  openChatSocket,
+  type ChatSocket,
   describeError,
   type Approval,
   type ChatMessage,
   type Conversation,
   type SystemStatus,
 } from "@/lib/runtime";
+import { useMode } from "@/lib/mode";
 import { cn } from "@/lib/utils";
 
 type Model = SystemStatus["models"][number];
@@ -504,8 +507,13 @@ function HistoryList({
   );
 }
 
-/** The dashboard chat. Closing the page closes the socket, which stops a reply in progress. */
+/**
+ * The dashboard chat. Closing the page stops a reply in progress. From a phone (ADR-0026) it is the
+ * same chat through the relay, with the PC's default model and without the saved history, which
+ * stays on the PC's dashboard.
+ */
 export function Chat() {
+  const remote = useMode() === "remote";
   const [models, setModels] = useState<Model[] | null>(null);
   const [model, setModel] = useState("");
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
@@ -519,20 +527,22 @@ export function Chat() {
   const [isPublic, setIsPublic] = useState(false);
   const [onlyNew, setOnlyNew] = useState(false);
   const [offer, setOffer] = useState<Model[]>([]);
-  const socket = useRef<WebSocket | null>(null);
+  const socket = useRef<ChatSocket | null>(null);
   const pending = useRef<string>("");
   const sentModel = useRef<string>("");
   const modelsRef = useRef<Model[]>([]);
   const cardRef = useRef<PendingCard | null>(null);
 
   const loadHistory = useCallback(() => {
+    if (remote) return;
     api
       .conversations()
       .then((body) => setConversations(body.conversations))
       .catch((error: unknown) => setNotice(describeError(error)));
-  }, []);
+  }, [remote]);
 
   useEffect(() => {
+    if (remote) return;
     api
       .systemStatus()
       .then((status) => {
@@ -543,7 +553,7 @@ export function Chat() {
       })
       .catch((error: unknown) => setNotice(describeError(error)));
     loadHistory();
-  }, [loadHistory]);
+  }, [loadHistory, remote]);
 
   const onFrame = useCallback(
     (frame: ServerFrame) => {
@@ -614,20 +624,11 @@ export function Chat() {
     [loadHistory],
   );
 
-  const connect = useCallback((): Promise<WebSocket> => {
+  const connect = useCallback((): Promise<ChatSocket> => {
     const open = socket.current;
-    if (open && open.readyState === WebSocket.OPEN) return Promise.resolve(open);
+    if (open && open.readyState === SOCKET_OPEN) return Promise.resolve(open);
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(chatSocketUrl());
-      ws.onopen = () => resolve(ws);
-      ws.onmessage = (event) => {
-        try {
-          onFrame(JSON.parse(String(event.data)) as ServerFrame);
-        } catch {
-          setNotice("The runtime sent something the dashboard couldn't read.");
-        }
-      };
-      ws.onclose = () => {
+      const closed = () => {
         if (socket.current === ws) socket.current = null;
         if (replyingRef.current)
           setNotice("The connection to the runtime closed. The reply was stopped.");
@@ -640,6 +641,17 @@ export function Chat() {
         setReplying(false);
         reject(new Error("closed"));
       };
+      const ws = openChatSocket({
+        open: () => resolve(ws),
+        message: (data) => {
+          try {
+            onFrame(JSON.parse(data) as ServerFrame);
+          } catch {
+            setNotice("The runtime sent something the dashboard couldn't read.");
+          }
+        },
+        close: closed,
+      });
       socket.current = ws;
     });
   }, [onFrame]);
@@ -652,7 +664,14 @@ export function Chat() {
     cardRef.current = card;
   }, [card]);
 
-  useEffect(() => () => socket.current?.close(), []);
+  useEffect(
+    () => () => {
+      // Through the relay closing tells the PC nothing, so a reply in progress is stopped first.
+      if (replyingRef.current) socket.current?.send(JSON.stringify({ type: "stop" }));
+      socket.current?.close();
+    },
+    [],
+  );
 
   const chosen = models?.find((m) => m.name === model);
   const isCloud = chosen?.cloud === true;
@@ -705,7 +724,11 @@ export function Chat() {
       setMessages((list) => list.filter((m) => m.key !== "pending-user"));
       setDraft(pending.current);
       setReplying(false);
-      setNotice("Can't reach the runtime. Is it running? Are you signed in?");
+      setNotice(
+        remote
+          ? "Can't reach your PC through the relay. Are you signed in?"
+          : "Can't reach the runtime. Is it running? Are you signed in?",
+      );
     }
   };
 
@@ -774,47 +797,63 @@ export function Chat() {
   const replyModel = messages.find((m) => m.key === "streaming")?.model;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
-      <section aria-labelledby="history-heading" className="space-y-3 lg:order-none">
+    <div className={cn("grid gap-6", !remote && "lg:grid-cols-[16rem_1fr]")}>
+      {remote ? (
         <div className="flex items-center justify-between gap-2">
-          <h2 id="history-heading" className="text-base font-semibold">
-            History
-          </h2>
+          <p className="text-sm text-muted-foreground">
+            Saved chats are on your PC&apos;s dashboard.
+          </p>
           <Button variant="outline" onClick={startNew} disabled={replying}>
             <Plus aria-hidden="true" />
             New chat
           </Button>
         </div>
-        <HistoryList
-          conversations={conversations}
-          current={conversationId}
-          onOpen={open}
-          onDelete={remove}
-          onDeleteAll={removeAll}
-          disabled={replying}
-        />
-      </section>
+      ) : (
+        <section aria-labelledby="history-heading" className="space-y-3 lg:order-none">
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="history-heading" className="text-base font-semibold">
+              History
+            </h2>
+            <Button variant="outline" onClick={startNew} disabled={replying}>
+              <Plus aria-hidden="true" />
+              New chat
+            </Button>
+          </div>
+          <HistoryList
+            conversations={conversations}
+            current={conversationId}
+            onOpen={open}
+            onDelete={remove}
+            onDeleteAll={removeAll}
+            disabled={replying}
+          />
+        </section>
+      )}
 
       <section aria-labelledby="conversation-heading" className="flex min-w-0 flex-col gap-4">
         <h2 id="conversation-heading" className="sr-only">
           Conversation
         </h2>
-        <ModelPicker
-          models={models}
-          value={model}
-          onChange={(name) => {
-            setModel(name);
-            setOffer([]);
-          }}
-          disabled={replying}
-        />
+        {!remote && (
+          <ModelPicker
+            models={models}
+            value={model}
+            onChange={(name) => {
+              setModel(name);
+              setOffer([]);
+            }}
+            disabled={replying}
+          />
+        )}
 
         <ol aria-label="Messages" className="min-h-48 space-y-3">
           {messages.length === 0 && (
             <li className="text-sm text-muted-foreground">
-              {isCloud
-                ? "Ask anything. Each message to a cloud model waits for your approval first."
-                : "Ask anything. Replies come from the model above, on this PC. Nothing leaves it."}
+              {remote
+                ? "Ask anything. Your PC answers with its default model. Messages are end-to-end encrypted through the relay."
+                : isCloud
+                  ? "Ask anything. Each message to a cloud model waits for your approval first."
+                  : "Ask anything. Replies come from the model above, on this PC. Nothing leaves it."}
             </li>
           )}
           {messages.map((m) => (
@@ -877,7 +916,8 @@ export function Chat() {
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
             rows={3}
-            maxLength={200_000}
+            // One message must fit in one sealed envelope through the relay.
+            maxLength={remote ? 8000 : 200_000}
             placeholder="Message Syrion (Enter to send, Shift+Enter for a new line)"
             className="min-h-20 flex-1 resize-y rounded-md border bg-background px-3 py-2 text-sm"
           />
