@@ -256,6 +256,10 @@ most restrictive applicable class wins.
   device IDs. Revoking at home removes the passkey from the relay and ends its sessions. Sessions
   are 15 minutes idle and 8 hours absolute, stored as SHA-256. 10 failed logins per address or 50
   in all in 5 minutes return 429.
+- **Phone passkeys (ADR-0025):** a paired phone registers its own passkey for the relay's RP ID
+  during pairing; the runtime verifies it at home. Local and relay passkeys are kept apart: the
+  local dashboard lists and revokes only `localhost` ones, and a phone's passkey is revoked with
+  its device.
 - **Local dashboard (ADR-0013):** the runtime binds to `127.0.0.1` only and serves the dashboard
   itself at `http://localhost:8765`; page requests to `127.0.0.1` are redirected there because the
   passkey RP ID is `localhost`. Host and Origin headers are validated (DNS rebinding protection).
@@ -268,13 +272,23 @@ most restrictive applicable class wins.
 
 ## 8. End-to-end encryption over the relay
 
-([ADR-0005](decisions/0005-end-to-end-relay-encryption.md))
+([ADR-0005](decisions/0005-end-to-end-relay-encryption.md), amended by
+[ADR-0025](decisions/0025-relay-pairing-and-envelope-keys.md))
 
-- **Pairing** is done at home on the local dashboard. The browser device generates an X25519 key
-  pair (WebCrypto, non-extractable), and so does the runtime. They exchange public keys locally, and
-  the pairing is confirmed with a short code shown on both sides.
-- Each envelope is encrypted with AES-256-GCM, using a key derived with HKDF from the shared secret,
-  a per-message nonce, and associated data (type, sequence, timestamp).
+- **Pairing** starts on the local dashboard, which shows a QR code holding a one-time 128-bit
+  secret in the URL fragment. The phone generates an X25519 key pair (WebCrypto, non-extractable)
+  and a passkey for the relay's RP ID, and sends both through the relay, MACed with a key derived
+  from the secret; the runtime answers with its own key the same way. Both sides derive a 6-digit
+  code from both public keys. The owner types the phone's code on the PC (one attempt) and confirms
+  with a local passkey. Pairings last 10 minutes.
+- Each envelope is encrypted with AES-256-GCM under one of two keys (`in`, `out`) derived with
+  HKDF-SHA256 from the X25519 secret, salted with the pairing secret. The associated data covers
+  version, kind, device, sequence and timestamp. Each direction, and status, keeps its own last
+  sequence; an envelope needs a higher one and a timestamp within 5 minutes. A forgery moves
+  nothing. Device keys are kept in Credential Manager.
+- A paired device may ask only for chat, the approvals list, approve, deny, stop, resume and
+  status. Approve and resume need a fresh assertion from the device's own passkey each time.
+  Actions are audited with actor `relay:<device>`.
 - The relay stores ciphertext and minimal routing metadata only: direction, device, sequence,
   timestamp and size. The message type is inside the ciphertext. Envelopes live 15 minutes at most. Sequence numbers and timestamps
   prevent replay and reordering. Devices can be revoked one at a time.
@@ -352,7 +366,11 @@ most restrictive applicable class wins.
 - **Cloud limits (Phase 4c, ADR-0023):** `cloud.limits_changed` (provider, model, the old and new
   limits, and whether the new ones are the defaults), written by `syrion cloud limits` at the PC.
   Each send's counts and cost are in the `cloud_usage` table, never the text.
-- **Added by later phases:** device pairing and revocation, and configuration changes.
+- **Relay (Phase 5b, ADR-0025):** `relay.token_set` (whether a token was replaced),
+  `relay.enabled` (the address), `relay.disabled`, `relay.device_paired` (device, passkey,
+  label), `relay.pair_refused` (a reason code) and `relay.device_revoked`. Secrets, codes and
+  keys are never logged.
+- **Added by later phases:** other configuration changes.
 - Events hold identifiers, hashes, tool names, risk tiers and reason codes only: never operation
   parameters, targets, file content, secrets or passkey material. Malformed identifiers from a
   caller are replaced (`invalid-agent-id`, or left empty) rather than written to the log. Event
@@ -377,6 +395,9 @@ most restrictive applicable class wins.
   Credential Manager generic credential (`Syrion/groq`, `Syrion/gemini`) for the Windows account
   that runs it, read with a hidden prompt. In memory a key never shows in `repr`, logs or
   pickles. The runtime reads no API key from environment variables or `.env`.
+- **Built (Phase 5b, ADR-0025):** the relay device token (`Syrion/relay-token`, set by
+  `syrion relay setup`, which prints only its SHA-256) and each paired device's envelope keys
+  (`Syrion/relay-device-<id>`) live in Credential Manager, never in the database.
 - CI runs secret scanning on every push. A test asserts that no key pattern appears in the
   dashboard build output.
 
@@ -455,7 +476,7 @@ Where each test is proved at the end of Phase 2 (paths under `services/runtime/t
 | S-09 | `gateway/test_stop.py` (`test_s09_*`, including a restart), `auth/test_stop_api.py` |
 | S-10 | Phase 2 part: file text that looks like an operation or approval creates and approves nothing (`tools/test_file_tools.py`, `test_s10_*`). Completed with agents and RAG in Phase 6 |
 | S-11 | Logs: `test_redaction.py`. Dashboard bundle: the CI step "No API keys in the bundle (S-11)". Repository: Gitleaks. Relay storage: Phase 5 |
-| S-12 | Phase 5. The relay side (5a): unknown devices, reused sequence numbers, malformed envelopes and clock skew are refused (`services/relay/tests/QueueTest.php`, `ContractTest.php`). The MAC and sequence checks at each end come in 5b |
+| S-12 | Phase 5. The relay side (5a): unknown devices, reused sequence numbers, malformed envelopes and clock skew are refused (`services/relay/tests/QueueTest.php`, `ContractTest.php`). The runtime side (5b), with a simulated phone: forged, altered, replayed, reordered, moved, stale and unknown-device envelopes and forged pairing requests are refused (`tests/relay/test_client.py`, `test_pairing.py`, `tests/test_relay_crypto.py`). The browser side comes in 5c |
 | S-13 | `gateway/test_security.py`, `tools/test_file_tools.py` (`test_s08_s13_*`) |
 | S-14 | `tools/test_file_tools.py` (`test_s14_*`), `tools/test_paths.py`; secrets in a cloud payload: `gateway/test_cloud.py` |
 | S-15 | `test_local_only.py` |

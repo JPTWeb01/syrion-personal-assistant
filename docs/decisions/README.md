@@ -29,3 +29,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0022](0022-cloud-transmission-cards.md) | One passkey-approved card per cloud message, sent once, and the owner chooses after a failure | Accepted |
 | [0023](0023-cloud-usage-and-limits.md) | Every cloud send counted before it goes, limits per model below the free tier's, and a refusal never reroutes | Accepted |
 | [0024](0024-relay-design-and-webauthn-library.md) | The relay: ciphertext queues, a hashed device token, passkey login from keys the runtime pushes, and `report-uri/passkeys-php` | Accepted |
+| [0025](0025-relay-pairing-and-envelope-keys.md) | Pairing a phone through the relay with a QR code, a code typed on the PC and a passkey of its own; envelope keys per direction | Accepted |

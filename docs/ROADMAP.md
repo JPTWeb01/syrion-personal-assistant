@@ -115,7 +115,11 @@ UI shows no fabricated metrics.
   pushes, sessions, a hashed device token, ciphertext inbox/outbox/status queues with TTLs and a
   purge job, rate limits, security headers, the envelope schema and vectors in
   `packages/contracts/relay`, CI on PHP 8.2/8.4 × MySQL 8.4/MariaDB 11.4 (ADR-0024)
-- E2E pairing and envelope encryption (browser WebCrypto ↔ runtime)
+- [x] 5b: the runtime's relay client, tested against a simulated phone: pairing by QR code with a
+  code typed on the PC and a passkey for the phone, X25519/HKDF/AES-256-GCM envelopes, polling
+  (off by default; `syrion relay setup|enable|disable`), remote chat, approvals, stop and status,
+  and a Paired devices panel in the local dashboard (ADR-0025)
+- 5c: the browser side: WebCrypto keys, the pair page, the relay transport, the mobile experience
 - Transport abstraction in the dashboard (local WebSocket vs relay polling)
 - Dashboard integrity monitor (THREAT_MODEL T-03) and local-only R2 policy
 - GitHub Actions deploy to `syrion.josepaulotimbang.com`, the mobile experience, an offline-state UI
