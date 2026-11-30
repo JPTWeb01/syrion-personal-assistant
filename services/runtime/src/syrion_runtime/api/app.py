@@ -16,6 +16,7 @@ from syrion_runtime.api import auth as auth_api
 from syrion_runtime.api import chat as chat_api
 from syrion_runtime.api import stop as stop_api
 from syrion_runtime.api import system as system_api
+from syrion_runtime.api import usage as usage_api
 from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddleware
 from syrion_runtime.api.security import LocalOnlyMiddleware
 from syrion_runtime.auth import PasskeyApprovalVerifier, PasskeyAuth
@@ -31,6 +32,7 @@ from syrion_runtime.storage.database import (
     upgrade_to_head,
 )
 from syrion_runtime.tools.cloud import CloudLink, cloud_tools
+from syrion_runtime.tools.cloud_usage import CloudUsageLedger
 from syrion_runtime.tools.files import file_tools
 from syrion_runtime.tools.paths import PathPolicy
 from syrion_runtime.tools.roots import RootStore
@@ -69,8 +71,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # The hardware monitor, the resource guard and the router (ADR-0019). The router sends to
         # the cloud only what the gateway has just consumed for cloud.chat.
         app.state.local_ai = create_local_ai(settings, engine, cloud_gate=cloud.gate)
-        cloud.attach(router=app.state.local_ai.router, gateway=app.state.gateway)
-        app.state.cloud_chat = CloudChat(app.state.gateway, engine)
+        # Every cloud send is counted against the model's limits first (ADR-0023).
+        app.state.cloud_usage = CloudUsageLedger(engine, app.state.local_ai.router.registry)
+        cloud.attach(
+            router=app.state.local_ai.router,
+            gateway=app.state.gateway,
+            usage=app.state.cloud_usage,
+        )
+        app.state.cloud_chat = CloudChat(app.state.gateway, engine, app.state.cloud_usage)
         # Dashboard chat history, kept until the owner deletes it (ADR-0020).
         app.state.chat = ChatStore(engine)
         try:
@@ -119,6 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     approvals_api.install(app)
     stop_api.install(app)
     system_api.install(app)
+    usage_api.install(app)
     chat_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:

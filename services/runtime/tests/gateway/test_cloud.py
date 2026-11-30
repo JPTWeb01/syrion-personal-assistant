@@ -38,6 +38,7 @@ from syrion_runtime.tools.cloud import (
     find_secret,
     paid_cost_micro_usd,
 )
+from syrion_runtime.tools.cloud_usage import CloudUsageLedger
 
 from .support import FakeClock, FakeVerifier, evidence_for
 
@@ -81,6 +82,7 @@ class Setup:
     groq: FakeCloud
     gemini: FakeCloud
     engine: Engine
+    usage: CloudUsageLedger
 
 
 @pytest.fixture
@@ -96,8 +98,9 @@ def cloud(engine: Engine, verifier: FakeVerifier, clock: FakeClock) -> Setup:
         cloud_gate=link.gate,
         sleep=lambda _: None,
     )
-    link.attach(router=router, gateway=gateway)
-    return Setup(gateway, router, CloudChat(gateway, engine), groq, gemini, engine)
+    usage = CloudUsageLedger(engine, router.registry, clock=lambda: clock().timestamp())
+    link.attach(router=router, gateway=gateway, usage=usage)
+    return Setup(gateway, router, CloudChat(gateway, engine, usage), groq, gemini, engine, usage)
 
 
 def _history(*texts: str) -> list[Message]:
@@ -405,3 +408,85 @@ def test_a_consumed_approval_lets_one_matching_request_through(cloud: Setup) -> 
     with pytest.raises(LLMError, match="approval_required"):
         list(cloud.router.stream(request, approval=pending.operation_hash))
     assert len(cloud.groq.requests) == 1
+
+
+# -- S-04: never another model, never another provider, a limit never reroutes (ADR-0023) --------
+
+
+def _usage_rows(engine: Engine) -> list[Any]:
+    from sqlalchemy import select
+
+    from syrion_runtime.storage.models import CloudUsage
+
+    with engine.connect() as connection:
+        return list(connection.execute(select(CloudUsage).order_by(CloudUsage.id)).all())
+
+
+def test_each_send_is_counted_once_with_the_providers_token_counts(cloud: Setup) -> None:
+    proposal = _propose(cloud)
+    _approve(cloud, proposal)
+    list(cloud.chat.send(proposal.pending))
+    (row,) = _usage_rows(cloud.engine)
+    assert (row.provider, row.model, row.tier, row.outcome) == ("groq", GROQ, "free", "ok")
+    assert (row.prompt_tokens, row.completion_tokens, row.charged_micro_usd) == (12, 3, 0)
+    assert row.operation_hash == proposal.pending.operation_hash
+    assert "Plan my week" not in repr(row)
+
+
+def test_s04_an_approved_card_cannot_go_to_another_model_or_provider(cloud: Setup) -> None:
+    proposal = _propose(cloud, history_mode="new")
+    _approve(cloud, proposal)
+    pending = proposal.pending
+    cloud.gateway.consume(pending.approval_id, pending.operation_hash, "chat")
+    for model in ("openai/gpt-oss-20b", GEMINI, "gemini-3.5-flash-lite"):
+        with pytest.raises(LLMError, match="approval_required"):
+            list(cloud.router.stream(_request(model=model), approval=pending.operation_hash))
+    assert cloud.groq.requests == []
+    assert cloud.gemini.requests == []
+    for params in ({"model": GEMINI}, {"provider": "gemini"}, {"model": "openai/gpt-oss-20b"}):
+        with pytest.raises(ProposalError, match="invalid_params"):
+            cloud.gateway.propose(_forged(cloud, **params))
+
+
+@pytest.mark.parametrize(
+    "code", ["rate_limited", "unavailable", "timeout", "provider_error", "bad_response"]
+)
+def test_s04_a_provider_failure_never_calls_another_provider(cloud: Setup, code: str) -> None:
+    cloud.gemini.replies = [LLMError(code, "it failed")]
+    proposal = _propose(cloud, model=GEMINI, classification="PUBLIC")
+    _approve(cloud, proposal)
+    with pytest.raises(LLMError) as failed:
+        list(cloud.chat.send(proposal.pending))
+    assert failed.value.code == code
+    assert len(cloud.gemini.requests) == 1
+    assert cloud.groq.requests == []
+    (row,) = _usage_rows(cloud.engine)
+    assert (row.outcome, row.error_code) == ("error", code)
+
+
+def test_s04_a_limit_refusal_before_the_card_never_reroutes(cloud: Setup) -> None:
+    cloud.usage.set_limits(GROQ, daily_requests=0)
+    with pytest.raises(CloudRefused) as refused:
+        _propose(cloud)
+    assert refused.value.code == "daily_limit"
+    assert cloud.gateway.list_pending() == []  # no card, and none for another model either
+    assert cloud.groq.requests == []
+    assert cloud.gemini.requests == []
+    assert _usage_rows(cloud.engine) == []
+
+
+def test_s04_a_limit_reached_after_approval_sends_nothing_anywhere(cloud: Setup) -> None:
+    proposal = _propose(cloud)
+    _approve(cloud, proposal)
+    cloud.usage.set_limits(GROQ, daily_requests=0)  # e.g. another card used the last one
+    with pytest.raises(CloudRefused) as refused:
+        list(cloud.chat.send(proposal.pending))
+    assert refused.value.code == "daily_limit"
+    assert cloud.groq.requests == []
+    assert cloud.gemini.requests == []
+    assert _usage_rows(cloud.engine) == []
+    record = cloud.gateway.get(proposal.pending.approval_id)
+    assert record is not None
+    assert record.status is ApprovalStatus.FAILED
+    with pytest.raises(ApprovalError, match="invalid_state"):  # the approval is spent
+        next(cloud.chat.send(proposal.pending))

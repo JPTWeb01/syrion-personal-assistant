@@ -45,6 +45,20 @@ class ModelSpec:
     # read them). PRIVATE content is never sent to such a model.
     free_tier_trains: bool = False
     checked: str = ""  # when and where the facts above were read
+    # The provider's free-tier daily limits for this model (ADR-0023); None: it sets none. Syrion's
+    # own defaults sit a tenth below them (``default_daily_requests``), and the owner can change
+    # them with ``syrion cloud limits``.
+    free_requests_per_day: int = 0
+    free_tokens_per_day: int | None = None
+    limits_checked: str = ""
+
+    @property
+    def default_daily_requests(self) -> int:
+        return self.free_requests_per_day * 9 // 10
+
+    @property
+    def default_daily_tokens(self) -> int | None:
+        return None if self.free_tokens_per_day is None else self.free_tokens_per_day * 9 // 10
 
     @property
     def cloud(self) -> bool:
@@ -82,6 +96,9 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
         price_in=150_000,
         price_out=600_000,
         checked="2026-11-29, console.groq.com/docs/models",
+        free_requests_per_day=1000,
+        free_tokens_per_day=200_000,
+        limits_checked="2026-11-30, console.groq.com/docs/rate-limits",
     ),
     ModelSpec(
         "openai/gpt-oss-20b",
@@ -95,6 +112,9 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
         price_in=75_000,
         price_out=300_000,
         checked="2026-11-29, console.groq.com/docs/models",
+        free_requests_per_day=1000,
+        free_tokens_per_day=200_000,
+        limits_checked="2026-11-30, console.groq.com/docs/rate-limits",
     ),
     # Gemini takes about a million tokens; Syrion asks for 32,768 so every payload stays short
     # enough to read on its approval card. Google may use free-tier requests (free_tier_trains).
@@ -111,6 +131,8 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
         price_out=2_500_000,
         free_tier_trains=True,
         checked="2026-11-29, aistudio.google.com/docs/pricing",
+        free_requests_per_day=500,
+        limits_checked="2026-11-30, aistudio.google.com/rate-limit (the owner's free tier)",
     ),
     # Its paid price rises to 1.50 / 7.50 dollars on 2027-01-01 (the pricing page).
     ModelSpec(
@@ -126,6 +148,8 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
         price_out=3_750_000,
         free_tier_trains=True,
         checked="2026-11-29, aistudio.google.com/docs/pricing",
+        free_requests_per_day=20,
+        limits_checked="2026-11-30, aistudio.google.com/rate-limit (the owner's free tier)",
     ),
 )
 DEFAULT_MODEL = INSTRUCT_4B

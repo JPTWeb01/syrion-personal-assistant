@@ -1,5 +1,5 @@
 """Owner command line: ``syrion audit verify``, ``passkey``, ``roots``, ``stop``, ``status``,
-``tray``, ``models``, ``ask``, ``system``, ``keys``.
+``tray``, ``models``, ``ask``, ``system``, ``keys``, ``cloud limits``.
 
 Adding a passkey needs a one-time code from this command, so it needs a shell on this PC. That is
 also the recovery path when every passkey is lost (SECURITY §7). The folders file tools may read
@@ -19,6 +19,10 @@ message through the LLM router to the local model and streams the reply (ADR-001
 ``syrion keys set|list|remove groq|gemini`` keeps the cloud API keys in Windows Credential Manager
 (ADR-0021). A key is typed or pasted at a hidden prompt, never given as an argument (that would put
 it in the shell history), and is never printed: ``list`` says only whether each key is set.
+
+``syrion cloud limits`` shows each cloud model's daily limits, its spending cap and what was used in
+the last 24 hours; ``set`` and ``reset`` change them (ADR-0023). They are changed only here, at the
+PC, never from the dashboard, and every change is audited.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import quote
 
@@ -43,11 +48,12 @@ from syrion_runtime.credentials import PROVIDERS, ApiKey, KeyStoreError
 from syrion_runtime.desktop.controller import HOTKEY_LABEL, TrayController
 from syrion_runtime.gateway.stop import EmergencyStops, InFlight, check_reason
 from syrion_runtime.hardware import GIB, SystemSnapshot, Unavailable
-from syrion_runtime.llm import ChatMessage, ChatRequest, LLMError
+from syrion_runtime.llm import ChatMessage, ChatRequest, LLMError, ModelRegistry
 from syrion_runtime.llm.factory import LocalAI, create_local_ai
 from syrion_runtime.logging_setup import configure_logging
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
+from syrion_runtime.tools.cloud_usage import CloudUsageLedger, Limits, money
 from syrion_runtime.tools.roots import Classification, RootError, RootStore
 
 EXIT_OK = 0
@@ -288,6 +294,126 @@ def keys_remove(settings: Settings, provider: str) -> int:
     _audit_key_change(settings, "cloud.key_removed", provider)
     print(f"Removed the {label} API key. {label} models can't be used until a key is set again.")
     print(f"To stop the key working anywhere, also delete it in {label}'s console.")
+    return EXIT_OK
+
+
+@contextmanager
+def _ledger(settings: Settings) -> Iterator[CloudUsageLedger]:
+    ensure_data_dir(settings.data_dir)
+    upgrade_to_head(settings.database_url)
+    engine = create_db_engine(settings.database_url)
+    try:
+        yield CloudUsageLedger(engine, ModelRegistry())
+    finally:
+        engine.dispose()
+
+
+def _count(value: int | None) -> str:
+    return "no limit" if value is None else f"{value:,}"
+
+
+def cloud_limits_show(settings: Settings) -> int:
+    with _ledger(settings) as ledger:
+        summary = ledger.summary()
+    for m in summary.models:
+        spec, limits, day = m.spec, m.limits, m.day
+        source = "set by you" if limits.changed else "default"
+        print(f"{spec.provider}/{spec.name} ({source})")
+        print(
+            f"  requests a day: {_count(limits.daily_requests)} "
+            f"(free tier: {_count(spec.free_requests_per_day)}), "
+            f"used in the last 24 hours: {day.requests:,}"
+        )
+        print(
+            f"  tokens a day:   {_count(limits.daily_tokens)} "
+            f"(free tier: {_count(spec.free_tokens_per_day)}), "
+            f"used in the last 24 hours: {day.tokens:,}"
+        )
+        print(
+            f"  spending cap:   {money(limits.spend_cap_micro_usd)} a month "
+            f"(charged this month: {money(m.month.charged_micro_usd)})"
+        )
+    print("Free tier only: requests are charged $0. Free-tier limits checked on the providers'")
+    print("pages; change Syrion's with `syrion cloud limits set MODEL --requests N`.")
+    return EXIT_OK
+
+
+def _parse_usd(text: str) -> int:
+    try:
+        micro = Decimal(text.removeprefix("$")) * 1_000_000
+    except InvalidOperation:
+        raise ValueError(f"{text!r} is not an amount in dollars") from None
+    if micro != micro.to_integral_value():
+        raise ValueError("the cap can't be smaller than a millionth of a dollar")
+    return int(micro)
+
+
+def _print_limits(model: str, limits: Limits) -> None:
+    tokens = (
+        "no token limit" if limits.daily_tokens is None else f"{limits.daily_tokens:,} tokens a day"
+    )
+    print(
+        f"{model}: {limits.daily_requests:,} requests a day, {tokens}, "
+        f"spending cap {money(limits.spend_cap_micro_usd)} a month"
+    )
+
+
+def cloud_limits_set(
+    settings: Settings,
+    model: str,
+    *,
+    requests: int | None,
+    tokens: int | None,
+    no_token_limit: bool,
+    spend_cap: str | None,
+) -> int:
+    if requests is None and tokens is None and not no_token_limit and spend_cap is None:
+        print("Nothing to change: give --requests, --tokens, --no-token-limit or --spend-cap.")
+        return EXIT_BROKEN
+    try:
+        cap = None if spend_cap is None else _parse_usd(spend_cap)
+        with _ledger(settings) as ledger:
+            spec = ModelRegistry().get(model)
+            limits = ledger.set_limits(
+                model,
+                daily_requests=requests,
+                daily_tokens=tokens,
+                no_token_limit=no_token_limit,
+                spend_cap_micro_usd=cap,
+            )
+    except (LLMError, ValueError) as error:
+        detail = error.detail if isinstance(error, LLMError) else str(error)
+        print(f"Not changed: {detail}", file=sys.stderr)
+        return EXIT_BROKEN
+    _print_limits(model, limits)
+    if limits.daily_requests > spec.free_requests_per_day:
+        print(
+            f"Above the free tier's {spec.free_requests_per_day:,} requests a day: "
+            f"{spec.provider} will refuse the rest as rate limited."
+        )
+    free_tokens = spec.free_tokens_per_day
+    if free_tokens is not None and (
+        limits.daily_tokens is None or limits.daily_tokens > free_tokens
+    ):
+        print(
+            f"Above the free tier's {free_tokens:,} tokens a day: "
+            f"{spec.provider} will refuse the rest as rate limited."
+        )
+    if cap:
+        print("Syrion uses the free tier only, which charges $0, so the cap matters only once a")
+        print("paid tier is added as its own reviewed change (ADR-0023).")
+    return EXIT_OK
+
+
+def cloud_limits_reset(settings: Settings, model: str) -> int:
+    try:
+        with _ledger(settings) as ledger:
+            limits = ledger.reset_limits(model)
+    except LLMError as error:
+        print(f"Not changed: {error.detail}", file=sys.stderr)
+        return EXIT_BROKEN
+    _print_limits(model, limits)
+    print("These are Syrion's defaults, a tenth below the free tier's limits.")
     return EXIT_OK
 
 
@@ -613,6 +739,26 @@ def build_parser() -> argparse.ArgumentParser:
     keys_commands.add_parser("list", help="show which keys are set (never the keys)")
     keys_remove_command = keys_commands.add_parser("remove", help="delete a saved key")
     keys_remove_command.add_argument("provider", choices=PROVIDERS)
+    cloud = commands.add_parser("cloud", help="cloud models: daily limits and spending caps")
+    cloud_commands = cloud.add_subparsers(dest="cloud_command", required=True)
+    limits = cloud_commands.add_parser(
+        "limits", help="show the limits and today's use; `set` or `reset` to change them"
+    )
+    limits_commands = limits.add_subparsers(dest="limits_command")
+    cloud_models = [m.name for m in ModelRegistry().all() if m.cloud]
+    limits_set = limits_commands.add_parser("set", help="change a model's limits")
+    limits_set.add_argument("model", choices=cloud_models)
+    limits_set.add_argument("--requests", type=int, help="requests in 24 hours")
+    tokens_group = limits_set.add_mutually_exclusive_group()
+    tokens_group.add_argument("--tokens", type=int, help="tokens (prompt and reply) in 24 hours")
+    tokens_group.add_argument(
+        "--no-token-limit", action="store_true", help="count requests only, not tokens"
+    )
+    limits_set.add_argument(
+        "--spend-cap", help="most a month may be charged, in dollars (the free tier charges $0)"
+    )
+    limits_reset = limits_commands.add_parser("reset", help="go back to Syrion's defaults")
+    limits_reset.add_argument("model", choices=cloud_models)
     return parser
 
 
@@ -659,6 +805,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             return keys_list()
         if args.keys_command == "remove":
             return keys_remove(get_settings(), args.provider)
+    if args.command == "cloud" and args.cloud_command == "limits":
+        settings = get_settings()
+        if args.limits_command == "set":
+            return cloud_limits_set(
+                settings,
+                args.model,
+                requests=args.requests,
+                tokens=args.tokens,
+                no_token_limit=args.no_token_limit,
+                spend_cap=args.spend_cap,
+            )
+        if args.limits_command == "reset":
+            return cloud_limits_reset(settings, args.model)
+        return cloud_limits_show(settings)
     return EXIT_UNAVAILABLE  # pragma: no cover - argparse rejects anything else
 
 

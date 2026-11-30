@@ -358,3 +358,68 @@ class StoredMessage(Base):
     status: Mapped[str] = mapped_column(String(16))
     error_code: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[int] = mapped_column(Integer)
+
+
+CLOUD_TIERS = ("free",)  # a paid tier needs a new migration (ADR-0023)
+CLOUD_OUTCOMES = ("reserved", "ok", "error", "cancelled")
+
+
+class CloudUsage(Base):
+    """One row per approved cloud send, reserved before it goes out (ADR-0023). Never the text."""
+
+    __tablename__ = "cloud_usage"
+    __table_args__ = (
+        CheckConstraint(_in("tier", CLOUD_TIERS), name="ck_cloud_usage_tier"),
+        CheckConstraint(_in("outcome", CLOUD_OUTCOMES), name="ck_cloud_usage_outcome"),
+        CheckConstraint(
+            "(outcome = 'error') = (error_code IS NOT NULL)", name="ck_cloud_usage_error_code"
+        ),
+        CheckConstraint(
+            "(outcome = 'reserved') = (finished_at IS NULL)", name="ck_cloud_usage_finished"
+        ),
+        CheckConstraint(
+            "tier <> 'free' OR charged_micro_usd = 0", name="ck_cloud_usage_free_charge"
+        ),
+        CheckConstraint(
+            "prompt_tokens >= 0 AND completion_tokens >= 0 AND paid_equivalent_micro_usd >= 0 "
+            "AND charged_micro_usd >= 0",
+            name="ck_cloud_usage_counts",
+        ),
+        UniqueConstraint("operation_hash", name="uq_cloud_usage_operation_hash"),
+        Index("ix_cloud_usage_model_at", "provider", "model", "at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    operation_hash: Mapped[str] = mapped_column(String(64))
+    at: Mapped[int] = mapped_column(Integer)  # Unix seconds, UTC, when the send was reserved
+    finished_at: Mapped[int | None] = mapped_column(Integer)
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(128))
+    tier: Mapped[str] = mapped_column(String(8))
+    outcome: Mapped[str] = mapped_column(String(16))
+    error_code: Mapped[str | None] = mapped_column(String(32))
+    # While reserved: the estimate and the reply limit. Once finished: what the provider reported.
+    prompt_tokens: Mapped[int] = mapped_column(Integer)
+    completion_tokens: Mapped[int] = mapped_column(Integer)
+    paid_equivalent_micro_usd: Mapped[int] = mapped_column(Integer)
+    charged_micro_usd: Mapped[int] = mapped_column(Integer)
+
+
+class CloudLimit(Base):
+    """A limit the owner changed with ``syrion cloud limits``; other models use the defaults."""
+
+    __tablename__ = "cloud_limits"
+    __table_args__ = (
+        CheckConstraint(
+            "daily_requests >= 0 AND (daily_tokens IS NULL OR daily_tokens >= 0) "
+            "AND spend_cap_micro_usd >= 0",
+            name="ck_cloud_limits_counts",
+        ),
+    )
+
+    provider: Mapped[str] = mapped_column(String(32), primary_key=True)
+    model: Mapped[str] = mapped_column(String(128), primary_key=True)
+    daily_requests: Mapped[int] = mapped_column(Integer)
+    daily_tokens: Mapped[int | None] = mapped_column(Integer)  # None: no daily token limit
+    spend_cap_micro_usd: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[int] = mapped_column(Integer)
