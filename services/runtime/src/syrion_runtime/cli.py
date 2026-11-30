@@ -23,14 +23,21 @@ it in the shell history), and is never printed: ``list`` says only whether each 
 ``syrion cloud limits`` shows each cloud model's daily limits, its spending cap and what was used in
 the last 24 hours; ``set`` and ``reset`` change them (ADR-0023). They are changed only here, at the
 PC, never from the dashboard, and every change is audited.
+
+``syrion relay setup|enable|disable|status|devices|revoke`` connects the runtime to the relay
+(ADR-0024, ADR-0025). It is off until ``enable``. ``setup`` makes the device token, keeps it in
+Credential Manager and prints only its SHA-256 for ``php bin/relay token`` on the server. Devices
+are paired from the dashboard, and revoked here or there.
 """
 
 from __future__ import annotations
 
 import argparse
 import getpass
+import hashlib
 import io
 import json
+import secrets
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -39,18 +46,20 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import quote
 
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import Engine, create_engine, inspect
 
 from syrion_runtime import credentials
 from syrion_runtime.audit.chain import append_event, verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
-from syrion_runtime.credentials import PROVIDERS, ApiKey, KeyStoreError
+from syrion_runtime.credentials import PROVIDERS, ApiKey, KeyStoreError, Secret
 from syrion_runtime.desktop.controller import HOTKEY_LABEL, TrayController
 from syrion_runtime.gateway.stop import EmergencyStops, InFlight, check_reason
 from syrion_runtime.hardware import GIB, SystemSnapshot, Unavailable
 from syrion_runtime.llm import ChatMessage, ChatRequest, LLMError, ModelRegistry
 from syrion_runtime.llm.factory import LocalAI, create_local_ai
 from syrion_runtime.logging_setup import configure_logging
+from syrion_runtime.relay_client import config as relay_config
+from syrion_runtime.relay_client.devices import DeviceError, DeviceStore
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger, Limits, money
@@ -685,6 +694,131 @@ def tray_main() -> int:
     return tray(settings)
 
 
+@contextmanager
+def _engine(settings: Settings) -> Iterator[Engine]:
+    ensure_data_dir(settings.data_dir)
+    upgrade_to_head(settings.database_url)
+    engine = create_db_engine(settings.database_url)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+def _audit(engine: Engine, event: str, **data: object) -> None:
+    with engine.begin() as connection:
+        append_event(
+            connection,
+            ts=int(datetime.now(UTC).timestamp()),
+            type=event,
+            actor="owner",
+            data=dict(data),
+        )
+
+
+def relay_setup(settings: Settings) -> int:
+    """A new device token. The old one stops working once the server has the new hash."""
+    store = credentials.default_secret_store()
+    token = secrets.token_bytes(32)
+    try:
+        replaced = store.get(relay_config.TOKEN_SECRET) is not None
+    except KeyStoreError:
+        replaced = True
+    try:
+        store.set(relay_config.TOKEN_SECRET, Secret(token))
+    except KeyStoreError as error:
+        print(f"Not saved: {error}", file=sys.stderr)
+        return EXIT_BROKEN
+    digest = hashlib.sha256(token).hexdigest()
+    with _engine(settings) as engine:
+        _audit(engine, "relay.token_set", replaced=replaced)
+    print(f"{'Replaced' if replaced else 'Saved'} the relay device token in Credential Manager.")
+    print("On the server, run this once (it is the token's SHA-256, not the token):")
+    print(f"  php bin/relay token {digest}")
+    print("Then `syrion relay enable` and restart the runtime.")
+    return EXIT_OK
+
+
+def relay_enable(settings: Settings, url: str | None) -> int:
+    with _engine(settings) as engine:
+        try:
+            config = relay_config.enable(engine, url)
+        except relay_config.RelayConfigError as error:
+            print(f"Not enabled: {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+        _audit(engine, "relay.enabled", url=config.url)
+    print(f"Relay enabled: {config.url}")
+    try:
+        has_token = credentials.default_secret_store().get(relay_config.TOKEN_SECRET) is not None
+    except KeyStoreError:
+        has_token = False
+    if not has_token:
+        print("No device token yet: run `syrion relay setup` first.")
+    print("Restart the runtime to connect.")
+    return EXIT_OK
+
+
+def relay_disable(settings: Settings) -> int:
+    with _engine(settings) as engine:
+        was = relay_config.disable(engine)
+        if was:
+            _audit(engine, "relay.disabled")
+    print(
+        "Relay disabled; the runtime stops polling within 30 seconds. Paired devices stay paired."
+        if was
+        else "The relay was not enabled."
+    )
+    return EXIT_OK
+
+
+def relay_status(settings: Settings) -> int:
+    with _engine(settings) as engine:
+        config = relay_config.load(engine)
+        devices = DeviceStore(engine, credentials.default_secret_store(), clock=_utc_now).devices()
+    if config is None:
+        print("Relay: not set up (`syrion relay setup`, then `syrion relay enable`).")
+    else:
+        print(f"Relay: {config.url} ({'enabled' if config.enabled else 'disabled'})")
+    try:
+        has_token = credentials.default_secret_store().get(relay_config.TOKEN_SECRET) is not None
+        token = "set" if has_token else "not set"
+    except KeyStoreError as error:
+        token = f"unreadable ({error})"
+    print(f"Device token: {token}")
+    print(f"Paired devices: {len(devices)}")
+    return EXIT_OK
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def relay_devices(settings: Settings) -> int:
+    with _engine(settings) as engine:
+        devices = DeviceStore(engine, credentials.default_secret_store(), clock=_utc_now).devices(
+            include_revoked=True
+        )
+    if not devices:
+        print("No paired devices. Pair one from the dashboard's Pair page.")
+        return EXIT_OK
+    for d in devices:
+        state = "revoked " + _when(d.revoked_at) if d.revoked_at else "active"
+        print(f"{d.id}  {d.label:<24}  paired {_when(d.created_at)}  {state}")
+    return EXIT_OK
+
+
+def relay_revoke(settings: Settings, device: str) -> int:
+    with _engine(settings) as engine:
+        store = DeviceStore(engine, credentials.default_secret_store(), clock=_utc_now)
+        try:
+            store.revoke(device)
+        except DeviceError:
+            print(f"No active device with id {device}.", file=sys.stderr)
+            return EXIT_BROKEN
+    print("Revoked the device and its passkey. The relay drops it at the runtime's next poll.")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="syrion", description="Syrion owner tools")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -759,6 +893,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     limits_reset = limits_commands.add_parser("reset", help="go back to Syrion's defaults")
     limits_reset.add_argument("model", choices=cloud_models)
+    relay = commands.add_parser("relay", help="reach Syrion from a phone through the relay")
+    relay_commands = relay.add_subparsers(dest="relay_command", required=True)
+    relay_commands.add_parser("setup", help="make the device token and print its hash")
+    relay_enable_command = relay_commands.add_parser("enable", help="start using the relay")
+    relay_enable_command.add_argument(
+        "--url",
+        default=None,
+        help=f"the relay's https address (default {relay_config.DEFAULT_URL})",
+    )
+    relay_commands.add_parser("disable", help="stop using the relay")
+    relay_commands.add_parser("status", help="show the relay settings")
+    relay_commands.add_parser("devices", help="list paired devices")
+    relay_revoke_command = relay_commands.add_parser("revoke", help="unpair a device")
+    relay_revoke_command.add_argument("device", help="the id shown by `syrion relay devices`")
     return parser
 
 
@@ -819,6 +967,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.limits_command == "reset":
             return cloud_limits_reset(settings, args.model)
         return cloud_limits_show(settings)
+    if args.command == "relay":
+        settings = get_settings()
+        if args.relay_command == "setup":
+            return relay_setup(settings)
+        if args.relay_command == "enable":
+            return relay_enable(settings, args.url)
+        if args.relay_command == "disable":
+            return relay_disable(settings)
+        if args.relay_command == "status":
+            return relay_status(settings)
+        if args.relay_command == "devices":
+            return relay_devices(settings)
+        if args.relay_command == "revoke":
+            return relay_revoke(settings, args.device)
     return EXIT_UNAVAILABLE  # pragma: no cover - argparse rejects anything else
 
 

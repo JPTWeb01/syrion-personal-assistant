@@ -10,6 +10,10 @@
   in the transaction that makes the change. Repeated failures pause login for five minutes.
 - Approvals (ADR-0004) are passkey assertions whose challenge is the bundle hash of the selected
   operations. They are checked inside the gateway's approval transaction (``verify_approval``).
+- A passkey for the relay's RP ID (ADR-0025) is registered by pairing a device, not with a code:
+  the pairing secret plays the code's part, and the owner confirms the pairing with a local
+  passkey. Such passkeys never log in to the local dashboard, but they can sign approvals sent
+  through the relay (``MultiRPApprovalVerifier``).
 """
 
 from __future__ import annotations
@@ -23,6 +27,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from sqlalchemy import Connection, Engine, delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from webauthn import (
@@ -32,8 +38,9 @@ from webauthn import (
     verify_authentication_response,
     verify_registration_response,
 )
-from webauthn.helpers import base64url_to_bytes
+from webauthn.helpers import base64url_to_bytes, bytes_to_base64url, decode_credential_public_key
 from webauthn.helpers.cose import COSEAlgorithmIdentifier
+from webauthn.helpers.decode_credential_public_key import DecodedEC2PublicKey, DecodedRSAPublicKey
 from webauthn.helpers.exceptions import WebAuthnException
 from webauthn.helpers.structs import (
     AttestationConveyancePreference,
@@ -76,6 +83,12 @@ FAILURE_EVENTS = ("auth.login_failed", "auth.enrollment_refused")
 USER_HANDLE_KEY = "webauthn_user_handle"
 ALGORITHMS = [
     COSEAlgorithmIdentifier.EDDSA,
+    COSEAlgorithmIdentifier.ECDSA_SHA_256,
+    COSEAlgorithmIdentifier.RSASSA_PKCS1_v1_5_SHA_256,
+]
+
+# The relay accepts only these (ADR-0024), so remote passkeys are limited to them.
+RELAY_ALGORITHMS = [
     COSEAlgorithmIdentifier.ECDSA_SHA_256,
     COSEAlgorithmIdentifier.RSASSA_PKCS1_v1_5_SHA_256,
 ]
@@ -137,6 +150,70 @@ class PasskeyInfo:
     created_at: int
     last_used_at: int | None
     revoked_at: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class PairedRegistration:
+    """A verified registration from a device being paired, not yet stored."""
+
+    credential_id: bytes
+    public_key: bytes  # COSE_Key
+    sign_count: int
+    backed_up: bool
+
+
+def cose_to_pem(cose: bytes) -> str:
+    """A COSE ES256 or RS256 key as a PEM SubjectPublicKeyInfo, the form the relay stores."""
+    decoded = decode_credential_public_key(cose)
+    key: ec.EllipticCurvePublicKey | rsa.RSAPublicKey
+    if isinstance(decoded, DecodedEC2PublicKey) and (
+        decoded.alg == COSEAlgorithmIdentifier.ECDSA_SHA_256
+    ):
+        key = ec.EllipticCurvePublicNumbers(
+            int.from_bytes(decoded.x, "big"), int.from_bytes(decoded.y, "big"), ec.SECP256R1()
+        ).public_key()
+    elif isinstance(decoded, DecodedRSAPublicKey) and (
+        decoded.alg == COSEAlgorithmIdentifier.RSASSA_PKCS1_v1_5_SHA_256
+    ):
+        key = rsa.RSAPublicNumbers(
+            int.from_bytes(decoded.e, "big"), int.from_bytes(decoded.n, "big")
+        ).public_key()
+    else:
+        raise ValueError("only ES256 and RS256 keys can go to the relay")
+    return key.public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    ).decode("ascii")
+
+
+class MultiRPApprovalVerifier:
+    """Approvals signed with a passkey of any configured RP ID: the local dashboard's, and the
+    relay's once devices are paired. Each assertion is checked against its own passkey's RP ID and
+    origins, so a remote passkey's signature made for the local origin, or the reverse, fails."""
+
+    def __init__(self, *auths: PasskeyAuth) -> None:
+        self._auths = {auth.rp_id: auth for auth in auths}
+
+    def verify(self, connection: Connection, bundle: str, evidence: object) -> str:
+        if not isinstance(evidence, dict):
+            raise ApprovalError("verification_failed", "no passkey assertion")
+        raw_id = evidence.get("rawId")
+        try:
+            credential_id = base64url_to_bytes(raw_id) if isinstance(raw_id, str) else b""
+        except ValueError:
+            credential_id = b""
+        rp_id = (
+            connection.execute(
+                select(Passkey.rp_id).where(
+                    Passkey.credential_id == credential_id, Passkey.revoked_at.is_(None)
+                )
+            )
+            .scalars()
+            .first()
+        )
+        auth = self._auths.get(rp_id) if rp_id is not None else None
+        if auth is None:
+            raise ApprovalError("verification_failed", "unknown_passkey")
+        return auth.verify_approval(connection, bundle, evidence)
 
 
 class PasskeyApprovalVerifier:
@@ -205,6 +282,10 @@ class PasskeyAuth:
 
     def _now(self) -> int:
         return int(self._clock().timestamp())
+
+    @property
+    def rp_id(self) -> str:
+        return self._rp_id
 
     # -- enrollment (CLI) --------------------------------------------------------------------
 
@@ -342,6 +423,94 @@ class PasskeyAuth:
             self._record_failure(now, "auth.enrollment_refused", error.code)
             raise
         return PasskeyInfo(passkey_id, label, now, None, None)
+
+    # -- pairing (relay RP ID, ADR-0025) ----------------------------------------------------
+
+    def verify_paired_registration(
+        self, credential: object, challenge: bytes
+    ) -> PairedRegistration:
+        """Check a registration made on the relay's origin over the pairing's challenge."""
+        if not isinstance(credential, dict):
+            raise AuthError("verification_failed")
+        try:
+            verified = verify_registration_response(
+                credential=credential,
+                expected_challenge=challenge,
+                expected_rp_id=self._rp_id,
+                expected_origin=self._origins,
+                require_user_verification=True,
+                supported_pub_key_algs=RELAY_ALGORITHMS,
+            )
+            cose_to_pem(verified.credential_public_key)
+        except (WebAuthnException, ValueError, TypeError, KeyError) as error:
+            raise AuthError("verification_failed") from error
+        return PairedRegistration(
+            verified.credential_id,
+            verified.credential_public_key,
+            verified.sign_count,
+            verified.credential_backed_up,
+        )
+
+    def add_paired_passkey(
+        self,
+        connection: Connection,
+        registration: PairedRegistration,
+        *,
+        label: str,
+        secret_hash: str,
+        now: int,
+    ) -> str:
+        """Store a paired device's passkey on ``connection``, in the pairing's transaction.
+
+        The pairing secret's hash takes the place of an enrollment code, already used.
+        """
+        enrollment_id, passkey_id = _new_id(), _new_id()
+        connection.execute(
+            insert(Enrollment).values(
+                id=enrollment_id,
+                code_hash=secret_hash,
+                created_at=now,
+                expires_at=now + ENROLLMENT_TTL,
+                used_at=now,
+            )
+        )
+        try:
+            connection.execute(
+                insert(Passkey).values(
+                    id=passkey_id,
+                    credential_id=registration.credential_id,
+                    public_key=registration.public_key,
+                    sign_count=registration.sign_count,
+                    rp_id=self._rp_id,
+                    label=clean_label(label),
+                    enrollment_id=enrollment_id,
+                    created_at=now,
+                )
+            )
+        except IntegrityError as error:
+            raise AuthError("already_registered") from error
+        return passkey_id
+
+    def user_handle(self) -> bytes:
+        with self._engine.begin() as connection:
+            return self._user_handle(connection)
+
+    def relay_credentials(self) -> list[dict[str, str]]:
+        """Active passkeys for this RP ID, in the form ``PUT /api/runtime/credentials`` takes."""
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                select(Passkey.id, Passkey.credential_id, Passkey.public_key)
+                .where(Passkey.rp_id == self._rp_id, Passkey.revoked_at.is_(None))
+                .order_by(Passkey.created_at, Passkey.id)
+            ).all()
+        return [
+            {
+                "passkey_id": row.id,
+                "credential_id": bytes_to_base64url(row.credential_id),
+                "public_key": cose_to_pem(row.public_key),
+            }
+            for row in rows
+        ]
 
     # -- login -------------------------------------------------------------------------------
 
@@ -540,7 +709,10 @@ class PasskeyAuth:
                     Passkey.created_at,
                     Passkey.last_used_at,
                     Passkey.revoked_at,
-                ).order_by(Passkey.created_at, Passkey.id)
+                )
+                # Only this RP ID's: a paired phone's passkey is managed with its device.
+                .where(Passkey.rp_id == self._rp_id)
+                .order_by(Passkey.created_at, Passkey.id)
             )
             return [PasskeyInfo(*row) for row in rows]
 
@@ -557,13 +729,21 @@ class PasskeyAuth:
                 others = connection.execute(
                     select(func.count())
                     .select_from(Passkey)
-                    .where(Passkey.revoked_at.is_(None), Passkey.id != passkey_id)
+                    .where(
+                        Passkey.revoked_at.is_(None),
+                        Passkey.id != passkey_id,
+                        Passkey.rp_id == self._rp_id,
+                    )
                 ).scalar_one()
                 if others == 0:
                     raise AuthError("last_passkey")
             revoked = connection.execute(
                 update(Passkey)
-                .where(Passkey.id == passkey_id, Passkey.revoked_at.is_(None))
+                .where(
+                    Passkey.id == passkey_id,
+                    Passkey.revoked_at.is_(None),
+                    Passkey.rp_id == self._rp_id,
+                )
                 .values(revoked_at=now)
             ).rowcount
             if revoked != 1:

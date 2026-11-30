@@ -2,28 +2,40 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from syrion_runtime import __version__
+from syrion_runtime import __version__, credentials
 from syrion_runtime.api import approvals as approvals_api
 from syrion_runtime.api import auth as auth_api
 from syrion_runtime.api import chat as chat_api
+from syrion_runtime.api import relay as relay_api
 from syrion_runtime.api import stop as stop_api
 from syrion_runtime.api import system as system_api
 from syrion_runtime.api import usage as usage_api
+from syrion_runtime.api.chat import ChatConnection
 from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddleware
 from syrion_runtime.api.security import LocalOnlyMiddleware
-from syrion_runtime.auth import PasskeyApprovalVerifier, PasskeyAuth
+from syrion_runtime.auth import MultiRPApprovalVerifier, PasskeyAuth
+from syrion_runtime.auth.service import system_clock
 from syrion_runtime.chat import ChatStore
 from syrion_runtime.chat.cloud import CloudChat
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
 from syrion_runtime.llm.factory import create_local_ai
+from syrion_runtime.relay_client import config as relay_config
+from syrion_runtime.relay_client.client import RelayClient
+from syrion_runtime.relay_client.devices import DeviceStore
+from syrion_runtime.relay_client.dispatch import Dispatcher, RelaySocket
+from syrion_runtime.relay_client.http import RelayHttp
+from syrion_runtime.relay_client.pairing import PairingService
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.storage.database import (
     create_db_engine,
@@ -36,6 +48,8 @@ from syrion_runtime.tools.cloud_usage import CloudUsageLedger
 from syrion_runtime.tools.files import file_tools
 from syrion_runtime.tools.paths import PathPolicy
 from syrion_runtime.tools.roots import RootStore
+
+logger = logging.getLogger(__name__)
 
 
 class HealthResponse(BaseModel):
@@ -58,7 +72,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         roots = RootStore(engine, protected=[settings.data_dir])
         app.state.roots = roots
         policy = PathPolicy(roots.views, protected=roots.protected)
-        verifier = PasskeyApprovalVerifier(auth)
+        # The relay (ADR-0025) is configured only by ``syrion relay enable``. Its host name is the
+        # RP ID of the paired devices' passkeys, which sign approvals sent through it.
+        relay = relay_config.load(engine)
+        secrets = credentials.default_secret_store()
+        remote = (
+            PasskeyAuth(engine, rp_id=relay.rp_id, origins=[relay.origin])
+            if relay is not None
+            else None
+        )
+        app.state.remote_auth = remote
+        app.state.devices = DeviceStore(engine, secrets, clock=system_clock)
+        verifier = MultiRPApprovalVerifier(auth, *([remote] if remote is not None else []))
         app.state.stops = EmergencyStops(engine, verifier=verifier)
         # No HTTP route proposes or executes. The one agent so far, the chat, proposes cloud.chat
         # in-process and runs it after the owner's passkey approval (ADR-0022).
@@ -81,9 +106,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.cloud_chat = CloudChat(app.state.gateway, engine, app.state.cloud_usage)
         # Dashboard chat history, kept until the owner deletes it (ADR-0020).
         app.state.chat = ChatStore(engine)
+        app.state.pairing = None
+        app.state.relay_client = None
+        relay_task: asyncio.Task[None] | None = None
+        http: RelayHttp | None = None
+        if relay is not None and remote is not None:
+            app.state.pairing = PairingService(
+                engine,
+                local=auth,
+                remote=remote,
+                relay_origin=relay.origin,
+                secrets=secrets,
+                clock=system_clock,
+                on_paired=lambda: _relay_changed(app),
+            )
+            token = secrets.get(relay_config.TOKEN_SECRET)
+            if token is None:
+                logger.warning("relay: no device token; run `syrion relay setup`")
+            else:
+                http = RelayHttp(relay.url, token)
+                client = _relay_client(app, engine, http, remote)
+                app.state.relay_client = client
+                relay_task = asyncio.create_task(client.run())
         try:
             yield
         finally:
+            if relay_task is not None:
+                relay_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await relay_task
+            if http is not None:
+                http.close()
             app.state.local_ai.close()
             engine.dispose()
 
@@ -129,8 +182,57 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     system_api.install(app)
     usage_api.install(app)
     chat_api.install(app)
+    relay_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.
         app.mount("/", DashboardFiles(dashboard, settings.port), name="dashboard")
     return app
+
+
+def _relay_changed(app: FastAPI) -> None:
+    client: RelayClient | None = getattr(app.state, "relay_client", None)
+    if client is not None:
+        client.changed()
+
+
+def _relay_client(app: FastAPI, engine: Any, http: RelayHttp, remote: PasskeyAuth) -> RelayClient:
+    state = app.state
+
+    def chat(socket: RelaySocket, check: Any, device: str) -> Any:
+        return ChatConnection(
+            socket,
+            local_ai=state.local_ai,
+            cloud=state.cloud_chat,
+            store=state.chat,
+            stops=state.stops,
+            auth=check,
+            token=device,
+        ).run()
+
+    def on_status(device: str) -> None:
+        client.status_changed(device)
+
+    dispatcher = Dispatcher(
+        gateway=state.gateway,
+        stops=state.stops,
+        remote=remote,
+        devices=state.devices,
+        chat_factory=chat,
+        on_status=on_status,
+    )
+
+    def enabled() -> bool:
+        config = relay_config.load(engine)
+        return config is not None and config.enabled
+
+    client = RelayClient(
+        http=http,
+        devices=state.devices,
+        remote=remote,
+        dispatcher=dispatcher,
+        pairing=state.pairing,
+        clock=system_clock,
+        enabled=enabled,
+    )
+    return client

@@ -42,7 +42,7 @@ import json
 import threading
 from collections.abc import Generator, Iterator
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Protocol
 
 from fastapi import APIRouter, Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
@@ -242,16 +242,33 @@ class _Reply:
         self.thread: asyncio.Future[None] | None = None
 
 
+class ChatSocket(Protocol):
+    """What a chat needs from its transport: the dashboard's WebSocket, or a relay device's
+    envelopes (ADR-0025). ``receive_text`` raises WebSocketDisconnect when the transport ends."""
+
+    async def receive_text(self) -> str: ...
+
+    async def send_json(self, data: Any) -> None: ...
+
+    async def close(self, code: int = 1000) -> None: ...
+
+
+class SessionCheck(Protocol):
+    """Whether the caller may still chat: checked again for every message."""
+
+    def authenticate(self, token: str | None) -> object | None: ...
+
+
 class ChatConnection:
     def __init__(
         self,
-        websocket: WebSocket,
+        websocket: ChatSocket,
         *,
         local_ai: LocalAI,
         cloud: CloudChat,
         store: ChatStore,
         stops: EmergencyStops,
-        auth: PasskeyAuth,
+        auth: SessionCheck,
         token: str,
     ) -> None:
         self._ws = websocket

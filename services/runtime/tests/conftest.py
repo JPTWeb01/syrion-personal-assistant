@@ -35,6 +35,14 @@ def key_store(monkeypatch: pytest.MonkeyPatch) -> credentials.MemoryKeyStore:
     return store
 
 
+@pytest.fixture(autouse=True)
+def secret_store(monkeypatch: pytest.MonkeyPatch) -> credentials.MemorySecretStore:
+    """The same for the relay secrets (ADR-0025)."""
+    store = credentials.MemorySecretStore()
+    monkeypatch.setattr(credentials, "default_secret_store", lambda: store)
+    return store
+
+
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     # An empty dashboard directory: API tests never depend on whether the dashboard is built.
