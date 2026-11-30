@@ -11,6 +11,14 @@ updates:
       python:
         patterns: ["*"]
 
+  - package-ecosystem: composer
+    directory: /services/relay
+    schedule:
+      interval: weekly
+    groups:
+      composer:
+        patterns: ["*"]
+
   - package-ecosystem: npm
     directory: /
     schedule:

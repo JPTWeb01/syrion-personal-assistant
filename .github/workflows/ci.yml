@@ -161,6 +161,36 @@ jobs:
           path: apps/dashboard/playwright-report
           retention-days: 7
 
+  # The relay runs on Hostinger, whose PHP and database versions can change under us, so it is
+  # tested on the oldest and newest PHP it supports against both MySQL and MariaDB. Composer
+  # install, composer audit, PHPStan (level 9) and PHPUnit all run inside compose.test.yaml.
+  relay:
+    name: Relay (PHP ${{ matrix.php }}, ${{ matrix.db }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.2", "8.4"]
+        db: ["mysql:8.4", "mariadb:11.4"]
+    defaults:
+      run:
+        working-directory: services/relay
+    env:
+      PHP_VERSION: ${{ matrix.php }}
+      DB_IMAGE: ${{ matrix.db }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install, audit, PHPStan and PHPUnit against a throwaway database
+        run: docker compose -f compose.test.yaml run --rm --build test
+      - name: Database log
+        if: failure()
+        run: docker compose -f compose.test.yaml logs db
+      - name: Stop
+        if: always()
+        run: docker compose -f compose.test.yaml down -v
+
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest
