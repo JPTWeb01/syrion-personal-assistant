@@ -14,6 +14,7 @@ import base64
 import hashlib
 import os
 import re
+from collections.abc import Iterable
 from functools import cache
 from pathlib import Path
 
@@ -39,26 +40,30 @@ BASE_HEADERS = {
 API_CSP = "default-src 'none'; frame-ancestors 'none'"
 
 
-@cache
-def page_csp(path: Path, mtime_ns: int) -> str:
-    """The CSP for one HTML file. Cached per file version (``mtime_ns`` busts it on rebuild)."""
-    del mtime_ns
-    html = path.read_text(encoding="utf-8")
-    script_src = " ".join(
-        [
-            "'self'",
-            *(
-                "'sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + "'"
-                for body in _INLINE_SCRIPT.findall(html)
-            ),
-        ]
-    )
+def inline_script_hashes(html: str) -> list[str]:
+    """CSP sources for each inline script in one HTML file, by SHA-256."""
+    return [
+        "'sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + "'"
+        for body in _INLINE_SCRIPT.findall(html)
+    ]
+
+
+def csp(script_hashes: Iterable[str]) -> str:
+    """A page CSP that allows the site's own scripts and exactly these inline ones."""
+    script_src = " ".join(["'self'", *script_hashes])
     return (
         f"default-src 'none'; script-src {script_src}; "
         "style-src 'self'; img-src 'self' data:; font-src 'self'; "
         "connect-src 'self'; manifest-src 'self'; "
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
+
+
+@cache
+def page_csp(path: Path, mtime_ns: int) -> str:
+    """The CSP for one HTML file. Cached per file version (``mtime_ns`` busts it on rebuild)."""
+    del mtime_ns
+    return csp(inline_script_hashes(path.read_text(encoding="utf-8")))
 
 
 class DashboardFiles(StaticFiles):

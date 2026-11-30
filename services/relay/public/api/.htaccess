@@ -1,0 +1,10 @@
+# The relay's front controller (docs/DEPLOYMENT.md). Every request under /api/ goes to index.php,
+# which answers JSON; nothing else in this folder is served. These rules replace the docroot's.
+RewriteEngine On
+# The API is never redirected to HTTPS: a request that came over plain HTTP is refused.
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ - [F]
+RewriteRule ^index\.php$ - [L]
+RewriteRule ^ index.php [L]
+
+Header always set Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
