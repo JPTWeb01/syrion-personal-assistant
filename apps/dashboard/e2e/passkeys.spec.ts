@@ -120,6 +120,18 @@ test("settings lists the passkey and won't revoke the only one", async () => {
   await expect(item.getByRole("button", { name: "Revoke" })).toBeDisabled();
 });
 
+test("settings explains how to set up the relay before any phone can pair", async () => {
+  await page.goto("/settings/");
+  await expect(page.getByRole("heading", { name: "Paired phones" })).toBeVisible();
+  await expect(page.getByText("The relay isn't set up.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pair a phone" })).toHaveCount(0);
+  const response = await page.request.post("/api/relay/pairing", {
+    headers: { origin: `http://localhost:${RUNTIME_PORT}` },
+    data: {},
+  });
+  expect(response.status()).toBe(503);
+});
+
 test("approvals ask a signed-out visitor to sign in", async ({ browser }) => {
   const stranger = await browser.newPage();
   await stranger.goto("/approvals/");

@@ -24,6 +24,9 @@ export type Conversation = Schemas["ConversationResponse"];
 export type ConversationDetail = Schemas["ConversationDetailResponse"];
 export type ChatMessage = Schemas["MessageResponse"];
 export type DeleteResponse = Schemas["DeleteResponse"];
+export type Pairing = Schemas["PairingResponse"];
+export type PairedDevice = Schemas["PairedResponse"];
+export type RelayDevice = Schemas["DeviceResponse"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -123,6 +126,15 @@ export const api = {
     request<DeleteResponse>("POST", `/api/chat/conversations/${encodeURIComponent(id)}/delete`),
   deleteAllConversations: () =>
     request<DeleteResponse>("POST", "/api/chat/conversations/delete-all", { confirm: true }),
+  pairing: () => request<Pairing>("GET", "/api/relay/pairing"),
+  startPairing: () => request<Pairing>("POST", "/api/relay/pairing"),
+  pairingOptions: () => request<{ options: unknown }>("POST", "/api/relay/pairing/options"),
+  confirmPairing: (code: string, credential: unknown) =>
+    request<PairedDevice>("POST", "/api/relay/pairing/confirm", { code, credential }),
+  cancelPairing: () => request<void>("POST", "/api/relay/pairing/cancel"),
+  relayDevices: () => request<RelayDevice[]>("GET", "/api/relay/devices"),
+  revokeRelayDevice: (id: string) =>
+    request<void>("POST", `/api/relay/devices/${encodeURIComponent(id)}/revoke`),
 };
 
 /** The chat WebSocket (ADR-0020). The browser sends the session cookie and its Origin. */
@@ -142,6 +154,18 @@ const MESSAGES: Record<string, string> = {
   last_passkey: "You can't revoke your only passkey here. Add another one first.",
   unauthenticated: "Your session ended. Sign in again.",
   not_found: "That passkey no longer exists or is already revoked.",
+};
+
+/** Refusals from the pairing endpoints. */
+const PAIRING_MESSAGES: Record<string, string> = {
+  relay_not_configured:
+    "The relay isn't set up. Run `syrion relay setup` and `syrion relay enable`, then restart.",
+  no_pairing: "No pairing is in progress. Start again.",
+  wrong_state: "The pairing moved on or expired. Start again.",
+  code_mismatch: "That code doesn't match the phone's. The pairing was cancelled for safety.",
+  verification_failed: "Your passkey couldn't be verified. Try confirming again.",
+  already_registered: "The phone's passkey is already registered.",
+  not_found: "That device is no longer paired.",
 };
 
 /** Refusals from the approval endpoints, which reuse some codes with another meaning. */
@@ -165,11 +189,15 @@ const STOP_MESSAGES: Record<string, string> = {
 };
 
 /** A sentence for the person, never the raw error. */
-export function describeError(error: unknown, context: "approval" | "stop" | null = null): string {
+export function describeError(
+  error: unknown,
+  context: "approval" | "stop" | "pairing" | null = null,
+): string {
   if (error instanceof ApiError) {
     const message =
       (context === "approval" && APPROVAL_MESSAGES[error.code]) ||
       (context === "stop" && STOP_MESSAGES[error.code]) ||
+      (context === "pairing" && PAIRING_MESSAGES[error.code]) ||
       MESSAGES[error.code];
     return message ?? `The runtime refused (${error.code}).`;
   }
