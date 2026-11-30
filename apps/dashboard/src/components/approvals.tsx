@@ -57,7 +57,7 @@ function itemOf(approval: Approval): ApprovalItem {
 }
 
 /** Seconds since the epoch, ticking once a second. */
-function useNow(): number {
+export function useNow(): number {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
@@ -74,7 +74,7 @@ function remaining(expiresAt: number, now: number): string {
   return `${minutes}:${seconds} left`;
 }
 
-function Countdown({ expiresAt, now }: { expiresAt: number; now: number }) {
+export function Countdown({ expiresAt, now }: { expiresAt: number; now: number }) {
   const left = expiresAt - now;
   return (
     <Badge tone={left <= 0 ? "danger" : left < 60 ? "warning" : "neutral"} className="tabular-nums">
@@ -97,7 +97,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** Every field the runtime hashed, so what is approved is what was read (SECURITY §3.2). */
-function ApprovalDetails({ approval }: { approval: Approval }) {
+export function ApprovalDetails({ approval }: { approval: Approval }) {
   return (
     <details className="group text-sm">
       <summary className="cursor-pointer font-medium underline-offset-4 hover:underline">

@@ -1,6 +1,7 @@
 "use client";
 
-import { Square, SendHorizontal, Trash2, Plus } from "lucide-react";
+import { startAuthentication } from "@simplewebauthn/browser";
+import { KeyRound, Plus, SendHorizontal, Square, Trash2, TriangleAlert, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -10,12 +11,18 @@ import {
   type KeyboardEvent,
 } from "react";
 
+import { ApprovalDetails, Countdown, useNow } from "@/components/approvals";
+import { usePasskeyReady } from "@/components/passkey-forms";
+import { useSession } from "@/components/session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardDescription } from "@/components/ui/card";
 import {
+  ApiError,
   api,
   chatSocketUrl,
   describeError,
+  type Approval,
   type ChatMessage,
   type Conversation,
   type SystemStatus,
@@ -44,7 +51,11 @@ type ServerFrame =
       error_code: string | null;
       detail: string;
     }
-  | { type: "error"; code: string };
+  | { type: "error"; code: string }
+  | { type: "approval_needed"; approval: Approval; context_messages: number };
+
+/** A cloud card waiting for the owner (ADR-0022). */
+type PendingCard = { approval: Approval; contextMessages: number };
 
 /** A message on screen. A reply being streamed has no seq yet. */
 type Shown = Omit<ChatMessage, "seq" | "created_at"> & { key: string };
@@ -63,17 +74,65 @@ const REFUSALS: Record<string, string> = {
   unauthenticated: "Your session ended. Sign in again.",
   invalid_frame: "The runtime didn't understand that message.",
   frame_too_large: "That message is too long.",
-  approval_required: "Cloud models need your approval for each message, which isn't built yet.",
+  approval_required: "Cloud models need your approval for each message.",
   not_configured: "That cloud provider has no API key. Set one with `syrion keys set` at the PC.",
   auth_failed: "The cloud provider refused its API key. Set a new one with `syrion keys set`.",
+  discarded: "Discarded. Nothing was sent.",
+  expired: "The approval expired before it was used. Nothing was sent.",
+  invalid_state: "That request wasn't approved, or was already used. Nothing was sent.",
+  provider_error: "The cloud provider answered with an error. It was not retried.",
+  timeout: "The provider took too long to answer. It was not retried.",
 };
+
+/** Codes that come with a sentence worth showing as it is. */
+const SAY_DETAIL = new Set([
+  "insufficient_resources",
+  "rate_limited",
+  "restricted",
+  "private_to_trainer",
+  "not_configured",
+]);
+
+/** Failures where the owner may want another model. Syrion never picks one by itself. */
+const ESCALATE = new Set([
+  "insufficient_resources",
+  "rate_limited",
+  "unavailable",
+  "circuit_open",
+  "timeout",
+  "provider_error",
+  "bad_response",
+  "model_missing",
+  "not_configured",
+  "auth_failed",
+]);
 
 function refusal(code: string, detail: string): string {
   // The guard's own sentence is the useful part: it names what is short and which models fit.
   if (code === "insufficient_resources" && detail) return `Not enough free memory: ${detail}`;
-  // It says which free limit ran out and when to try again; the owner picks what to do next.
-  if (code === "rate_limited" && detail) return detail;
+  // A rate limit says which free limit ran out and when to try again; a content refusal says
+  // which rule it broke, never quoting the text. The owner picks what to do next.
+  if (SAY_DETAIL.has(code) && detail) return detail;
   return REFUSALS[code] ?? (detail || `The runtime refused (${code}).`);
+}
+
+/** A model the owner could send to right now. */
+function usable(m: Model): boolean {
+  return m.cloud ? m.installed !== false : m.installed !== false && m.fits;
+}
+
+/** What to offer after a failure: other usable models, the likelier fix first, three at most. */
+function alternatives(models: Model[], failed: string, code: string): Model[] {
+  const others = models.filter((m) => m.name !== failed && usable(m));
+  // Not enough memory here: a cloud model is the likelier fix. A cloud failure: this PC is.
+  const cloudFirst = code === "insufficient_resources" || code === "model_missing";
+  return others
+    .sort((a, b) => Number(a.cloud !== cloudFirst) - Number(b.cloud !== cloudFirst))
+    .slice(0, 3);
+}
+
+function modelLabel(m: Model): string {
+  return m.cloud ? `${m.name} (cloud, needs approval)` : m.name;
 }
 
 function fromStored(m: ChatMessage): Shown {
@@ -106,14 +165,22 @@ function ModelPicker({
       >
         {!models && <option value="">Loading…</option>}
         {models?.map((m) => (
-          <option key={m.name} value={m.name}>
+          <option key={m.name} value={m.name} disabled={m.cloud && m.installed === false}>
             {m.name}
             {m.default ? " (default)" : ""}
-            {m.installed === false ? " – not installed" : m.fits ? "" : " – doesn't fit now"}
+            {m.cloud
+              ? m.installed === false
+                ? " – cloud, no API key"
+                : " – cloud, needs approval"
+              : m.installed === false
+                ? " – not installed"
+                : m.fits
+                  ? ""
+                  : " – doesn't fit now"}
           </option>
         ))}
       </select>
-      {chosen && !chosen.fits && (
+      {chosen && !chosen.cloud && !chosen.fits && (
         <span className="text-sm text-muted-foreground">{chosen.reason}</span>
       )}
     </div>
@@ -171,6 +238,183 @@ function MessageView({ message }: { message: Shown }) {
         )}
       </div>
     </li>
+  );
+}
+
+/** The ticks that shape a cloud request. Both are part of what the owner approves. */
+function CloudOptions({
+  model,
+  isPublic,
+  onPublic,
+  onlyNew,
+  onOnlyNew,
+  hasHistory,
+  disabled,
+}: {
+  model: Model;
+  isPublic: boolean;
+  onPublic: (value: boolean) => void;
+  onlyNew: boolean;
+  onOnlyNew: (value: boolean) => void;
+  hasHistory: boolean;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset className="space-y-2 rounded-md border p-3 text-sm">
+      <legend className="px-1 font-medium">Sending to {model.provider}</legend>
+      <p className="text-muted-foreground">
+        Each message to a cloud model shows you exactly what leaves this PC and waits for your
+        passkey.
+      </p>
+      <div className="flex items-start gap-2">
+        <input
+          id="chat-public"
+          type="checkbox"
+          className="mt-0.5 size-4 shrink-0"
+          checked={isPublic}
+          disabled={disabled}
+          onChange={(event) => onPublic(event.target.checked)}
+        />
+        <label htmlFor="chat-public">
+          This contains nothing private
+          <span className="block text-muted-foreground">
+            {model.free_tier_trains
+              ? `Required: ${model.provider}'s free tier may use requests to improve its products.`
+              : "Unticked, the request is marked PRIVATE on the approval card."}
+          </span>
+        </label>
+      </div>
+      {hasHistory && (
+        <div className="flex items-start gap-2">
+          <input
+            id="chat-only-new"
+            type="checkbox"
+            className="mt-0.5 size-4 shrink-0"
+            checked={onlyNew}
+            disabled={disabled}
+            onChange={(event) => onOnlyNew(event.target.checked)}
+          />
+          <label htmlFor="chat-only-new">
+            Send only this message
+            <span className="block text-muted-foreground">
+              Unticked, the earlier messages of this conversation go too, shown in full on the card.
+            </span>
+          </label>
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+type SentMessage = { role: string; content: string };
+
+/** One cloud request waiting for the owner: approve it with a passkey, or discard it. */
+function CloudCard({
+  card,
+  onApproved,
+  onDiscard,
+}: {
+  card: PendingCard;
+  onApproved: () => void;
+  onDiscard: () => void;
+}) {
+  const { refresh } = useSession();
+  const { ready, problem } = usePasskeyReady();
+  const now = useNow();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { approval, contextMessages } = card;
+  const expired = approval.expires_at <= now;
+  const sent = (approval.params.messages ?? []) as SentMessage[];
+  const classification = String(approval.params.classification ?? "PRIVATE");
+
+  async function approve() {
+    const items = [{ approval_id: approval.approval_id, operation_hash: approval.operation_hash }];
+    setBusy(true);
+    setError(null);
+    try {
+      // The passkey signs the runtime's own hash of this operation, not anything sent from here.
+      const { options } = await api.approvalOptions(items);
+      const credential = await startAuthentication({
+        optionsJSON: options as unknown as Parameters<typeof startAuthentication>[0]["optionsJSON"],
+      });
+      await api.approve(items, credential);
+      onApproved();
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) await refresh();
+      setError(describeError(caught, "approval"));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card
+      aria-labelledby="cloud-card-heading"
+      className="space-y-4 border-2 border-danger-foreground"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 id="cloud-card-heading" className="text-base font-semibold">
+          Send to <span className="font-mono">{approval.target}</span>?
+        </h3>
+        <Badge tone="danger">R2</Badge>
+        <Badge tone={classification === "PUBLIC" ? "neutral" : "warning"}>{classification}</Badge>
+        <Countdown expiresAt={approval.expires_at} now={now} />
+      </div>
+      <p className="flex items-start gap-2 rounded-md bg-danger p-3 text-sm text-danger-foreground">
+        <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span>{approval.risks}</span>
+      </p>
+      <dl className="space-y-1 text-sm">
+        <div>
+          <dt className="inline font-medium">What leaves this PC: </dt>
+          <dd className="inline">{approval.data_written_or_sent}</dd>
+        </div>
+        <div>
+          <dt className="inline font-medium">Where: </dt>
+          <dd className="inline">{approval.destination}</dd>
+        </div>
+        <div>
+          <dt className="inline font-medium">Cost: </dt>
+          <dd className="inline">{approval.expected_result}</dd>
+        </div>
+      </dl>
+      <section aria-label="The messages that would be sent" className="space-y-2">
+        <h4 className="text-sm font-medium">
+          {sent.length === 1
+            ? "The message that would be sent"
+            : `The ${sent.length} messages that would be sent (${contextMessages} earlier)`}
+        </h4>
+        <ol className="max-h-80 space-y-2 overflow-y-auto rounded-md border p-2">
+          {sent.map((m, index) => (
+            <li key={index} className="rounded-sm bg-muted px-2 py-1 text-sm">
+              <span className="text-xs font-medium text-muted-foreground">
+                {m.role === "user" ? "You" : "Syrion"}
+              </span>
+              <p className="break-words whitespace-pre-wrap">{m.content}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+      <ApprovalDetails approval={approval} />
+      {error && (
+        <p role="alert" className="text-sm text-danger-foreground">
+          {error}
+        </p>
+      )}
+      {problem && <CardDescription>{problem}</CardDescription>}
+      <div className="flex flex-wrap gap-2">
+        {!expired && (
+          <Button variant="danger" onClick={() => void approve()} disabled={!ready || busy}>
+            <KeyRound aria-hidden="true" />
+            {busy ? "Waiting for your passkey…" : "Approve and send with passkey"}
+          </Button>
+        )}
+        <Button variant="outline" onClick={onDiscard} disabled={busy}>
+          <X aria-hidden="true" />
+          Discard
+        </Button>
+      </div>
+    </Card>
   );
 }
 
@@ -264,8 +508,15 @@ export function Chat() {
   const [replying, setReplying] = useState(false);
   const replyingRef = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [card, setCard] = useState<PendingCard | null>(null);
+  const [isPublic, setIsPublic] = useState(false);
+  const [onlyNew, setOnlyNew] = useState(false);
+  const [offer, setOffer] = useState<Model[]>([]);
   const socket = useRef<WebSocket | null>(null);
   const pending = useRef<string>("");
+  const sentModel = useRef<string>("");
+  const modelsRef = useRef<Model[]>([]);
+  const cardRef = useRef<PendingCard | null>(null);
 
   const loadHistory = useCallback(() => {
     api
@@ -278,11 +529,10 @@ export function Chat() {
     api
       .systemStatus()
       .then((status) => {
-        // Cloud models need the owner's approval for each message, and the approval cards
-        // aren't built yet (ADR-0021), so the chat offers only the models on this PC.
-        const local = status.models.filter((m) => !m.cloud);
-        setModels(local);
-        setModel((current) => current || (local.find((m) => m.default)?.name ?? ""));
+        // Cloud models are offered too: each message to one needs the owner's approval (ADR-0022).
+        modelsRef.current = status.models;
+        setModels(status.models);
+        setModel((current) => current || (status.models.find((m) => m.default)?.name ?? ""));
       })
       .catch((error: unknown) => setNotice(describeError(error)));
     loadHistory();
@@ -296,7 +546,17 @@ export function Chat() {
           setMessages((list) => list.filter((m) => m.key !== "pending-user"));
           setDraft(pending.current);
           setReplying(false);
+          setCard(null);
           setNotice(refusal(frame.code, frame.detail));
+          // The owner chooses what happens next; nothing is sent elsewhere by itself.
+          setOffer(
+            ESCALATE.has(frame.code)
+              ? alternatives(modelsRef.current, sentModel.current, frame.code)
+              : [],
+          );
+          return;
+        case "approval_needed":
+          setCard({ approval: frame.approval, contextMessages: frame.context_messages });
           return;
         case "started":
           setConversationId(frame.conversation_id);
@@ -364,6 +624,12 @@ export function Chat() {
         if (socket.current === ws) socket.current = null;
         if (replyingRef.current)
           setNotice("The connection to the runtime closed. The reply was stopped.");
+        // The runtime cancels a card when the socket closes.
+        if (cardRef.current) {
+          setMessages((list) => list.filter((m) => m.key !== "pending-user"));
+          setDraft(pending.current);
+          setCard(null);
+        }
         setReplying(false);
         reject(new Error("closed"));
       };
@@ -375,13 +641,32 @@ export function Chat() {
     replyingRef.current = replying;
   }, [replying]);
 
+  useEffect(() => {
+    cardRef.current = card;
+  }, [card]);
+
   useEffect(() => () => socket.current?.close(), []);
 
-  const send = async (event?: FormEvent) => {
+  const chosen = models?.find((m) => m.name === model);
+  const isCloud = chosen?.cloud === true;
+  const hasHistory = conversationId !== null && messages.length > 0;
+  // Gemini's free tier may train on requests: it only gets what the owner marks as not private.
+  const needsPublic = isCloud && chosen?.free_tier_trains === true && !isPublic;
+
+  const send = async (event?: FormEvent, to: string = model) => {
     event?.preventDefault();
     const content = draft.trim();
     if (!content || replying) return;
+    const target = models?.find((m) => m.name === to);
+    if (target?.cloud && target.free_tier_trains && !isPublic) {
+      setNotice(
+        `${target.provider} only gets messages you mark "This contains nothing private". Tick it, or choose another model.`,
+      );
+      return;
+    }
     setNotice(null);
+    setOffer([]);
+    sentModel.current = to;
     pending.current = draft;
     setDraft("");
     setReplying(true);
@@ -403,8 +688,10 @@ export function Chat() {
         JSON.stringify({
           type: "send",
           content: draft,
-          model: model || null,
+          model: to || null,
           conversation_id: conversationId,
+          public: isPublic,
+          history: onlyNew ? "new" : "full",
         }),
       );
     } catch {
@@ -416,6 +703,18 @@ export function Chat() {
   };
 
   const stop = () => socket.current?.send(JSON.stringify({ type: "stop" }));
+
+  const decide = (type: "approved" | "discard") => {
+    if (!card) return;
+    socket.current?.send(JSON.stringify({ type, approval_id: card.approval.approval_id }));
+    setCard(null);
+  };
+
+  const tryWith = (name: string) => {
+    setModel(name);
+    setOffer([]);
+    void send(undefined, name);
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -442,6 +741,7 @@ export function Chat() {
     setConversationId(null);
     setMessages([]);
     setNotice(null);
+    setOffer([]);
   };
 
   const remove = (id: string) => {
@@ -492,12 +792,22 @@ export function Chat() {
         <h2 id="conversation-heading" className="sr-only">
           Conversation
         </h2>
-        <ModelPicker models={models} value={model} onChange={setModel} disabled={replying} />
+        <ModelPicker
+          models={models}
+          value={model}
+          onChange={(name) => {
+            setModel(name);
+            setOffer([]);
+          }}
+          disabled={replying}
+        />
 
         <ol aria-label="Messages" className="min-h-48 space-y-3">
           {messages.length === 0 && (
             <li className="text-sm text-muted-foreground">
-              Ask anything. Replies come from the model above, on this PC. Nothing leaves it.
+              {isCloud
+                ? "Ask anything. Each message to a cloud model waits for your approval first."
+                : "Ask anything. Replies come from the model above, on this PC. Nothing leaves it."}
             </li>
           )}
           {messages.map((m) => (
@@ -505,14 +815,50 @@ export function Chat() {
           ))}
         </ol>
 
+        {card && (
+          <CloudCard
+            key={card.approval.approval_id}
+            card={card}
+            onApproved={() => decide("approved")}
+            onDiscard={() => decide("discard")}
+          />
+        )}
+
         <div role="status" aria-live="polite" className="min-h-5 text-sm">
-          {replying && (
+          {replying && !card && (
             <span className="text-muted-foreground">
               {replyModel ? `Replying with ${replyModel}…` : "Sending…"}
             </span>
           )}
+          {replying && card && (
+            <span className="text-muted-foreground">
+              Waiting for your approval. Nothing is sent yet.
+            </span>
+          )}
           {notice && !replying && <span>{notice}</span>}
         </div>
+
+        {offer.length > 0 && !replying && (
+          <div role="group" aria-label="Try another model" className="flex flex-wrap gap-2">
+            {offer.map((m) => (
+              <Button key={m.name} variant="outline" onClick={() => tryWith(m.name)}>
+                Try {modelLabel(m)}
+              </Button>
+            ))}
+          </div>
+        )}
+
+        {isCloud && chosen && (
+          <CloudOptions
+            model={chosen}
+            isPublic={isPublic}
+            onPublic={setIsPublic}
+            onlyNew={onlyNew}
+            onOnlyNew={setOnlyNew}
+            hasHistory={hasHistory}
+            disabled={replying}
+          />
+        )}
 
         <form onSubmit={(event) => void send(event)} className="flex flex-col gap-2 sm:flex-row">
           <label htmlFor="chat-input" className="sr-only">
@@ -528,15 +874,15 @@ export function Chat() {
             placeholder="Message Syrion (Enter to send, Shift+Enter for a new line)"
             className="min-h-20 flex-1 resize-y rounded-md border bg-background px-3 py-2 text-sm"
           />
-          {replying ? (
+          {replying && card ? null : replying ? (
             <Button variant="danger" onClick={stop} className="sm:self-end">
               <Square aria-hidden="true" />
               Stop reply
             </Button>
           ) : (
-            <Button type="submit" disabled={!draft.trim()} className="sm:self-end">
+            <Button type="submit" disabled={!draft.trim() || needsPublic} className="sm:self-end">
               <SendHorizontal aria-hidden="true" />
-              Send
+              {isCloud ? "Review and send" : "Send"}
             </Button>
           )}
         </form>

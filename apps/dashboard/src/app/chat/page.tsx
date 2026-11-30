@@ -11,7 +11,7 @@ export default function ChatPage() {
     <>
       <PageHeader
         title="Chat"
-        description="Talk to a local model on this PC. You choose the model; Syrion never switches it for you. Conversations are kept until you delete them."
+        description="Talk to a model on this PC, or a cloud model after approving each message with your passkey. You choose the model; Syrion never switches it for you. Conversations are kept until you delete them."
       />
       <RequireSession what="your conversations">
         <Chat />
