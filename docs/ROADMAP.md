@@ -119,10 +119,13 @@ UI shows no fabricated metrics.
   code typed on the PC and a passkey for the phone, X25519/HKDF/AES-256-GCM envelopes, polling
   (off by default; `syrion relay setup|enable|disable`), remote chat, approvals, stop and status,
   and a Paired devices panel in the local dashboard (ADR-0025)
-- 5c: the browser side: WebCrypto keys, the pair page, the relay transport, the mobile experience
-- Transport abstraction in the dashboard (local WebSocket vs relay polling)
-- Dashboard integrity monitor (THREAT_MODEL T-03) and local-only R2 policy
-- GitHub Actions deploy to `syrion.josepaulotimbang.com`, the mobile experience, an offline-state UI
+- [x] 5c: the browser side, tested against a fake relay at phone size: one build that is local on
+  loopback and remote elsewhere, the `/pair` page (X25519 and a passkey per phone), a relay
+  transport in WebCrypto for chat, approvals, stop and status, only derived non-extractable keys
+  in IndexedDB, PC offline / relay unreachable / clock wrong / unpaired states, and crypto vectors
+  shared with the runtime (ADR-0026)
+- 5d: GitHub Actions deploy to `syrion.josepaulotimbang.com`, `.htaccess`, the dashboard integrity
+  monitor (THREAT_MODEL T-03) and local-only R2 policy
 
 **Exit:** S-12 passes; end-to-end remote chat and approval from a phone; relay load measured;
 T-03 reassessed.

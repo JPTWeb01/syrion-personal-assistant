@@ -292,6 +292,12 @@ most restrictive applicable class wins.
 - The relay stores ciphertext and minimal routing metadata only: direction, device, sequence,
   timestamp and size. The message type is inside the ciphertext. Envelopes live 15 minutes at most. Sequence numbers and timestamps
   prevent replay and reordering. Devices can be revoked one at a time.
+- **In the phone's browser (ADR-0026):** the X25519 private key is never stored; it lives in the
+  pair page's memory until pairing ends. IndexedDB keeps only the two derived AES-GCM keys as
+  non-extractable `CryptoKey`s, the device id, its label and the sequence counters. The pairing
+  secret is read from the URL fragment once and removed from the address bar and history. The
+  relay's CSRF token stays in memory; nothing goes in `localStorage`. A request the PC doesn't
+  answer in 60 seconds is reported as such, never retried elsewhere.
 
 ## 9. Emergency stop
 
@@ -476,7 +482,7 @@ Where each test is proved at the end of Phase 2 (paths under `services/runtime/t
 | S-09 | `gateway/test_stop.py` (`test_s09_*`, including a restart), `auth/test_stop_api.py` |
 | S-10 | Phase 2 part: file text that looks like an operation or approval creates and approves nothing (`tools/test_file_tools.py`, `test_s10_*`). Completed with agents and RAG in Phase 6 |
 | S-11 | Logs: `test_redaction.py`. Dashboard bundle: the CI step "No API keys in the bundle (S-11)". Repository: Gitleaks. Relay storage: Phase 5 |
-| S-12 | Phase 5. The relay side (5a): unknown devices, reused sequence numbers, malformed envelopes and clock skew are refused (`services/relay/tests/QueueTest.php`, `ContractTest.php`). The runtime side (5b), with a simulated phone: forged, altered, replayed, reordered, moved, stale and unknown-device envelopes and forged pairing requests are refused (`tests/relay/test_client.py`, `test_pairing.py`, `tests/test_relay_crypto.py`). The browser side comes in 5c |
+| S-12 | Phase 5. The relay side (5a): unknown devices, reused sequence numbers, malformed envelopes and clock skew are refused (`services/relay/tests/QueueTest.php`, `ContractTest.php`). The runtime side (5b), with a simulated phone: forged, altered, replayed, reordered, moved, stale and unknown-device envelopes and forged pairing requests are refused (`tests/relay/test_client.py`, `test_pairing.py`, `tests/test_relay_crypto.py`). The browser side (5c): the dashboard reproduces every value in the shared vectors (`e2e/relay-crypto.unit.spec.ts`), and pairing, sign-in, chat, approvals, stop, a revoked phone and an offline PC are tested at phone size against a fake relay (`e2e/remote.spec.ts`) |
 | S-13 | `gateway/test_security.py`, `tools/test_file_tools.py` (`test_s08_s13_*`) |
 | S-14 | `tools/test_file_tools.py` (`test_s14_*`), `tools/test_paths.py`; secrets in a cloud payload: `gateway/test_cloud.py` |
 | S-15 | `test_local_only.py` |
