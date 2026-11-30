@@ -1,0 +1,345 @@
+/**
+ * Test only: the relay's origin, faked inside Playwright (ADR-0026).
+ *
+ * `https://syrion.test` is served by `page.route`: the static export from `out/`, the relay's
+ * browser API kept in memory, and a simulated PC that pairs, opens the phone's envelopes and
+ * answers them, all with the same crypto module the dashboard uses. The real relay (PHP) and the
+ * real runtime have their own tests; the shared vectors prove the two crypto sides agree.
+ */
+import { existsSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+
+import type { Page, Route } from "@playwright/test";
+
+import {
+  PairingSecret,
+  b64url,
+  b64urlDecode,
+  deriveKeys,
+  deviceId,
+  newKeyPair,
+  openEnvelope,
+  seal,
+  type EnvelopeKeys,
+  type Message,
+} from "../src/lib/relay/crypto";
+
+export const ORIGIN = "https://syrion.test";
+const OUT = path.resolve(__dirname, "../out");
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".txt": "text/plain",
+  ".woff2": "font/woff2",
+};
+
+const now = () => Math.floor(Date.now() / 1000);
+
+export type Received = { type: string; [key: string]: unknown };
+
+export class FakeRelay {
+  readonly secret = crypto.getRandomValues(new Uint8Array(16));
+  readonly handle = crypto.getRandomValues(new Uint8Array(32));
+  /** What the phone sent the PC, opened. */
+  readonly received: Received[] = [];
+  approvals: Record<string, unknown>[] = [];
+  stopped: { stop_id: string; reason: string | null; engaged_at: number } | null = null;
+  /** The PC stops checking in: status is left as it was. */
+  pcOffline = false;
+  /** The relay forgot this phone, as after a revoke on the PC. */
+  revoked = false;
+  /** How old the PC's last status is, in seconds. */
+  statusAge = 0;
+
+  private pairing: { request: string; reply: string | null } | null = null;
+  private pairSecret: PairingSecret | null = null;
+  private credentialId: string | null = null;
+  private keys: EnvelopeKeys | null = null;
+  private device: string | null = null;
+  private lastIn = 0;
+  private outSeq = 0;
+  private statusSeq = 0;
+  private outbox: { id: number; envelope: unknown }[] = [];
+  private nextId = 1;
+  private status: unknown = null;
+  private signedIn = false;
+  private readonly csrf = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  code: string | null = null;
+
+  get fragment(): string {
+    return `${b64url(this.secret)}.${b64url(this.handle)}`;
+  }
+
+  async install(page: Page): Promise<void> {
+    this.pairSecret = await PairingSecret.from(this.secret);
+    await page.route(`${ORIGIN}/**`, (route) => this.handle_(route));
+  }
+
+  // -- the owner at the PC ---------------------------------------------------------------------
+
+  /** The owner typed the phone's code and confirmed with the PC's passkey. */
+  async confirm(): Promise<void> {
+    if (!this.pairing || !this.pairSecret) throw new Error("no pairing");
+    this.pairing.reply = await this.pairSecret.seal("reply", { v: 1, stage: "paired" });
+    await this.putStatus();
+  }
+
+  async putStatus(): Promise<void> {
+    if (!this.keys || !this.device) return;
+    this.status = await seal(this.keys, {
+      kind: "status",
+      device: this.device,
+      seq: ++this.statusSeq,
+      ts: now() - this.statusAge,
+      message: {
+        type: "status",
+        stopped: this.stopped !== null,
+        stop: this.stopped,
+        pending_approvals: this.approvals.length,
+      },
+    });
+  }
+
+  // -- serving ---------------------------------------------------------------------------------
+
+  private async handle_(route: Route) {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/")) return this.api(route, url);
+    let file = path.join(OUT, decodeURIComponent(url.pathname));
+    if (existsSync(file) && statSync(file).isDirectory()) file = path.join(file, "index.html");
+    else if (!path.extname(file) && existsSync(`${file}.html`)) file = `${file}.html`;
+    if (!file.startsWith(OUT) || !existsSync(file))
+      return route.fulfill({ status: 404, body: "not found" });
+    return route.fulfill({
+      status: 200,
+      body: readFileSync(file),
+      headers: { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" },
+    });
+  }
+
+  private json(route: Route, status: number, body: unknown) {
+    return route.fulfill({
+      status,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  }
+
+  private session() {
+    const at = now();
+    return {
+      passkey_id: "p".repeat(32),
+      created_at: at,
+      expires_at: at + 43_200,
+      idle_expires_at: at + 1800,
+      csrf_token: this.csrf,
+    };
+  }
+
+  private async api(route: Route, url: URL) {
+    const request = route.request();
+    const method = request.method();
+    const body = method === "POST" ? (request.postDataJSON() as Record<string, unknown>) : {};
+    const path_ = url.pathname;
+    const refuse = (status: number, error: string) => this.json(route, status, { error });
+
+    // Pairing needs no session: the sealed blobs are their own proof.
+    if (path_ === "/api/pair" && method === "POST") {
+      this.pairing = { request: String(body.request), reply: null };
+      await this.takePairRequest();
+      return this.json(route, 201, { expires_in: 600 });
+    }
+    if (path_ === "/api/pair" && method === "GET") {
+      if (!this.pairing || url.searchParams.get("id") !== this.pairSecret?.pairId)
+        return refuse(404, "not_found");
+      return this.json(route, 200, { reply: this.pairing.reply });
+    }
+
+    if (path_ === "/api/auth/login/options")
+      return this.json(route, 200, {
+        challenge_id: "c".repeat(32),
+        options: {
+          challenge: b64url(crypto.getRandomValues(new Uint8Array(32))),
+          rpId: "syrion.test",
+          timeout: 120_000,
+          userVerification: "required",
+          allowCredentials: [],
+        },
+      });
+    if (path_ === "/api/auth/login/verify") {
+      const credential = body.credential as { id?: unknown } | undefined;
+      if (!this.credentialId || credential?.id !== this.credentialId)
+        return refuse(400, "unknown_passkey");
+      this.signedIn = true;
+      return this.json(route, 200, this.session());
+    }
+
+    if (!this.signedIn) return refuse(401, "unauthenticated");
+    if (path_ === "/api/auth/session") return this.json(route, 200, this.session());
+    if (method === "POST" && request.headers()["x-csrf-token"] !== this.csrf)
+      return refuse(403, "csrf");
+    if (path_ === "/api/auth/logout") {
+      this.signedIn = false;
+      return route.fulfill({ status: 204 });
+    }
+
+    const device = method === "GET" ? url.searchParams.get("device") : body.device;
+    if (path_ === "/api/inbox") {
+      if (this.revoked) return refuse(403, "unknown_device");
+      await this.takeInbox((body.envelope ?? null) as Record<string, unknown>);
+      return this.json(route, 201, { id: this.nextId++ });
+    }
+    if (this.revoked || device !== this.device) return refuse(403, "unknown_device");
+    if (path_ === "/api/outbox" && method === "GET") {
+      const after = Number(url.searchParams.get("after") ?? 0);
+      return this.json(route, 200, {
+        envelopes: this.outbox.filter((item) => item.id > after),
+        more: false,
+      });
+    }
+    if (path_ === "/api/outbox/ack") {
+      const ids = new Set(body.ids as number[]);
+      const before = this.outbox.length;
+      this.outbox = this.outbox.filter((item) => !ids.has(item.id));
+      return this.json(route, 200, { deleted: before - this.outbox.length });
+    }
+    if (path_ === "/api/status") return this.json(route, 200, { envelope: this.status });
+    return refuse(404, "not_found");
+  }
+
+  // -- the simulated PC ------------------------------------------------------------------------
+
+  private async takePairRequest() {
+    if (!this.pairing || !this.pairSecret) return;
+    const request = await this.pairSecret.open("request", this.pairing.request);
+    const devicePublic = b64urlDecode(request.device_pub, 43);
+    const credential = request.credential as {
+      id: string;
+      response: { clientDataJSON: string };
+    };
+    // The passkey must have signed over the challenge bound to this phone's key.
+    const client = JSON.parse(
+      new TextDecoder().decode(b64urlDecode(credential.response.clientDataJSON)),
+    ) as {
+      challenge: string;
+      origin: string;
+    };
+    const expected = b64url(await this.pairSecret.registrationChallenge(devicePublic));
+    if (client.challenge !== expected || client.origin !== ORIGIN) {
+      this.pairing.reply = await this.pairSecret.seal("reply", { v: 1, stage: "refused" });
+      return;
+    }
+    const runtime = await newKeyPair();
+    this.device = await deviceId(devicePublic);
+    this.keys = await deriveKeys(runtime.privateKey, devicePublic, {
+      secret: this.secret,
+      device: this.device,
+    });
+    this.credentialId = credential.id;
+    this.code = await this.pairSecret.code(devicePublic, runtime.publicKey);
+    this.pairing.reply = await this.pairSecret.seal("reply", {
+      v: 1,
+      stage: "key",
+      runtime_pub: b64url(runtime.publicKey),
+      device: this.device,
+    });
+  }
+
+  private async send(message: Message) {
+    if (!this.keys || !this.device) return;
+    const envelope = await seal(this.keys, {
+      kind: "out",
+      device: this.device,
+      seq: ++this.outSeq,
+      ts: now(),
+      message,
+    });
+    this.outbox.push({ id: this.nextId++, envelope });
+  }
+
+  private async takeInbox(envelope: Record<string, unknown>) {
+    if (!this.keys) return;
+    const opened = await openEnvelope(this.keys, envelope, {
+      kind: "in",
+      afterSeq: this.lastIn,
+      now: now(),
+    });
+    this.lastIn = opened.seq;
+    const message = opened.message as Received;
+    this.received.push(message);
+    if (this.pcOffline) return;
+    if (message.type === "chat") return this.chat(message.frame as Received);
+    const rid = message.rid;
+    const ok = (data: Record<string, unknown> = {}) =>
+      this.send({ type: "result", rid, ok: true, ...data });
+    switch (message.type) {
+      case "approvals.list":
+        return ok({ approvals: this.approvals });
+      case "approvals.options":
+        return ok({
+          bundle: "b".repeat(64),
+          options: {
+            challenge: b64url(crypto.getRandomValues(new Uint8Array(32))),
+            rpId: "syrion.test",
+            timeout: 120_000,
+            userVerification: "required",
+            allowCredentials: [{ id: this.credentialId, type: "public-key" }],
+          },
+        });
+      case "approvals.approve": {
+        const items = message.items as { approval_id: string }[];
+        const ids = new Set(items.map((item) => item.approval_id));
+        this.approvals = this.approvals.filter((a) => !ids.has(String(a.approval_id)));
+        await this.putStatus();
+        return ok({ bundle: "b".repeat(64), approved: items.length });
+      }
+      case "approvals.deny":
+        this.approvals = this.approvals.filter((a) => a.approval_id !== message.approval_id);
+        await this.putStatus();
+        return ok();
+      case "stop.engage":
+        this.stopped = { stop_id: "s".repeat(32), reason: null, engaged_at: now() };
+        await this.putStatus();
+        return ok({ stop_id: this.stopped.stop_id, already_stopped: false, cancelled: 0 });
+      case "stop.resume.options":
+        return ok({
+          stop_id: this.stopped?.stop_id,
+          challenge: "r".repeat(64),
+          options: {
+            challenge: b64url(crypto.getRandomValues(new Uint8Array(32))),
+            rpId: "syrion.test",
+            timeout: 120_000,
+            userVerification: "required",
+            allowCredentials: [{ id: this.credentialId, type: "public-key" }],
+          },
+        });
+      case "stop.resume":
+        this.stopped = null;
+        await this.putStatus();
+        return ok({ resumed_by: "passkey:test" });
+      case "status.get":
+        await this.putStatus();
+        return ok();
+      default:
+        return this.send({ type: "result", rid, ok: false, error: "unknown_type" });
+    }
+  }
+
+  private async chat(frame: Received) {
+    if (frame.type !== "send") return;
+    await this.send({
+      type: "chat",
+      frames: [
+        { type: "started", conversation_id: "v".repeat(32), model: "qwen3:4b", seq: 2 },
+        { type: "delta", content: "Hello from your PC." },
+        { type: "done", status: "complete", seq: 2, error_code: null, detail: "" },
+      ],
+    });
+  }
+}

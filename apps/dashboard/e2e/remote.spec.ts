@@ -1,0 +1,206 @@
+/**
+ * The dashboard on the relay's origin, at phone size (ADR-0026). The relay and the PC are faked in
+ * `fake-relay.ts`; the page, its crypto and the passkeys are real (a CDP virtual authenticator).
+ */
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+import { FakeRelay, ORIGIN } from "./fake-relay";
+
+const NOW = Math.floor(Date.now() / 1000);
+
+async function addAuthenticator(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+}
+
+async function noAxeViolations(page: Page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+}
+
+async function setUp(page: Page): Promise<FakeRelay> {
+  const relay = new FakeRelay();
+  await relay.install(page);
+  await addAuthenticator(page);
+  return relay;
+}
+
+/** Scan the QR code, make the passkey, check the code, confirm on the PC. */
+async function pair(page: Page, relay: FakeRelay) {
+  await page.goto(`${ORIGIN}/pair/#${relay.fragment}`);
+  await expect(page).toHaveURL(`${ORIGIN}/pair/`); // the secret left the address bar
+  await page.getByLabel("Name for this phone").fill("Pixel");
+  await page.getByRole("button", { name: "Pair this phone" }).click();
+  await expect(page.getByText("Type this code on your PC")).toBeVisible();
+  const shown = await page.locator("p.font-mono").textContent();
+  expect(shown).toBe(relay.code);
+  await relay.confirm();
+  await expect(page.getByText("“Pixel” is paired")).toBeVisible();
+}
+
+async function signIn(page: Page) {
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Your PC", exact: true })).toBeVisible();
+}
+
+function approval(id: string) {
+  return {
+    approval_id: id.repeat(32),
+    operation_hash: "d".repeat(64),
+    agent_id: "files",
+    tool: "fs.write",
+    target: "notes/today.md",
+    params: { path: "notes/today.md" },
+    scope: "One file, written once.",
+    data_read: "Nothing.",
+    data_written_or_sent: "12 bytes to notes/today.md.",
+    destination: "This PC.",
+    expected_result: "The file exists.",
+    risks: "Overwrites the file.",
+    risk_tier: "R1",
+    reversible: true,
+    created_at: NOW,
+    expires_at: NOW + 3600,
+    provenance: { conversation_id: null, sources_read: [] },
+  };
+}
+
+test("pairing shows the code, then signs in to the PC online", async ({ page }) => {
+  const relay = await setUp(page);
+  relay.approvals = [approval("a")];
+  await page.goto(`${ORIGIN}/pair/#${relay.fragment}`);
+  await expect(page.getByLabel("Name for this phone")).toBeVisible();
+  await noAxeViolations(page);
+
+  await page.getByLabel("Name for this phone").fill("Pixel");
+  await page.getByRole("button", { name: "Pair this phone" }).click();
+  await expect(page.getByText("Type this code on your PC")).toBeVisible();
+  expect(await page.locator("p.font-mono").textContent()).toBe(relay.code);
+  await noAxeViolations(page);
+  await relay.confirm();
+  await expect(page.getByText("“Pixel” is paired")).toBeVisible();
+
+  await signIn(page);
+  await expect(page.getByText("PC online")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Approvals/ }).first()).toBeVisible();
+  // The phone's nav only has what works through the relay.
+  await expect(page.getByRole("link", { name: "Audit" })).toHaveCount(0);
+  await noAxeViolations(page);
+});
+
+test("a link without a valid secret says so", async ({ page }) => {
+  await setUp(page);
+  await page.goto(`${ORIGIN}/pair/#not-a-code`);
+  await expect(page.getByText("This link isn't a pairing code")).toBeVisible();
+  await noAxeViolations(page);
+});
+
+test("an unpaired phone is told to pair from the PC", async ({ page }) => {
+  await setUp(page);
+  await page.goto(`${ORIGIN}/`);
+  await expect(page.getByText("This phone isn't paired")).toBeVisible();
+  await page.goto(`${ORIGIN}/login/`);
+  await expect(page.getByText("Pair it from Settings on your PC's dashboard.")).toBeVisible();
+  await noAxeViolations(page);
+});
+
+test("approvals are listed and denied through the PC", async ({ page }) => {
+  const relay = await setUp(page);
+  relay.approvals = [approval("a")];
+  await pair(page, relay);
+  await signIn(page);
+
+  await page.goto(`${ORIGIN}/approvals/`);
+  await expect(page.getByText("notes/today.md").first()).toBeVisible();
+  await noAxeViolations(page);
+  await page.getByRole("button", { name: "Deny…" }).click();
+  await page.getByRole("button", { name: "Deny request" }).click();
+  await expect(page.getByText("Denied fs.write on notes/today.md.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Deny…" })).toHaveCount(0);
+  expect(relay.received.map((m) => m.type)).toContain("approvals.deny");
+  expect(relay.approvals).toEqual([]);
+});
+
+test("Stop engages the PC's emergency stop", async ({ page }) => {
+  const relay = await setUp(page);
+  await pair(page, relay);
+  await signIn(page);
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Emergency stop is on" })).toBeVisible();
+  expect(relay.received.map((m) => m.type)).toContain("stop.engage");
+  await noAxeViolations(page);
+});
+
+test("chat goes to the PC and its reply comes back", async ({ page }) => {
+  const relay = await setUp(page);
+  await pair(page, relay);
+  await signIn(page);
+
+  await page.goto(`${ORIGIN}/chat/`);
+  await expect(page.getByText("Saved chats are on your PC's dashboard")).toBeVisible();
+  await page.getByRole("textbox", { name: "Message" }).fill("Hi Syrion");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("Hello from your PC.")).toBeVisible();
+  const chat = relay.received.find((m) => m.type === "chat");
+  expect(chat?.frame).toMatchObject({ type: "send", content: "Hi Syrion" });
+  await noAxeViolations(page);
+});
+
+test("a PC that stopped checking in shows as offline", async ({ page }) => {
+  const relay = await setUp(page);
+  relay.statusAge = 600;
+  await pair(page, relay);
+  await signIn(page);
+  await expect(page.getByText("Your PC is offline")).toBeVisible();
+  await expect(page.getByText("PC offline")).toBeVisible();
+  await noAxeViolations(page);
+});
+
+test("a phone the PC revoked is told to forget and re-pair", async ({ page }) => {
+  const relay = await setUp(page);
+  await pair(page, relay);
+  await signIn(page);
+  relay.revoked = true;
+
+  await page.goto(`${ORIGIN}/approvals/`);
+  await expect(page.getByText("This phone was unpaired")).toBeVisible();
+  await page.getByRole("link", { name: "Open Settings" }).click();
+  await expect(page.getByText("Pixel")).toBeVisible();
+  await noAxeViolations(page);
+  await page.getByRole("button", { name: "Forget this phone" }).click();
+  await page
+    .getByRole("group", { name: "Confirm forgetting this phone" })
+    .getByRole("button", { name: "Forget this phone" })
+    .click();
+  await expect(page.getByText("Not paired.")).toBeVisible();
+});
+
+test("a signed-out session goes back to sign in", async ({ page }) => {
+  const relay = await setUp(page);
+  await pair(page, relay);
+  await signIn(page);
+  await page.getByRole("button", { name: /Sign out/ }).click();
+  await page.goto(`${ORIGIN}/approvals/`);
+  await expect(
+    page
+      .getByRole("button", { name: "Sign in" })
+      .or(page.getByRole("link", { name: "Sign in" }))
+      .first(),
+  ).toBeVisible();
+  expect(relay.received.filter((m) => m.type === "approvals.list")).toEqual([]);
+});
