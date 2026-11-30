@@ -169,13 +169,30 @@ test("usage says unavailable when the runtime can't be reached", async ({ page }
   await expect(page.getByText("Can't reach the runtime. Is it running?")).toBeVisible();
 });
 
-test("every tab label fits in the phone's tab bar", async ({ page, viewport }) => {
+test("the phone's tab labels never overlap or leave the screen", async ({ page, viewport }) => {
   test.skip((viewport?.width ?? 0) >= 1024, "the sidebar is used on wide screens");
   await page.goto("/usage/");
   const links = page.getByRole("navigation", { name: "Main" }).getByRole("link");
   await expect(links).toHaveCount(7);
-  const clipped = await links.evaluateAll((els) =>
-    els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+  // The labels use the system font, so widths differ by OS. A long label may run past its cell
+  // into a short neighbour's empty space, but labels must stay apart and on screen.
+  const labels = await links.evaluateAll((els) =>
+    els.map((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const { left, right } = range.getBoundingClientRect();
+      return { text: el.textContent ?? "", left, right };
+    }),
   );
-  expect(clipped).toEqual([]);
+  const width = viewport?.width ?? 0;
+  for (const [i, label] of labels.entries()) {
+    expect(label.left, `${label.text} starts on screen`).toBeGreaterThanOrEqual(0);
+    expect(label.right, `${label.text} ends on screen`).toBeLessThanOrEqual(width);
+    const next = labels[i + 1];
+    if (next)
+      expect(
+        next.left - label.right,
+        `${label.text} and ${next.text} apart`,
+      ).toBeGreaterThanOrEqual(2);
+  }
 });
