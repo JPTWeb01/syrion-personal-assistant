@@ -20,6 +20,7 @@ to AI assistants working in the repository as well.
 |---|---|---|
 | [uv](https://docs.astral.sh/uv/) | 0.13+ | Installs Python 3.13 itself |
 | Node.js | 24 (22 minimum) | npm workspaces; one lockfile at the root |
+| Docker | any recent | Only for the relay's tests; PHP and Composer run inside it |
 
 ## Setup
 
@@ -37,6 +38,7 @@ npx --prefix apps/dashboard playwright install chromium   # once, for e2e tests
 | Runtime: all checks | `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest` |
 | Dashboard: dev server | `npm run dashboard:dev` (root) |
 | Dashboard: all checks | `npm run format:check && npm run lint && npm run typecheck && npm run build && npx playwright test` (apps/dashboard) |
+| Relay: all checks | `docker compose -f compose.test.yaml run --rm --build test`, then `docker compose -f compose.test.yaml down -v` (services/relay) |
 | Contracts: after changing the API | `uv run python scripts/export_openapi.py` (services/runtime), then `npm run contracts:generate` (root). Commit both files. |
 
 To see live runtime data in `next dev`, start the runtime with
@@ -50,6 +52,7 @@ To see live runtime data in `next dev`, start the runtime with
 | Runtime | Ruff lint and format, mypy (strict), pytest (incl. Host/Origin, redaction and migration tests), pip-audit |
 | Contracts | Regenerates OpenAPI and TypeScript types; fails if they differ from the committed files |
 | Dashboard | npm audit, Prettier, ESLint, TypeScript, static build, Playwright + axe (WCAG 2.2 AA) at 360/768/1280/1920 px |
+| Relay | Composer audit, PHPStan (level 9), PHPUnit against a real database, on PHP 8.2/8.4 × MySQL 8.4/MariaDB 11.4 |
 | Secret scan | Gitleaks over the full history |
 | SBOM | SPDX bill of materials from the lockfiles, kept as a build artifact |
 

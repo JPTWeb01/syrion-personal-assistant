@@ -72,7 +72,7 @@ domains/josepaulotimbang.com/
    release and bundled into the runtime for the integrity monitor (THREAT_MODEL T-03).
 3. Rsync static files to `public_html/syrion/` and relay code to `syrion-relay/` over SSH on port
    65002 (retry on the known intermittent SSH timeouts).
-4. Run pending relay migrations (`php syrion-relay/bin/migrate`).
+4. Run pending relay migrations (`php syrion-relay/bin/relay migrate`).
 5. Smoke test: `/api/health`, security headers present.
 
 Secrets (`SSH_HOST`, `SSH_PORT`, `SSH_USER`, `SSH_KEY`, `DEPLOY_PATH`) are available only to the
@@ -80,8 +80,17 @@ deploy job on `main`, through a protected GitHub environment.
 
 ### Cron
 
-- Every 5 minutes: delete expired envelopes and sessions.
-- Daily: prune rate-limit counters; report relay table sizes.
+- Every 5 minutes (or Hostinger's shortest interval): `php syrion-relay/bin/relay purge`, which
+  deletes expired envelopes, status snapshots, challenges and sessions, and rate-limit counters
+  older than a day.
+- Daily: `php syrion-relay/bin/relay status` for row counts.
+
+### First setup (5d)
+
+Copy `config.example.php` to `syrion-relay/config.php` and fill in the database, origin, RP ID and
+a fresh `address_key`. Run `bin/relay migrate`, then `bin/relay token HASH` with the SHA-256 of the
+device token the runtime generates. The token itself never leaves the PC.
+[services/relay/README.md](../services/relay/README.md) lists every route, limit and error.
 
 ## 3. Local runtime (Phases 1–3, installer in Phase 10)
 

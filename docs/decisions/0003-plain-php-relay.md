@@ -20,3 +20,5 @@ thin front controller.
 ## Notes
 WebAuthn library candidates: `report-uri/passkeys-php` (maintained fork of `lbuchs/WebAuthn`, whose
 last release was in 2024) and `web-auth/webauthn-lib`. To be evaluated in Phase 5.
+
+**2026-11-30:** `report-uri/passkeys-php` chosen ([ADR-0024](0024-relay-design-and-webauthn-library.md)).
