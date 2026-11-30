@@ -55,6 +55,10 @@ export class FakeRelay {
   revoked = false;
   /** How old the PC's last status is, in seconds. */
   statusAge = 0;
+  /** The PC's integrity check of this site (ADR-0027): unverified, it refuses approve and resume. */
+  siteVerified = true;
+  /** Whether the PC lets a phone approve high-risk (R2) requests. Off by default. */
+  remoteR2 = false;
 
   private pairing: { request: string; reply: string | null } | null = null;
   private pairSecret: PairingSecret | null = null;
@@ -101,6 +105,8 @@ export class FakeRelay {
         stopped: this.stopped !== null,
         stop: this.stopped,
         pending_approvals: this.approvals.length,
+        site_verified: this.siteVerified,
+        remote_r2: this.remoteR2,
       },
     });
   }
@@ -278,6 +284,16 @@ export class FakeRelay {
     const rid = message.rid;
     const ok = (data: Record<string, unknown> = {}) =>
       this.send({ type: "result", rid, ok: true, ...data });
+    const refuse = (error: string) => this.send({ type: "result", rid, ok: false, error });
+    const gated = ["approvals.options", "approvals.approve", "stop.resume.options", "stop.resume"];
+    if (gated.includes(message.type) && !this.siteVerified) return refuse("site_unverified");
+    if (message.type === "approvals.options" || message.type === "approvals.approve") {
+      const ids = new Set((message.items as { approval_id: string }[]).map((i) => i.approval_id));
+      const highRisk = this.approvals.some(
+        (a) => ids.has(String(a.approval_id)) && a.risk_tier === "R2",
+      );
+      if (highRisk && !this.remoteR2) return refuse("local_only");
+    }
     switch (message.type) {
       case "approvals.list":
         return ok({ approvals: this.approvals });

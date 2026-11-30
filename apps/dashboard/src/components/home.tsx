@@ -2,6 +2,7 @@
 
 import { PendingApprovalsCount } from "@/components/approvals";
 import { PcSummary } from "@/components/pc-summary";
+import { RelaySiteWarning } from "@/components/relay-site";
 import { RuntimeStatus } from "@/components/runtime-status";
 import { RequireSession } from "@/components/session";
 import { SystemStatusPanel } from "@/components/system-status";
@@ -34,6 +35,9 @@ export function Home() {
     );
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="empty:hidden md:col-span-2 xl:col-span-3">
+        <RelaySiteWarning />
+      </div>
       <Card className="space-y-3">
         <CardTitle>Runtime</CardTitle>
         <RuntimeStatus />

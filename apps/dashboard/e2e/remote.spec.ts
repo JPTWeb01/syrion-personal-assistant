@@ -57,7 +57,7 @@ async function signIn(page: Page) {
   await expect(page.getByRole("heading", { name: "Your PC", exact: true })).toBeVisible();
 }
 
-function approval(id: string) {
+function approval(id: string, risk_tier: "R1" | "R2" = "R1") {
   return {
     approval_id: id.repeat(32),
     operation_hash: "d".repeat(64),
@@ -71,7 +71,7 @@ function approval(id: string) {
     destination: "This PC.",
     expected_result: "The file exists.",
     risks: "Overwrites the file.",
-    risk_tier: "R1",
+    risk_tier,
     reversible: true,
     created_at: NOW,
     expires_at: NOW + 3600,
@@ -133,6 +133,58 @@ test("approvals are listed and denied through the PC", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Deny…" })).toHaveCount(0);
   expect(relay.received.map((m) => m.type)).toContain("approvals.deny");
   expect(relay.approvals).toEqual([]);
+});
+
+test("an R1 request is approved from the phone with its passkey", async ({ page }) => {
+  const relay = await setUp(page);
+  relay.approvals = [approval("a")];
+  await pair(page, relay);
+  await signIn(page);
+
+  await page.goto(`${ORIGIN}/approvals/`);
+  await page.getByRole("button", { name: "Approve 1 with passkey" }).click();
+  await expect(page.getByText("Approved 1 request from files.")).toBeVisible();
+  expect(relay.received.map((m) => m.type)).toContain("approvals.approve");
+});
+
+test("a high-risk request is approved on the PC unless the PC allows phones", async ({ page }) => {
+  const relay = await setUp(page);
+  relay.approvals = [approval("a", "R2")];
+  await pair(page, relay);
+  await signIn(page);
+
+  await page.goto(`${ORIGIN}/approvals/`);
+  await expect(page.getByText("Approve this on your PC.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /with passkey/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Deny…" })).toBeVisible(); // deny still works
+  await noAxeViolations(page);
+
+  relay.remoteR2 = true;
+  await relay.putStatus();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Approve 1 with passkey" })).toBeVisible();
+});
+
+test("an unverified site pauses approve and resume, but deny and stop work", async ({ page }) => {
+  const relay = await setUp(page);
+  relay.siteVerified = false;
+  relay.approvals = [approval("a"), approval("b")];
+  await pair(page, relay);
+  await signIn(page);
+
+  await page.goto(`${ORIGIN}/approvals/`);
+  await expect(page.getByText("approving and resuming from this phone are paused")).toBeVisible();
+  await noAxeViolations(page);
+  await page.getByRole("button", { name: "Approve 2 with passkey" }).click();
+  await expect(page.getByText("Your PC hasn't confirmed this site")).toBeVisible();
+  expect(relay.received.map((m) => m.type)).not.toContain("approvals.approve");
+
+  await page.getByRole("button", { name: "Deny…" }).first().click();
+  await page.getByRole("button", { name: "Deny request" }).click();
+  await expect(page.getByText("Denied fs.write on notes/today.md.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Emergency stop is on" })).toBeVisible();
 });
 
 test("Stop engages the PC's emergency stop", async ({ page }) => {

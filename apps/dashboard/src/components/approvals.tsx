@@ -1,7 +1,7 @@
 "use client";
 
 import { startAuthentication } from "@simplewebauthn/browser";
-import { KeyRound, RefreshCw, TriangleAlert } from "lucide-react";
+import { KeyRound, Monitor, RefreshCw, ShieldAlert, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 
@@ -219,6 +219,10 @@ function ApprovalCard({
 }) {
   const { refresh } = useSession();
   const { ready, problem } = usePasskeyReady();
+  const remote = useMode() === "remote";
+  const view = useLinkView();
+  // Deny by default: a phone approves high-risk requests only if the PC says so (ADR-0027).
+  const pcOnly = remote && card.highRisk && view?.status?.remote_r2 !== true;
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(new Set());
   const [denying, setDenying] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -337,16 +341,41 @@ function ApprovalCard({
           {error}
         </p>
       )}
-      {problem && <CardDescription>{problem}</CardDescription>}
-      <Button
-        onClick={() => void approve()}
-        disabled={!ready || busy || selected.length === 0}
-        variant={card.highRisk ? "danger" : "primary"}
-      >
-        <KeyRound aria-hidden="true" />
-        {busy ? "Waiting for your passkey…" : `Approve ${selected.length} with passkey`}
-      </Button>
+      {pcOnly ? (
+        <p className="flex items-start gap-2 rounded-md border p-3 text-sm">
+          <Monitor aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            Approve this on your PC. High-risk requests can only be approved from your PC&apos;s
+            dashboard. You can still deny it here.
+          </span>
+        </p>
+      ) : (
+        <>
+          {problem && <CardDescription>{problem}</CardDescription>}
+          <Button
+            onClick={() => void approve()}
+            disabled={!ready || busy || selected.length === 0}
+            variant={card.highRisk ? "danger" : "primary"}
+          >
+            <KeyRound aria-hidden="true" />
+            {busy ? "Waiting for your passkey…" : `Approve ${selected.length} with passkey`}
+          </Button>
+        </>
+      )}
     </Card>
+  );
+}
+
+/** On a phone: the PC hasn't confirmed this site matches the release (ADR-0027, T-03). */
+export function SiteUnverified() {
+  return (
+    <p className="flex items-start gap-2 rounded-md bg-warning p-3 text-sm text-warning-foreground">
+      <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span>
+        Your PC hasn&apos;t confirmed this site is the version you deployed, so approving and
+        resuming from this phone are paused. Deny and the emergency stop still work.
+      </span>
+    </p>
   );
 }
 
@@ -357,6 +386,9 @@ export function ApprovalQueue() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const remote = useMode() === "remote";
+  const view = useLinkView();
+  const unverified = remote && view?.status?.site_verified === false;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -395,6 +427,7 @@ export function ApprovalQueue() {
           {loading ? "Loading…" : "Reload"}
         </Button>
       </div>
+      {unverified && <SiteUnverified />}
       {error && (
         <p role="alert" className="text-sm text-danger-foreground">
           {error}

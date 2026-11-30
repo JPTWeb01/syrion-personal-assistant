@@ -32,6 +32,7 @@ export type DeleteResponse = Schemas["DeleteResponse"];
 export type Pairing = Schemas["PairingResponse"];
 export type PairedDevice = Schemas["PairedResponse"];
 export type RelayDevice = Schemas["DeviceResponse"];
+export type RelaySite = Schemas["SiteResponse"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -129,6 +130,7 @@ const localApi = {
     request<PairedDevice>("POST", "/api/relay/pairing/confirm", { code, credential }),
   cancelPairing: () => request<void>("POST", "/api/relay/pairing/cancel"),
   relayDevices: () => request<RelayDevice[]>("GET", "/api/relay/devices"),
+  relaySite: () => request<RelaySite>("GET", "/api/relay/site"),
   revokeRelayDevice: (id: string) =>
     request<void>("POST", `/api/relay/devices/${encodeURIComponent(id)}/revoke`),
 };
@@ -201,6 +203,9 @@ const MESSAGES: Record<string, string> = {
   pc_only: "That's only on your PC's dashboard.",
   pc_offline:
     "Your PC didn't answer in time. If it comes back within 5 minutes it will still act on this.",
+  site_unverified:
+    "Your PC hasn't confirmed this site is the version you deployed, so it won't take approvals or resume from a phone. Deny and stop still work.",
+  local_only: "High-risk requests are approved on your PC. Open the dashboard there.",
   not_paired: "This phone isn't paired. Pair it from your PC's dashboard first.",
   unknown_device: "The relay doesn't know this phone any more. Pair it again from your PC.",
   not_found: "That passkey no longer exists or is already revoked.",
