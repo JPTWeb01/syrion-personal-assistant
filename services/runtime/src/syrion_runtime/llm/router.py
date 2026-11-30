@@ -85,6 +85,13 @@ class LLMRouter:
     def health(self) -> dict[str, ProviderHealth]:
         return {name: provider.health() for name, provider in self._providers.items()}
 
+    def provider_health(self, provider: str) -> ProviderHealth:
+        """One provider's health, e.g. whether a cloud provider has its API key."""
+        found = self._providers.get(provider)
+        if found is None:
+            return ProviderHealth(False, None, f"the {provider} provider is not configured")
+        return found.health()
+
     def breaker_state(self, provider: str) -> str:
         return self._breakers[provider].state
 
@@ -124,8 +131,8 @@ class LLMRouter:
             if self._cloud_gate is None:
                 raise LLMError(
                     "approval_required",
-                    f"sending to {spec.provider} needs your approval for this message, and "
-                    "approval cards for the cloud are not built yet",
+                    f"sending to {spec.provider} needs your approval for this message, given in "
+                    "the dashboard chat",
                 )
             self._cloud_gate(spec, request, approval)
         if self._guard is not None:  # raises insufficient_resources; never picks another model

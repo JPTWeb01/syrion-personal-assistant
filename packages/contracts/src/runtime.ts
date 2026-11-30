@@ -761,6 +761,8 @@ export interface components {
             default: boolean;
             /** Fits */
             fits: boolean;
+            /** Free Tier Trains */
+            free_tier_trains: boolean;
             /** Installed */
             installed: boolean | null;
             /** Loaded */

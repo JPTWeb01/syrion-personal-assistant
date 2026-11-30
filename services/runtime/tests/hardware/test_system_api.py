@@ -149,4 +149,6 @@ def test_cloud_models_show_their_key_state_and_use_nothing_here(
     assert not groq["default"]
     local = models[INSTRUCT_4B]
     assert (local["provider"], local["cloud"]) == ("ollama", False)
+    assert (groq["free_tier_trains"], gemini["free_tier_trains"]) == (False, True)
+    assert local["free_tier_trains"] is False
     assert "AIza" not in signed_in.get("/api/system/status").text

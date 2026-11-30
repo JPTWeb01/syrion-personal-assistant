@@ -116,7 +116,7 @@ def _items(body: SelectionRequest) -> list[ApprovalItem]:
     return [ApprovalItem(i.approval_id, i.operation_hash) for i in body.items]
 
 
-def _approval(pending: PendingApproval) -> ApprovalResponse:
+def approval_response(pending: PendingApproval) -> ApprovalResponse:
     op = pending.operation
     return ApprovalResponse(
         approval_id=pending.approval_id,
@@ -147,7 +147,7 @@ router = APIRouter(prefix="/api/approvals", responses=ERRORS)
 
 @router.get("", operation_id="listApprovals", response_model=list[ApprovalResponse])
 def list_approvals(_: CurrentSession, gateway: Gateway) -> list[ApprovalResponse]:
-    return [_approval(p) for p in gateway.list_pending()]
+    return [approval_response(p) for p in gateway.list_pending()]
 
 
 @router.post(

@@ -69,9 +69,9 @@ def _status(api: TestClient, pending: PendingApproval) -> ApprovalStatus:
 
 
 def test_the_runtime_gateway_can_approve_but_not_propose(api: TestClient) -> None:
-    # The file tools are registered for in-process agents, but nothing an HTTP client sends can
-    # create or run an operation.
-    assert sorted(_gateway(api)._registry.names()) == ["files.list", "files.read"]
+    # The tools are registered for in-process agents (the chat proposes cloud.chat itself, over
+    # its socket), but no HTTP route can create or run an operation.
+    assert sorted(_gateway(api)._registry.names()) == ["cloud.chat", "files.list", "files.read"]
     paths = [getattr(r, "path", "") for r in api.app.routes]
     assert not [p for p in paths if "propose" in p or "execute" in p or "consume" in p]
 

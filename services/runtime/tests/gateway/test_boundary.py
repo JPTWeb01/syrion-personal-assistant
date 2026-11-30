@@ -1,7 +1,9 @@
 """S-08, the bypass half: nothing reaches a tool except through the gateway (SECURITY §3, §15).
 
 A tool's executor is held only by the ToolRegistry inside PermissionGateway, and only
-PermissionGateway.execute calls it, after consuming an approval. These tests read the runtime's
+PermissionGateway.execute (or execute_stream, for cloud.chat) calls it, after consuming an approval.
+The one agent so far is the chat (ADR-0022): only chat/cloud.py may propose, run or cancel its own
+operations, and it can't approve them. These tests read the runtime's
 source, so a new caller fails here before it ships. The half about a subagent using its parent's
 approval is in test_security.py; Phase 7 repeats S-08 for every agent.
 """
@@ -23,7 +25,9 @@ GATEWAY = SOURCE / "gateway"
 # propose, consume, execute or mark an outcome.
 API_MAY_CALL = {"list_pending", "get", "bundle_challenge", "approve", "approve_bundle", "deny"}
 # The gateway methods that lead to a tool running, or that record that it ran.
-RUNS_A_TOOL = {"propose", "consume", "execute", "mark_executed", "mark_failed"}
+RUNS_A_TOOL = {"propose", "consume", "execute", "execute_stream", "mark_executed", "mark_failed"}
+# Agents, by module, and what each may ask of the gateway. The owner's approval stays in the API.
+AGENTS = {"chat/cloud.py": {"propose", "execute_stream", "cancel"}}
 
 
 def _modules() -> Iterator[tuple[Path, ast.Module]]:
@@ -59,7 +63,7 @@ def test_only_the_gateway_calls_a_tool_executor() -> None:
         for path, tree in _modules()
         for call in _calls(tree)
         if isinstance(call.func, ast.Attribute)
-        and call.func.attr in {"execute", "validate"}
+        and call.func.attr in {"execute", "validate", "stream"}
         and _name(call.func.value) in {"tool", "spec", "executor"}
     ]
     assert callers, "the gateway no longer calls tool.execute: update this test"
@@ -71,7 +75,7 @@ def test_the_registry_is_built_only_for_the_gateway() -> None:
         (path, call)
         for path, tree in _modules()
         for call in _calls(tree)
-        if _name(call.func) in {"ToolRegistry", "file_tools"}
+        if _name(call.func) in {"ToolRegistry", "file_tools", "cloud_tools"}
         # the gateway's own default is an empty registry, which can run nothing
         and not (path == GATEWAY / "service.py" and not call.args and not call.keywords)
     ]
@@ -96,8 +100,21 @@ def test_nothing_outside_the_gateway_proposes_consumes_or_executes() -> None:
         if isinstance(call.func, ast.Attribute)
         and call.func.attr in RUNS_A_TOOL
         and "gateway" in _name(call.func.value).lower()
+        and call.func.attr not in AGENTS.get(path.relative_to(SOURCE).as_posix(), set())
     ]
     assert callers == []
+
+
+@pytest.mark.parametrize("agent", sorted(AGENTS))
+def test_an_agent_asks_only_for_what_it_is_allowed(agent: str) -> None:
+    tree = ast.parse((SOURCE / agent).read_text(encoding="utf-8"))
+    used = {
+        call.func.attr
+        for call in _calls(tree)
+        if isinstance(call.func, ast.Attribute) and "gateway" in _name(call.func.value).lower()
+    }
+    assert used, f"{agent} no longer uses the gateway: update AGENTS"
+    assert used <= AGENTS[agent] | {"get"}, used - AGENTS[agent]
 
 
 @pytest.mark.parametrize("module", sorted((SOURCE / "api").glob("*.py")), ids=lambda p: p.name)

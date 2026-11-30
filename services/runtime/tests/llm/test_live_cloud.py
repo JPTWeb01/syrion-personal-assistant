@@ -3,7 +3,7 @@
 It reads the keys from this account's Credential Manager (``syrion keys set``) and never changes
 them. Each test sends only the fixed sentence below, never anything of the owner's, and asks for a
 few tokens, so it spends a tiny part of the free daily quota. It calls the providers directly: in
-the runtime the router refuses every cloud request until approval cards exist (Phase 4b).
+the runtime a cloud request needs the owner's approval card (ADR-0022).
 """
 
 from __future__ import annotations

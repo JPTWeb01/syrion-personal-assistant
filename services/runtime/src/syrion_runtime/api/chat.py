@@ -11,10 +11,22 @@ a worker thread. The Stop button, an emergency stop and closing the chat all end
 and keep what had arrived, marked "stopped"; the worker then closes the connection to Ollama as soon
 as its read returns, which may be after Ollama has finished loading the model.
 
+A cloud model (ADR-0022) needs the owner's approval for each message. A send to one makes a
+cloud.chat approval card with everything that would leave the PC and sends it as
+``approval_needed``; nothing is stored yet. The owner approves the card with a passkey through the
+approvals API, then sends ``approved``, or sends ``discard``. Only after the gateway has consumed
+the approval and the provider has started answering is the owner's message stored. A failure is
+reported, never answered by another provider: the dashboard offers the choices, each a new card.
+Closing the chat cancels a card still waiting.
+
 Protocol, one JSON object per text frame:
-  client  {"type": "send", "content": str, "model": str | null, "conversation_id": str | null}
+  client  {"type": "send", "content": str, "model": str | null, "conversation_id": str | null,
+           "public": bool, "history": "full" | "new"}     the last two matter for cloud models
+          {"type": "approved", "approval_id": str}        after the passkey approval
+          {"type": "discard", "approval_id": str}
           {"type": "stop"}
-  server  {"type": "refused", "code", "detail"}            nothing was stored or sent to a model
+  server  {"type": "refused", "code", "detail"}            nothing was stored
+          {"type": "approval_needed", "approval": {...}, "context_messages"}   a cloud card
           {"type": "started", "conversation_id", "model", "seq", "context_messages"}
           {"type": "delta", "content"}
           {"type": "tool_calls", "calls": [{"name", "arguments"}]}   shown only, never run
@@ -28,21 +40,25 @@ import asyncio
 import contextlib
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
+from syrion_runtime.api.approvals import approval_response
 from syrion_runtime.api.auth import COOKIE, ERRORS, SAME_ORIGIN, CurrentSession
 from syrion_runtime.auth import PasskeyAuth
+from syrion_runtime.chat.cloud import CloudChat, CloudProposal
 from syrion_runtime.chat.context import REPLY_TOKENS, build_context
 from syrion_runtime.chat.store import ChatStore, ChatStoreError, ConversationSummary, Message
-from syrion_runtime.gateway import EmergencyStops
+from syrion_runtime.gateway import EmergencyStops, GatewayError
 from syrion_runtime.llm.errors import LLMError
 from syrion_runtime.llm.factory import LocalAI
 from syrion_runtime.llm.types import MAX_MESSAGE_CHARS, ChatRequest, Chunk, ToolCall
+from syrion_runtime.tools.cloud import CloudRefused
 
 STOP_POLL_S = 0.5
 MAX_FRAME_CHARS = MAX_MESSAGE_CHARS + 4096
@@ -181,10 +197,38 @@ class SendFrame(BaseModel):
     content: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     model: str | None = Field(default=None, max_length=128)
     conversation_id: ConversationId | None = None
+    # Cloud models only: "This contains nothing private" ticked, and whether the earlier messages
+    # go too ("full") or only this one ("new").
+    public: bool = False
+    history: Literal["full", "new"] = "full"
+
+
+class CardFrame(BaseModel):
+    type: Literal["approved", "discard"]
+    approval_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 
 
 class StopFrame(BaseModel):
     type: Literal["stop"]
+
+
+@dataclass(frozen=True, slots=True)
+class _Card:
+    """A cloud card waiting for the owner, and the send it came from."""
+
+    proposal: CloudProposal
+    frame: SendFrame
+    model: str
+
+
+def _prepended(first: Chunk | None, rest: Generator[Chunk, None, Any]) -> Iterator[Chunk]:
+    """The cloud reply with its first chunk, already read, put back; closing it closes the rest."""
+    try:
+        if first is not None:
+            yield first
+            yield from rest
+    finally:
+        rest.close()
 
 
 Event = tuple[str, Any]
@@ -204,6 +248,7 @@ class ChatConnection:
         websocket: WebSocket,
         *,
         local_ai: LocalAI,
+        cloud: CloudChat,
         store: ChatStore,
         stops: EmergencyStops,
         auth: PasskeyAuth,
@@ -211,6 +256,8 @@ class ChatConnection:
     ) -> None:
         self._ws = websocket
         self._ai = local_ai
+        self._cloud = cloud
+        self._card: _Card | None = None
         self._store = store
         self._stops = stops
         self._auth = auth
@@ -232,6 +279,23 @@ class ChatConnection:
             reader.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await reader
+            card, self._card = self._card, None
+            if card is not None:
+                await self._discard(card, "chat closed", actor="runtime")
+
+    async def _discard(self, card: _Card, reason: str, *, actor: str = "owner") -> None:
+        try:
+            await asyncio.to_thread(self._discard_now, card, reason, actor)
+        except asyncio.CancelledError:
+            # The socket's task is being cancelled (the server closing it, or shutting down).
+            # Cancelling the wait can cancel the thread's job before it starts, so cancel the card
+            # here: a card never outlives its chat. If the thread did it, this finds it decided.
+            self._discard_now(card, reason, actor)
+            raise
+
+    def _discard_now(self, card: _Card, reason: str, actor: str) -> None:
+        with contextlib.suppress(GatewayError, ValueError):  # already decided or expired
+            self._cloud.discard(card.proposal.pending.approval_id, reason, actor=actor)
 
     async def _read(self) -> None:
         try:
@@ -259,15 +323,25 @@ class ChatConnection:
             if replying is not None:
                 replying.cancel.set()
             return True
-        if kind != "send":
+        if kind not in ("send", "approved", "discard"):
             await self._send({"type": "error", "code": "invalid_frame"})
             return True
         if replying is not None:
             await self._send({"type": "error", "code": "busy"})
             return True
         try:
-            frame = SendFrame.model_validate(data)
+            frame: SendFrame | CardFrame = (
+                SendFrame.model_validate(data) if kind == "send" else CardFrame.model_validate(data)
+            )
         except ValidationError:
+            await self._send({"type": "error", "code": "invalid_frame"})
+            return True
+        if isinstance(frame, SendFrame) and self._card is not None:
+            await self._send({"type": "error", "code": "busy"})  # decide the card first
+            return True
+        if isinstance(frame, CardFrame) and (
+            self._card is None or self._card.proposal.pending.approval_id != frame.approval_id
+        ):
             await self._send({"type": "error", "code": "invalid_frame"})
             return True
         # The socket can outlive the session: check it again for every message.
@@ -275,11 +349,22 @@ class ChatConnection:
             await self._send({"type": "error", "code": "unauthenticated"})
             await self._ws.close(code=1008)
             return False
+        if isinstance(frame, CardFrame):
+            card, self._card = self._card, None
+            if card is None:  # checked above; for the type checker
+                return True
+            if frame.type == "discard":
+                await self._discard(card, "discarded by owner")
+                await self._send({"type": "refused", "code": "discarded", "detail": ""})
+                return True
+            return await self._send_approved(card)
         return await self._reply(frame)
 
     async def _reply(self, frame: SendFrame) -> bool:
         if self._previous is not None and self._previous.thread is not None:
             await asyncio.wait({self._previous.thread})  # one reply from this chat at a time
+        if self._is_cloud(frame.model):
+            return await self._propose(frame)
         try:
             prepared = await asyncio.to_thread(self._prepare, frame)
         except LLMError as error:
@@ -288,7 +373,93 @@ class ChatConnection:
         except ChatStoreError as error:
             await self._send({"type": "refused", "code": error.code, "detail": ""})
             return True
-        stream, existing_id, model, context_messages = prepared
+        return await self._start(frame, *prepared)
+
+    def _is_cloud(self, model: str | None) -> bool:
+        try:
+            return self._ai.router.registry.get(model).cloud
+        except LLMError:
+            return False  # _prepare refuses it with unknown_model
+
+    async def _propose(self, frame: SendFrame) -> bool:
+        """Make the cloud card and show it; nothing is stored or sent yet."""
+        try:
+            card = await asyncio.to_thread(self._make_card, frame)
+        except (LLMError, CloudRefused) as error:
+            await self._send({"type": "refused", "code": error.code, "detail": error.detail})
+            return True
+        except (ChatStoreError, GatewayError) as error:
+            # A gateway refusal's detail can repeat a validator's words; only the code goes out.
+            await self._send({"type": "refused", "code": error.code, "detail": ""})
+            return True
+        self._card = card
+        await self._send(
+            {
+                "type": "approval_needed",
+                "approval": approval_response(card.proposal.pending).model_dump(mode="json"),
+                "context_messages": card.proposal.context_messages,
+            }
+        )
+        return True
+
+    def _make_card(self, frame: SendFrame) -> _Card:
+        router = self._ai.router
+        spec = router.registry.get(frame.model)
+        if self._stops.status() is not None:
+            raise LLMError("stopped", "the emergency stop is on; resume it in the dashboard")
+        health = router.provider_health(spec.provider)
+        if not health.ok:  # say so before the owner reads and approves a card for nothing
+            raise LLMError("not_configured", health.detail)
+        history: list[Message] = []
+        if frame.conversation_id is not None:
+            _, history = self._store.get(frame.conversation_id)
+        proposal = self._cloud.propose(
+            spec=spec,
+            history=history,
+            new_message=frame.content,
+            classification="PUBLIC" if frame.public else "PRIVATE",
+            history_mode=frame.history,
+            conversation_id=frame.conversation_id,
+        )
+        return _Card(proposal, frame, spec.name)
+
+    async def _send_approved(self, card: _Card) -> bool:
+        """Run the approved card. The first chunk is awaited before anything is stored."""
+        if self._previous is not None and self._previous.thread is not None:
+            await asyncio.wait({self._previous.thread})
+        stream = self._cloud.send(card.proposal.pending)
+        try:
+            first = await asyncio.to_thread(next, stream, None)
+        except (GatewayError, LLMError, CloudRefused) as error:
+            # Nothing was stored. An approval that can't be consumed was never sent; a provider
+            # failure was sent once and is recorded as cloud.transmitted. Either way the owner
+            # chooses what to do next.
+            detail = error.detail if isinstance(error, LLMError | CloudRefused) else ""
+            await self._send({"type": "refused", "code": error.code, "detail": detail})
+            await self._discard(card, "not sent")  # one that was never consumed
+            return True
+        except Exception as error:  # noqa: BLE001 - reported by type only
+            await self._send(
+                {"type": "refused", "code": "provider_error", "detail": type(error).__name__}
+            )
+            return True
+        return await self._start(
+            card.frame,
+            _prepended(first, stream),
+            card.frame.conversation_id,
+            card.model,
+            card.proposal.context_messages,
+        )
+
+    async def _start(
+        self,
+        frame: SendFrame,
+        stream: Iterator[Chunk],
+        existing_id: str | None,
+        model: str,
+        context_messages: int,
+    ) -> bool:
+        """Store the owner's message, say the reply started and follow it."""
         try:
             conversation_id, user_seq = await asyncio.to_thread(self._save_user, existing_id, frame)
         except ChatStoreError as error:
@@ -444,6 +615,7 @@ async def chat_socket(websocket: WebSocket) -> None:
     connection = ChatConnection(
         websocket,
         local_ai=app.state.local_ai,
+        cloud=app.state.cloud_chat,
         store=app.state.chat,
         stops=app.state.stops,
         auth=auth,

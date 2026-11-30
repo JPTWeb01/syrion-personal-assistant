@@ -29,7 +29,13 @@ from syrion_runtime.gateway.stop import (
     StopState,
     resume_challenge,
 )
-from syrion_runtime.gateway.tools import Executor, ParamValidator, ToolRegistry, ToolSpec
+from syrion_runtime.gateway.tools import (
+    Executor,
+    ParamValidator,
+    StreamExecutor,
+    ToolRegistry,
+    ToolSpec,
+)
 from syrion_runtime.gateway.verifier import ApprovalVerifier, RejectAllVerifier
 
 __all__ = [
@@ -57,6 +63,7 @@ __all__ = [
     "RiskTier",
     "StopError",
     "StopState",
+    "StreamExecutor",
     "ToolRegistry",
     "ToolSpec",
     "bundle_hash",

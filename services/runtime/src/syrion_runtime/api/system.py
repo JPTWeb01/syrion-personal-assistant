@@ -73,8 +73,10 @@ class ModelFit(BaseModel):
     role: str
     provider: str
     # A cloud model (ADR-0021) runs elsewhere: ``installed`` means its API key is set, and it
-    # always fits. Every request to one needs the owner's approval.
+    # always fits. Every request to one needs the owner's approval (ADR-0022), and a free tier
+    # that may train on requests only gets content the owner marks as containing nothing private.
     cloud: bool
+    free_tier_trains: bool
     default: bool
     installed: bool | None
     loaded: bool
@@ -156,6 +158,7 @@ def system_status(_: CurrentSession, local: Local) -> SystemStatusResponse:
                 role=m.spec.role,
                 provider=m.spec.provider,
                 cloud=m.spec.cloud,
+                free_tier_trains=m.spec.free_tier_trains,
                 default=m.default,
                 installed=m.installed,
                 loaded=fits[m.spec.name].loaded,

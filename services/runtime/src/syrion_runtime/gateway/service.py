@@ -20,7 +20,7 @@ import hmac
 import logging
 import re
 import secrets
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -526,6 +526,59 @@ class PermissionGateway:
             raise
         self.mark_executed(approval_id, sha256_hex(encoded), result_bytes=len(encoded))
         return result
+
+    def execute_stream(
+        self, approval_id: str, operation_hash: str, agent_id: str
+    ) -> Generator[Any, None, dict[str, Any]]:
+        """Like execute, for a tool that produces its result over time (ADR-0022).
+
+        Nothing happens until the first ``next``: then the approval is consumed and the frozen
+        operation validated again. The tool's items are passed through, and the summary it returns
+        is recorded by hash and size, as execute records a result. A failure is recorded with the
+        error's code and raised unchanged, so the caller can explain it. Closing the generator
+        early records the operation as failed with ``stopped``: whatever was sent stays sent.
+        """
+        operation = self.consume(approval_id, operation_hash, agent_id)
+        tool = self._registry.get(operation.tool)
+        try:
+            if self.stopped():
+                raise ExecutionError("stopped")
+            if tool is None or tool.stream is None:
+                raise ExecutionError("unknown_tool", operation.tool)
+            tool.validate(operation)
+            result = yield from tool.stream(operation)
+            encoded = canonical_bytes(result)
+        except GeneratorExit:
+            self.mark_failed(approval_id, "stopped")
+            raise
+        except Exception as error:
+            code = str(getattr(error, "code", "") or "tool_error")
+            self.mark_failed(approval_id, code[:MAX_REASON])
+            raise
+        self.mark_executed(approval_id, sha256_hex(encoded), result_bytes=len(encoded))
+        return result
+
+    def consumed_operation(self, operation_hash: str) -> OperationRequest | None:
+        """The frozen operation of a consumed approval that has not finished yet, or None.
+
+        Read-only. The LLM router's cloud gate uses it to check that a cloud request is exactly
+        what the owner approved, while execute_stream is running it.
+        """
+        if not _is_sha256_hex(operation_hash):
+            return None
+        with self._engine.begin() as connection:
+            row = connection.execute(
+                select(Approval.agent_id).where(
+                    Approval.operation_hash == operation_hash,
+                    Approval.status == ApprovalStatus.CONSUMED.value,
+                )
+            ).first()
+            if row is None:
+                return None
+            try:
+                return self._load_frozen(connection, operation_hash, row.agent_id)
+            except _IntegrityError:
+                return None
 
     def mark_executed(
         self, approval_id: str, result_hash: str, *, result_bytes: int | None = None
