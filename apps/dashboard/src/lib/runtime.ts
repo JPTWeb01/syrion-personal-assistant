@@ -17,6 +17,9 @@ export type StopStatus = Schemas["StopStatusResponse"];
 export type EngageResponse = Schemas["EngageResponse"];
 export type ResumeOptions = Schemas["ResumeOptionsResponse"];
 export type SystemStatus = Schemas["SystemStatusResponse"];
+export type CloudUsage = Schemas["CloudUsageResponse"];
+export type ModelUsage = Schemas["ModelUsageResponse"];
+export type UsageTotals = Schemas["UsageTotals"];
 export type Conversation = Schemas["ConversationResponse"];
 export type ConversationDetail = Schemas["ConversationDetailResponse"];
 export type ChatMessage = Schemas["MessageResponse"];
@@ -112,6 +115,7 @@ export const api = {
   resume: (stop_id: string, credential: unknown) =>
     request<void>("POST", "/api/stop/resume", { stop_id, credential }),
   systemStatus: () => request<SystemStatus>("GET", "/api/system/status"),
+  cloudUsage: () => request<CloudUsage>("GET", "/api/usage/cloud"),
   conversations: () => request<{ conversations: Conversation[] }>("GET", "/api/chat/conversations"),
   conversation: (id: string) =>
     request<ConversationDetail>("GET", `/api/chat/conversations/${encodeURIComponent(id)}`),

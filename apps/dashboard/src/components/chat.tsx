@@ -82,6 +82,9 @@ const REFUSALS: Record<string, string> = {
   invalid_state: "That request wasn't approved, or was already used. Nothing was sent.",
   provider_error: "The cloud provider answered with an error. It was not retried.",
   timeout: "The provider took too long to answer. It was not retried.",
+  daily_limit:
+    "That model's daily limit is used up. Change it with `syrion cloud limits` at the PC.",
+  spend_cap: "That model's spending cap would be passed. Nothing was sent.",
 };
 
 /** Codes that come with a sentence worth showing as it is. */
@@ -91,6 +94,8 @@ const SAY_DETAIL = new Set([
   "restricted",
   "private_to_trainer",
   "not_configured",
+  "daily_limit",
+  "spend_cap",
 ]);
 
 /** Failures where the owner may want another model. Syrion never picks one by itself. */
@@ -105,6 +110,8 @@ const ESCALATE = new Set([
   "model_missing",
   "not_configured",
   "auth_failed",
+  "daily_limit",
+  "spend_cap",
 ]);
 
 function refusal(code: string, detail: string): string {
