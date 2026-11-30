@@ -47,7 +47,7 @@ try {
             $pending = $migrator->pending();
             echo $pending === [] ? "Migrations: up to date.\n" : 'Migrations pending: ' . implode(', ', $pending) . ".\n";
             if ($pending === []) {
-                foreach (['owner_credentials', 'devices', 'sessions', 'envelopes', 'status_snapshots'] as $table) {
+                foreach (['owner_credentials', 'devices', 'sessions', 'envelopes', 'status_snapshots', 'pairings'] as $table) {
                     $count = $db->query("SELECT COUNT(*) FROM $table");
                     echo "$table: " . ($count === false ? '?' : $count->fetchColumn()) . "\n";
                 }

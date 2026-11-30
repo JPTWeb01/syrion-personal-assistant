@@ -22,7 +22,7 @@ final class MaintenanceTest extends RelayTestCase
         self::assertSame([], $migrator->migrate());
         $versions = $this->db->query('SELECT version, name FROM schema_migrations ORDER BY version');
         self::assertNotFalse($versions);
-        self::assertSame([['version' => '0001', 'name' => '0001_initial']], $versions->fetchAll(\PDO::FETCH_ASSOC));
+        self::assertSame([['version' => '0001', 'name' => '0001_initial'], ['version' => '0002', 'name' => '0002_pairings']], $versions->fetchAll(\PDO::FETCH_ASSOC));
     }
 
     public function testAFreshDatabaseMigratesFromNothing(): void
@@ -30,8 +30,8 @@ final class MaintenanceTest extends RelayTestCase
         self::dropAll($this->db);
         try {
             $migrator = new Migrator($this->db, dirname(__DIR__) . '/migrations', $this->clock);
-            self::assertSame(['0001'], $migrator->pending());
-            self::assertSame(['0001'], $migrator->migrate());
+            self::assertSame(['0001', '0002'], $migrator->pending());
+            self::assertSame(['0001', '0002'], $migrator->migrate());
             $tables = $this->db->query('SHOW TABLES');
             self::assertNotFalse($tables);
             $names = $tables->fetchAll(\PDO::FETCH_COLUMN);
