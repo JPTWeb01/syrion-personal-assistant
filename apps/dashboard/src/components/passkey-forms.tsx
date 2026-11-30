@@ -13,18 +13,20 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useSession } from "@/components/session";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { currentMode, useMode } from "@/lib/mode";
 import { api, describeError } from "@/lib/runtime";
 
 /** Only same-site paths: `next` must never send the owner to another origin after sign-in. */
 export function safeNext(value: string | null): string {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\"))
-    return "/audit/";
+    // The audit log is only on the PC's dashboard; on the relay's origin go home.
+    return currentMode() === "remote" ? "/" : "/audit/";
   return value;
 }
 
 /**
- * Whether this page can run a passkey ceremony. Passkeys are bound to `localhost`; on 127.0.0.1 the
- * browser refuses them. Until this has run (before hydration) the forms stay disabled, so an early
+ * Whether this page can run a passkey ceremony. On this PC passkeys are bound to `localhost`; on
+ * 127.0.0.1 the browser refuses them. On the relay's origin they need a secure (https) page. Until this has run (before hydration) the forms stay disabled, so an early
  * click can't submit the form natively and lose what was typed.
  */
 export function usePasskeyReady(): { ready: boolean; problem: string | null } {
@@ -36,7 +38,9 @@ export function usePasskeyReady(): { ready: boolean; problem: string | null } {
     // Reading browser-only facts after hydration.
     let problem: string | null = null;
     if (!browserSupportsWebAuthn()) problem = "This browser doesn't support passkeys.";
-    else if (window.location.hostname !== "localhost")
+    else if (currentMode() === "remote") {
+      if (!window.isSecureContext) problem = "Passkeys need this page to be opened over https.";
+    } else if (window.location.hostname !== "localhost")
       problem = `Passkeys only work at http://localhost:${window.location.port || "8765"}.`;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setState({ ready: problem === null, problem });
@@ -60,6 +64,7 @@ export function LoginForm() {
   const next = safeNext(useSearchParams().get("next"));
   const { refresh } = useSession();
   const { ready, problem: hostProblem } = usePasskeyReady();
+  const mode = useMode();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,13 +101,25 @@ export function LoginForm() {
         <KeyRound aria-hidden="true" />
         {busy ? "Waiting for your passkey…" : "Sign in"}
       </Button>
-      <CardDescription>
-        No passkey yet, or lost them all?{" "}
-        <Link href="/enroll/" className="font-medium text-foreground underline underline-offset-4">
-          Add one with a code from this PC
-        </Link>
-        .
-      </CardDescription>
+      {mode === "remote" ? (
+        <CardDescription>
+          Use the passkey this phone made when you paired it. Not paired yet?{" "}
+          <span className="font-medium text-foreground">
+            Pair it from Settings on your PC&apos;s dashboard.
+          </span>
+        </CardDescription>
+      ) : (
+        <CardDescription>
+          No passkey yet, or lost them all?{" "}
+          <Link
+            href="/enroll/"
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            Add one with a code from this PC
+          </Link>
+          .
+        </CardDescription>
+      )}
     </Card>
   );
 }

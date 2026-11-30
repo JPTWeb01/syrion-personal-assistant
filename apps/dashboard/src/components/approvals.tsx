@@ -11,6 +11,8 @@ import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { useMode } from "@/lib/mode";
+import { useLinkView } from "@/lib/relay/link";
 import { ApiError, api, describeError, type Approval, type ApprovalItem } from "@/lib/runtime";
 
 /** The runtime refuses bigger cards (ADR-0006); grouping here only keeps the screen honest. */
@@ -418,11 +420,15 @@ export function ApprovalQueue() {
 /** The count on the home page, for a signed-in owner only. */
 export function PendingApprovalsCount() {
   const { state } = useSession();
-  const [count, setCount] = useState<number | null>(null);
+  const [localCount, setCount] = useState<number | null>(null);
   const signedIn = state.kind === "signed-in";
+  const remote = useMode() === "remote";
+  // From a phone the PC's status snapshot already carries the count: no request needed.
+  const view = useLinkView();
+  const count = remote ? (view?.status?.pending_approvals ?? null) : localCount;
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn || remote) return;
     let cancelled = false;
     api
       .approvals()
@@ -431,7 +437,7 @@ export function PendingApprovalsCount() {
     return () => {
       cancelled = true;
     };
-  }, [signedIn]);
+  }, [signedIn, remote]);
 
   if (!signedIn)
     return (

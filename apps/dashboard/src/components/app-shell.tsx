@@ -5,17 +5,21 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { StopBanner, StopButton, StopProvider } from "@/components/emergency-stop";
+import { PcStatusBanner } from "@/components/pc-status";
 import { SessionMenu, SessionProvider } from "@/components/session";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { NAV_ITEMS, isActive } from "@/lib/nav";
+import { useMode } from "@/lib/mode";
+import { isActive, navItems } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
 /**
  * Responsive shell: a sidebar from the lg breakpoint, a bottom tab bar below it. Both render the
- * same NAV_ITEMS, so navigation is identical on phone, tablet and desktop.
+ * same items, so navigation is identical on phone, tablet and desktop. On the relay's origin only
+ * the pages that work there are listed.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const items = navItems(useMode());
 
   return (
     <SessionProvider>
@@ -34,7 +38,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
             <nav aria-label="Main" className="flex-1 px-3">
               <ul className="space-y-1">
-                {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+                {items.map(({ href, label, icon: Icon }) => {
                   const active = isActive(pathname, href);
                   return (
                     <li key={href}>
@@ -69,6 +73,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <ThemeToggle />
               </div>
             </header>
+            <PcStatusBanner />
             <StopBanner />
 
             <main
@@ -84,8 +89,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-label="Main"
             className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
           >
-            <ul className="grid grid-cols-7">
-              {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+            <ul className={cn("grid", items.length === 4 ? "grid-cols-4" : "grid-cols-7")}>
+              {items.map(({ href, label, icon: Icon }) => {
                 const active = isActive(pathname, href);
                 return (
                   <li key={href}>
