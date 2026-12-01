@@ -148,10 +148,20 @@ T-03 reassessed.
 
 ## Phase 6: Obsidian (v0.6)
 
-- Vault configuration and folder allowlist, classification rules
-- Tools: search, read, create, edit (with diff and backup), all through the gateway
-- Indexing (parsing, chunking, local embeddings, metadata), RAG with citations and classification
-  filtering
+Split into four parts by [ADR-0029](decisions/0029-obsidian-vault-and-note-tools.md): one short
+note per project in the vault is the source of truth, code repositories are never indexed, and each
+source has its own switch.
+
+- [x] Part 6a (2026-12-01): `syrion vault set/show/clear`, note classification (folder,
+  frontmatter, secret patterns), the R0 tools `obsidian.search` and `obsidian.read_note`, the notes
+  agent and the dashboard's Notes page, Settings → Sources and `syrion sources` (vault, Groq,
+  Gemini), S-10 and S-14 tests on vault content
+- [ ] Part 6b: create and edit notes (R1, full content or diff, backup, hash check against
+  Syncthing changes), the project template, refreshing a project note from its repository
+- [ ] Part 6c: `syrion import chats` for ChatGPT and Claude exports into `05_Archive\AI Chats`,
+  with their switches off by default
+- [ ] Part 6d: local index and embeddings over the sources that are on, answers with citations,
+  local model first; the code projects switch
 
 **Exit:** S-10 and S-14 pass on vault content; RAG answers cite their sources.
 
