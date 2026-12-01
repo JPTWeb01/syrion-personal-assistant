@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from syrion_runtime.api.auth import ERRORS, CurrentSession
 from syrion_runtime.hardware import Unavailable
 from syrion_runtime.llm.factory import LocalAI
+from syrion_runtime.sources import SOURCES, Sources
 
 
 class CpuReading(BaseModel):
@@ -82,6 +83,8 @@ class ModelFit(BaseModel):
     loaded: bool
     fits: bool
     reason: str
+    # A cloud provider switched off in Settings -> Sources (ADR-0029); the chat hides its models.
+    switched_off: bool = False
 
 
 class SystemStatusResponse(BaseModel):
@@ -92,6 +95,11 @@ class SystemStatusResponse(BaseModel):
     gpu: GpuReading
     ollama: OllamaStatus
     models: list[ModelFit]
+
+
+def _provider_on(request: Request, provider: str) -> bool:
+    sources: Sources | None = getattr(request.app.state, "sources", None)
+    return sources is not None and provider in SOURCES and sources.enabled(provider)
 
 
 def _local_ai(request: Request) -> LocalAI:
@@ -105,7 +113,7 @@ router = APIRouter(prefix="/api/system", responses=ERRORS)
 
 
 @router.get("/status", operation_id="getSystemStatus", response_model=SystemStatusResponse)
-def system_status(_: CurrentSession, local: Local) -> SystemStatusResponse:
+def system_status(request: Request, _: CurrentSession, local: Local) -> SystemStatusResponse:
     snapshot = local.monitor.snapshot()
     cpu, memory, disk, gpus = snapshot.cpu, snapshot.memory, snapshot.disk, snapshot.gpus
     health = local.router.health()["ollama"]
@@ -164,6 +172,7 @@ def system_status(_: CurrentSession, local: Local) -> SystemStatusResponse:
                 loaded=fits[m.spec.name].loaded,
                 fits=fits[m.spec.name].ok,
                 reason=fits[m.spec.name].reason,
+                switched_off=m.spec.cloud and not _provider_on(request, m.spec.provider),
             )
             for m in local.router.models()
         ],

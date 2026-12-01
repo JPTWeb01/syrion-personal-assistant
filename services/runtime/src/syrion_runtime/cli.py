@@ -62,9 +62,11 @@ from syrion_runtime.relay_client import config as relay_config
 from syrion_runtime.relay_client.devices import DeviceError, DeviceStore
 from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor, SiteState
 from syrion_runtime.settings import Settings, get_settings
+from syrion_runtime.sources import SourceError, Sources
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger, Limits, money
 from syrion_runtime.tools.roots import Classification, RootError, RootStore
+from syrion_runtime.tools.vault import VaultError, VaultStore
 
 EXIT_OK = 0
 EXIT_BROKEN = 1
@@ -218,6 +220,75 @@ def roots_remove(settings: Settings, root_id: str) -> int:
     print(f"Removed {root.classification.value.upper()} root {root.id}")
     print(f"  {root.path}")
     print("Approvals already granted inside it will fail when they run.")
+    return EXIT_OK
+
+
+@contextmanager
+def _vault_stores(settings: Settings) -> Iterator[tuple[VaultStore, Sources]]:
+    with _engine(settings) as engine:
+        roots = RootStore(engine, protected=[settings.data_dir])
+        yield VaultStore(engine, roots), Sources(engine)
+
+
+def vault_set(settings: Settings, path: str) -> int:
+    with _vault_stores(settings) as (vaults, _):
+        try:
+            vault, added = vaults.set(path)
+        except VaultError as error:
+            print(f"Vault not set ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    print("Vault set:")
+    print(f"  {vault.path}")
+    for root in added:
+        print(f"Added {root.classification.value.upper()} root {root.id}  {root.path}")
+    if not added:
+        print("Its roots were already in place.")
+    print("Notes inside 99_Restricted, or marked `classification: restricted`, are never shown.")
+    print("Each search or note opened from the Notes page still needs your approval.")
+    return EXIT_OK
+
+
+def vault_show(settings: Settings) -> int:
+    with _vault_stores(settings) as (vaults, sources):
+        vault = vaults.get()
+        on = sources.enabled("vault")
+    if vault is None:
+        print("No vault set. Run `syrion vault set PATH` with your Obsidian vault's folder.")
+        return EXIT_OK
+    print(f"Vault: {vault.path}")
+    print(f"Vault notes source: {'on' if on else 'off'}")
+    return EXIT_OK
+
+
+def vault_clear(settings: Settings) -> int:
+    with _vault_stores(settings) as (vaults, _):
+        cleared = vaults.clear()
+    if not cleared:
+        print("No vault was set.")
+        return EXIT_OK
+    print("Vault cleared. The note tools refuse until a vault is set again.")
+    print("Its roots stay; remove them with `syrion roots list` and `syrion roots remove ID`.")
+    return EXIT_OK
+
+
+def sources_list(settings: Settings) -> int:
+    with _vault_stores(settings) as (_, sources):
+        states = sources.states()
+    for state in states:
+        mark = "on " if state.enabled else "off"
+        print(f"{mark}  {state.info.name:<8}  {state.info.label}: {state.info.description}")
+    return EXIT_OK
+
+
+def sources_switch(settings: Settings, name: str, *, on: bool) -> int:
+    with _vault_stores(settings) as (_, sources):
+        try:
+            changed = sources.enable_at_pc(name) if on else sources.disable(name, actor="owner")
+        except SourceError as error:
+            print(f"Not changed ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    state = "on" if on else "off"
+    print(f"{name} switched {state}." if changed else f"{name} was already {state}.")
     return EXIT_OK
 
 
@@ -897,6 +968,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     remove = roots_commands.add_parser("remove", help="stop using a root")
     remove.add_argument("root_id", help="the id shown by `syrion roots list`")
+    vault = commands.add_parser("vault", help="the Obsidian vault the note tools read")
+    vault_commands = vault.add_subparsers(dest="vault_command", required=True)
+    vault_set_command = vault_commands.add_parser("set", help="use this folder as the vault")
+    vault_set_command.add_argument("path", help=r"the vault's folder, such as C:\Vault")
+    vault_commands.add_parser("show", help="show the vault and whether its source is on")
+    vault_commands.add_parser("clear", help="forget the vault (its roots stay)")
+    sources = commands.add_parser("sources", help="switch the vault and cloud providers on or off")
+    sources_commands = sources.add_subparsers(dest="sources_command")
+    sources_commands.add_parser("list", help="show each source and whether it is on")
+    for state in ("on", "off"):
+        switch = sources_commands.add_parser(state, help=f"switch a source {state}")
+        switch.add_argument("name", help="vault, groq or gemini")
     stop_command = commands.add_parser(
         "stop", help="emergency stop: cancel pending work and refuse new operations"
     )
@@ -981,6 +1064,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             return roots_list(settings, as_json=args.json)
         if args.roots_command == "remove":
             return roots_remove(settings, args.root_id)
+    if args.command == "vault":
+        settings = get_settings()
+        if args.vault_command == "set":
+            return vault_set(settings, args.path)
+        if args.vault_command == "show":
+            return vault_show(settings)
+        if args.vault_command == "clear":
+            return vault_clear(settings)
+    if args.command == "sources":
+        settings = get_settings()
+        if args.sources_command in (None, "list"):
+            return sources_list(settings)
+        return sources_switch(settings, args.name, on=args.sources_command == "on")
     if args.command == "stop":
         return stop(get_settings(), args.reason)
     if args.command == "status":

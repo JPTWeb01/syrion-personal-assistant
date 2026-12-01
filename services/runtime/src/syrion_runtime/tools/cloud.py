@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 import threading
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import TYPE_CHECKING, Any, Literal
 
 from syrion_runtime.gateway import (
@@ -53,6 +53,7 @@ CloudCode = Literal[
     "unavailable",
     "daily_limit",  # Syrion's limit for the model in the last 24 hours is reached (ADR-0023)
     "spend_cap",  # the request could take this month's charges past the model's cap
+    "source_off",  # the provider is switched off in Settings -> Sources (ADR-0029)
 ]
 
 _PARAM_KEYS = frozenset(
@@ -144,7 +145,10 @@ class CloudLink:
     request is refused.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, enabled: Callable[[str], bool] | None = None) -> None:
+        # Whether a provider's source switch is on (ADR-0029); checked at proposal and again
+        # before sending.
+        self._enabled = enabled
         self._registry: ModelRegistry | None = None
         self._router: LLMRouter | None = None
         self._gateway: PermissionGateway | None = None
@@ -180,6 +184,8 @@ class CloudLink:
             raise CloudRefused("invalid_params", "the model is not registered") from None
         if not spec.cloud or spec.provider != provider:
             raise CloudRefused("invalid_params", "the model is not a cloud model of that provider")
+        if self._enabled is not None and not self._enabled(provider):
+            raise CloudRefused("source_off", f"{provider} is switched off in Settings")
         if operation.target != f"{provider}/{model}":
             raise CloudRefused("invalid_params", "the target must be provider/model")
         messages = params["messages"]

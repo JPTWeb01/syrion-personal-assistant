@@ -83,11 +83,13 @@ class Setup:
     gemini: FakeCloud
     engine: Engine
     usage: CloudUsageLedger
+    switches: dict[str, bool]
 
 
 @pytest.fixture
 def cloud(engine: Engine, verifier: FakeVerifier, clock: FakeClock) -> Setup:
-    link = CloudLink()
+    switches = {"groq": True, "gemini": True}  # Settings -> Sources (ADR-0029)
+    link = CloudLink(switches.__getitem__)
     gateway = PermissionGateway(
         engine, registry=ToolRegistry(cloud_tools(link)), verifier=verifier, clock=clock
     )
@@ -100,7 +102,8 @@ def cloud(engine: Engine, verifier: FakeVerifier, clock: FakeClock) -> Setup:
     )
     usage = CloudUsageLedger(engine, router.registry, clock=lambda: clock().timestamp())
     link.attach(router=router, gateway=gateway, usage=usage)
-    return Setup(gateway, router, CloudChat(gateway, engine, usage), groq, gemini, engine, usage)
+    chat = CloudChat(gateway, engine, usage, enabled=switches.__getitem__)
+    return Setup(gateway, router, chat, groq, gemini, engine, usage, switches)
 
 
 def _history(*texts: str) -> list[Message]:
@@ -490,3 +493,26 @@ def test_s04_a_limit_reached_after_approval_sends_nothing_anywhere(cloud: Setup)
     assert record.status is ApprovalStatus.FAILED
     with pytest.raises(ApprovalError, match="invalid_state"):  # the approval is spent
         next(cloud.chat.send(proposal.pending))
+
+
+def test_a_switched_off_provider_gets_no_card(cloud: Setup) -> None:
+    cloud.switches["groq"] = False
+    with pytest.raises(CloudRefused) as refused:
+        _propose(cloud)
+    assert refused.value.code == "source_off"
+    assert cloud.gateway.list_pending() == []
+    _propose(cloud, model=GEMINI, classification="PUBLIC")  # the other provider is unaffected
+
+
+def test_switching_off_after_approval_sends_nothing(cloud: Setup) -> None:
+    proposal = _propose(cloud)
+    _approve(cloud, proposal)
+    cloud.switches["groq"] = False
+    with pytest.raises(CloudRefused) as refused:
+        list(cloud.chat.send(proposal.pending))
+    assert refused.value.code == "source_off"
+    assert cloud.groq.requests == []
+    assert cloud.gemini.requests == []  # never rerouted
+    (event,) = _events(cloud.engine, "cloud.")
+    assert (event.data["outcome"], event.data["code"]) == ("error", "source_off")
+    assert event.data["prompt_tokens"] == 0

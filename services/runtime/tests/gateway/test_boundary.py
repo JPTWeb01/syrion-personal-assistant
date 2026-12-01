@@ -2,10 +2,10 @@
 
 A tool's executor is held only by the ToolRegistry inside PermissionGateway, and only
 PermissionGateway.execute (or execute_stream, for cloud.chat) calls it, after consuming an approval.
-The one agent so far is the chat (ADR-0022): only chat/cloud.py may propose, run or cancel its own
-operations, and it can't approve them. These tests read the runtime's
-source, so a new caller fails here before it ships. The half about a subagent using its parent's
-approval is in test_security.py; Phase 7 repeats S-08 for every agent.
+The agents so far are the chat (ADR-0022) and the notes agent (ADR-0029): only chat/cloud.py and
+notes_agent.py may propose, run or cancel their own operations, and neither can approve them. These
+tests read the runtime's source, so a new caller fails here before it ships. The half about a
+subagent using its parent's approval is in test_security.py; Phase 7 repeats S-08 for every agent.
 """
 
 from __future__ import annotations
@@ -27,7 +27,10 @@ API_MAY_CALL = {"list_pending", "get", "bundle_challenge", "approve", "approve_b
 # The gateway methods that lead to a tool running, or that record that it ran.
 RUNS_A_TOOL = {"propose", "consume", "execute", "execute_stream", "mark_executed", "mark_failed"}
 # Agents, by module, and what each may ask of the gateway. The owner's approval stays in the API.
-AGENTS = {"chat/cloud.py": {"propose", "execute_stream", "cancel"}}
+AGENTS = {
+    "chat/cloud.py": {"propose", "execute_stream", "cancel"},
+    "notes_agent.py": {"propose", "execute", "cancel"},
+}
 
 
 def _modules() -> Iterator[tuple[Path, ast.Module]]:
