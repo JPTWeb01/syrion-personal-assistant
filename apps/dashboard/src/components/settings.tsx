@@ -3,6 +3,7 @@
 import { PasskeyList } from "@/components/passkey-list";
 import { RelayDevices } from "@/components/relay-devices";
 import { RequireSession } from "@/components/session";
+import { Sources } from "@/components/sources";
 import { ThisPhone } from "@/components/this-phone";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -16,9 +17,9 @@ const SECTIONS = [
     phase: "Phase 2",
   },
   {
-    title: "Integrations",
-    description: "Obsidian vault, allowed folders and Job Finder access.",
-    phase: "Phase 4",
+    title: "Job Finder",
+    description: "Read access to Job Finder's matches. Applications are never sent for you.",
+    phase: "Phase 6",
   },
 ] as const;
 
@@ -32,6 +33,9 @@ export function Settings() {
     <div className="space-y-6">
       <RequireSession what="your passkeys">
         <PasskeyList />
+      </RequireSession>
+      <RequireSession what="your sources">
+        <Sources />
       </RequireSession>
       <RequireSession what="your paired phones">
         <RelayDevices />
