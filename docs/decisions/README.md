@@ -32,3 +32,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0025](0025-relay-pairing-and-envelope-keys.md) | Pairing a phone through the relay with a QR code, a code typed on the PC and a passkey of its own; envelope keys per direction | Accepted |
 | [0026](0026-remote-dashboard-in-the-browser.md) | One dashboard build for the PC and the phone, a relay transport in WebCrypto, and only derived keys kept in the browser | Accepted |
 | [0027](0027-relay-deploy-and-site-integrity.md) | Deploy the relay by hand from main, check the served site against the GitHub release, and keep high-risk approvals on the PC | Accepted |
+| [0028](0028-no-packaged-client-for-remote-approvals.md) | Keep the browser-served remote dashboard; no packaged client for remote high-risk approvals yet | Accepted |
