@@ -71,7 +71,7 @@ Started by hand from the Actions tab (**Deploy relay → Run workflow**) on `mai
 is skipped. The job waits for the owner's approval of the `relay-production` environment.
 
 1. Build and check the dashboard (format, lint, types, static export, no API keys in the bundle),
-   run the runtime's relay tests, and the PHP relay's tests on PHP 8.2 with MariaDB 11.8.
+   run the runtime's relay tests, and the PHP relay's tests on PHP 8.4 with MariaDB 11.8.
 2. Write the **release manifest** and the `.htaccess` files:
    `uv run python -m syrion_runtime.relay_client.release apps/dashboard/out --origin ORIGIN
    --commit SHA --manifest relay-manifest.json`.
