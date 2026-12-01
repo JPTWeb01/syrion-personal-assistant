@@ -3,6 +3,7 @@ import {
   ChartColumn,
   House,
   MessageSquare,
+  NotebookText,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -15,6 +16,7 @@ export type NavItem = { href: string; label: string; icon: LucideIcon; remote?: 
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/", label: "Home", icon: House, remote: true },
   { href: "/chat/", label: "Chat", icon: MessageSquare, remote: true },
+  { href: "/notes/", label: "Notes", icon: NotebookText },
   { href: "/agents/", label: "Agents", icon: Bot },
   { href: "/approvals/", label: "Approvals", icon: ShieldCheck, remote: true },
   { href: "/usage/", label: "Usage", icon: ChartColumn },

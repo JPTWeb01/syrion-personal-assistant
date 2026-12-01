@@ -67,6 +67,7 @@ const REFUSALS: Record<string, string> = {
   stopped: "The emergency stop is on. Resume it before chatting.",
   unknown_model: "That model isn't registered.",
   model_missing: "That model isn't installed in Ollama. Pull it, or choose another.",
+  source_off: "That provider is switched off in Settings → Sources. Nothing was sent.",
   context_too_long:
     "This message is too long for the chosen model. Shorten it or pick a longer-context model.",
   unavailable: "Ollama isn't running. Start it and try again.",
@@ -547,9 +548,11 @@ export function Chat() {
       .systemStatus()
       .then((status) => {
         // Cloud models are offered too: each message to one needs the owner's approval (ADR-0022).
-        modelsRef.current = status.models;
-        setModels(status.models);
-        setModel((current) => current || (status.models.find((m) => m.default)?.name ?? ""));
+        // A provider switched off in Settings -> Sources isn't offered at all (ADR-0029).
+        const offered = status.models.filter((m) => !m.switched_off);
+        modelsRef.current = offered;
+        setModels(offered);
+        setModel((current) => current || (offered.find((m) => m.default)?.name ?? ""));
       })
       .catch((error: unknown) => setNotice(describeError(error)));
     loadHistory();

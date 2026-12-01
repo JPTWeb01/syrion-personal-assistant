@@ -89,7 +89,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-label="Main"
             className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
           >
-            <ul className={cn("grid", items.length === 4 ? "grid-cols-4" : "grid-cols-7")}>
+            <ul className={cn("grid", items.length === 4 ? "grid-cols-4" : "grid-cols-8")}>
               {items.map(({ href, label, icon: Icon }) => {
                 const active = isActive(pathname, href);
                 return (
@@ -98,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       href={href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex min-h-14 flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium tracking-tight",
+                        "flex min-h-14 flex-col items-center justify-center gap-1 text-[0.625rem] font-medium tracking-tight sm:text-[0.6875rem]",
                         active ? "text-primary" : "text-muted-foreground hover:text-foreground",
                       )}
                     >

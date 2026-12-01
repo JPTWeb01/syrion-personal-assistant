@@ -53,6 +53,7 @@ const READINGS: SystemStatus = {
       loaded: false,
       fits: true,
       reason: "fits",
+      switched_off: false,
     },
     {
       name: "qwen3:8b",
@@ -66,6 +67,7 @@ const READINGS: SystemStatus = {
       fits: false,
       reason:
         "needs about 5.70 GiB of VRAM (5.20 GiB plus 0.50 GiB margin) but only 4.50 GiB is free",
+      switched_off: false,
     },
     {
       name: "gemma3:4b",
@@ -78,6 +80,7 @@ const READINGS: SystemStatus = {
       loaded: true,
       fits: true,
       reason: "already loaded",
+      switched_off: false,
     },
     {
       name: "openai/gpt-oss-120b",
@@ -90,6 +93,7 @@ const READINGS: SystemStatus = {
       loaded: false,
       fits: true,
       reason: "does not run on this PC",
+      switched_off: false,
     },
     {
       name: "gemini-3.8-flash",
@@ -102,6 +106,7 @@ const READINGS: SystemStatus = {
       loaded: false,
       fits: true,
       reason: "does not run on this PC",
+      switched_off: false,
     },
   ],
 };
@@ -116,6 +121,7 @@ const UNREADABLE: SystemStatus = {
     loaded: false,
     fits: false,
     reason: "GPU memory cannot be checked: no NVIDIA GPU was found",
+    switched_off: false,
   })),
 };
 

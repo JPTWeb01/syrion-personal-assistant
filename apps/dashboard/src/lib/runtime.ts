@@ -33,6 +33,9 @@ export type Pairing = Schemas["PairingResponse"];
 export type PairedDevice = Schemas["PairedResponse"];
 export type RelayDevice = Schemas["DeviceResponse"];
 export type RelaySite = Schemas["SiteResponse"];
+export type NotesStatus = Schemas["NotesStatusResponse"];
+export type Source = Schemas["SourceResponse"];
+export type SourceEnableOptions = Schemas["EnableOptionsResponse"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -133,6 +136,14 @@ const localApi = {
   relaySite: () => request<RelaySite>("GET", "/api/relay/site"),
   revokeRelayDevice: (id: string) =>
     request<void>("POST", `/api/relay/devices/${encodeURIComponent(id)}/revoke`),
+  notesStatus: () => request<NotesStatus>("GET", "/api/notes"),
+  sources: () => request<Source[]>("GET", "/api/sources"),
+  disableSource: (name: string) =>
+    request<void>("POST", `/api/sources/${encodeURIComponent(name)}/disable`),
+  sourceEnableOptions: (name: string) =>
+    request<SourceEnableOptions>("POST", `/api/sources/${encodeURIComponent(name)}/enable/options`),
+  enableSource: (name: string, credential: unknown) =>
+    request<void>("POST", `/api/sources/${encodeURIComponent(name)}/enable`, { credential }),
 };
 
 type Api = typeof localApi;
@@ -160,6 +171,12 @@ export const api: Api = Object.fromEntries(
 export function chatSocketUrl(): string {
   const base = RUNTIME_URL || window.location.origin;
   return `${base.replace(/^http/, "ws")}/api/chat/ws`;
+}
+
+/** The Notes page's WebSocket (ADR-0029): on this PC only, never through the relay. */
+export function notesSocketUrl(): string {
+  const base = RUNTIME_URL || window.location.origin;
+  return `${base.replace(/^http/, "ws")}/api/notes/ws`;
 }
 
 export type ChatSocket = { readonly readyState: number; send(text: string): void; close(): void };
@@ -236,6 +253,14 @@ const APPROVAL_MESSAGES: Record<string, string> = {
   stopped: "The emergency stop is on. Nothing can be approved until you resume.",
 };
 
+/** Refusals from the source switches. */
+const SOURCE_MESSAGES: Record<string, string> = {
+  verification_failed: "The passkey signature didn't match. The source is still off.",
+  already_on: "That source is already on.",
+  unknown_source: "Syrion doesn't know that source.",
+  stopped: "The emergency stop is on. Resume first, then switch the source on.",
+};
+
 /** Refusals from the emergency stop endpoints. */
 const STOP_MESSAGES: Record<string, string> = {
   verification_failed: "The passkey signature didn't match this stop. Syrion is still stopped.",
@@ -246,13 +271,14 @@ const STOP_MESSAGES: Record<string, string> = {
 /** A sentence for the person, never the raw error. */
 export function describeError(
   error: unknown,
-  context: "approval" | "stop" | "pairing" | null = null,
+  context: "approval" | "stop" | "pairing" | "source" | null = null,
 ): string {
   if (error instanceof ApiError) {
     const message =
       (context === "approval" && APPROVAL_MESSAGES[error.code]) ||
       (context === "stop" && STOP_MESSAGES[error.code]) ||
       (context === "pairing" && PAIRING_MESSAGES[error.code]) ||
+      (context === "source" && SOURCE_MESSAGES[error.code]) ||
       MESSAGES[error.code];
     return message ?? `The runtime refused (${error.code}).`;
   }

@@ -27,6 +27,7 @@ const MODELS: SystemStatus["models"] = [
     loaded: false,
     fits: true,
     reason: "fits",
+    switched_off: false,
   },
   {
     name: "qwen3:8b",
@@ -39,6 +40,7 @@ const MODELS: SystemStatus["models"] = [
     loaded: false,
     fits: false,
     reason: "needs about 5.70 GiB of VRAM but only 4.50 GiB is free",
+    switched_off: false,
   },
   {
     name: "gemma3:4b",
@@ -51,6 +53,7 @@ const MODELS: SystemStatus["models"] = [
     loaded: false,
     fits: true,
     reason: "fits",
+    switched_off: false,
   },
   {
     name: "openai/gpt-oss-120b",
@@ -63,6 +66,7 @@ const MODELS: SystemStatus["models"] = [
     loaded: false,
     fits: true,
     reason: "does not run on this PC",
+    switched_off: false,
   },
   {
     name: "gemini-3.8-flash",
@@ -75,6 +79,7 @@ const MODELS: SystemStatus["models"] = [
     loaded: false,
     fits: true,
     reason: "does not run on this PC",
+    switched_off: false,
   },
   {
     name: "gemini-3.5-flash-lite",
@@ -87,6 +92,7 @@ const MODELS: SystemStatus["models"] = [
     loaded: false,
     fits: true,
     reason: "no API key",
+    switched_off: false,
   },
 ];
 
