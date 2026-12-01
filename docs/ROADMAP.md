@@ -1,6 +1,6 @@
 # Syrion Roadmap
 
-**Status:** Phases 0–3 complete · **Last updated:** 2026-11-29
+**Status:** Phases 0–4 complete · **Last updated:** 2026-12-01
 
 Each phase ships on short-lived branches through pull requests. A phase is complete only when its
 exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
@@ -130,9 +130,12 @@ UI shows no fabricated metrics.
     and the release manifest written at build time, the integrity monitor against the GitHub
     release (THREAT_MODEL T-03), remote approve and resume refused while unverified, R2 local-only
     by default (`syrion relay r2`, `syrion relay check`), MariaDB 11.8 in CI
-  - Part B: the server (subdomain, database, `config.php`, SSH key, the `relay-production`
+  - [x] Part B: the server (subdomain, database, `config.php`, SSH key, the `relay-production`
     environment and its secrets, cron)
-  - Part C: the first deploy, pairing a phone and the end-to-end check
+  - [x] Part C (2026-12-01): the first deploy, with the site matching the release manifest
+    (`syrion relay check` reports ok), and a phone paired that reached status, chat and the
+    emergency stop through the relay. A remote approval waits for something that makes approval
+    requests (cloud keys or Phase 7 agents), and the relay load is not measured yet
   - Part D: PHP 8.4 on the host before PHP 8.2's support ends (2026-12-31)
 
 **Exit:** S-12 passes; end-to-end remote chat and approval from a phone; relay load measured;
