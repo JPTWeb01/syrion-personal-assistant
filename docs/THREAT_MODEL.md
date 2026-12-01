@@ -1,6 +1,6 @@
 # Syrion Threat Model
 
-**Status:** Phase 0 proposal · **Last updated:** 2026-11-28 · **Method:** asset- and
+**Status:** Phase 0 proposal · **Last updated:** 2026-12-01 · **Method:** asset- and
 boundary-driven, STRIDE per component, plus the OWASP Top 10 for LLM Applications for AI-specific
 threats.
 
@@ -57,7 +57,7 @@ Risk = likelihood × impact *after* mitigation (L/M/H).
 |---|---|---|---|---|
 | **T-01** | Hosting compromise lets the attacker read stored conversations and notes | X2 / TB1-2 | E2E encryption; relay holds ciphertext only; short TTLs; delete on acknowledgement | **L** (metadata such as timing and sizes is still visible) |
 | **T-02** | Hosting compromise lets the attacker inject commands or forge approvals | X2 / TB2 | Envelopes authenticated with the pairing key; the runtime verifies passkey signatures itself; sequence numbers prevent replay | **L** |
-| **T-03** | Hosting compromise serves **modified dashboard JavaScript** that shows one operation but asks the passkey to sign another, or leaks decrypted data in the browser | X2 / TB1 | (a) The runtime executes only operations **it** proposed; a signature can only approve an existing pending hash, not create new operations. (b) R2 approvals are local-only by default: a phone is told to approve on the PC, and only `syrion relay r2 allow` at the PC changes that. (c) Every 15 minutes (2 after a failure) the runtime fetches every deployed file and compares it, and each page's CSP, with the manifest on the GitHub release, never one from Hostinger. Until a check passes, and once it is 35 minutes old, remote approve and resume are refused (`site_unverified`, audited); deny and stop still work. The local dashboard warns, and `relay.site_checked` is audited (ADR-0027). (d) A strict hash-based CSP and HSTS from the deploy's `.htaccess`; no inline script beyond the build's. (e) The remote dashboard lives on a dedicated subdomain. | **M**. This is the main residual risk of a web-served E2E client. A targeted attacker could serve different code only to the owner's browser. The PC's check can't see that, which is why R2 stays on the PC by default. Phase 5 will reassess whether a packaged PWA or a native shell is needed for remote R2 approvals. |
+| **T-03** | Hosting compromise serves **modified dashboard JavaScript** that shows one operation but asks the passkey to sign another, or leaks decrypted data in the browser | X2 / TB1 | (a) The runtime executes only operations **it** proposed; a signature can only approve an existing pending hash, not create new operations. (b) R2 approvals are local-only by default: a phone is told to approve on the PC, and only `syrion relay r2 allow` at the PC changes that. (c) Every 15 minutes (2 after a failure) the runtime fetches every deployed file and compares it, and each page's CSP, with the manifest on the GitHub release, never one from Hostinger. Until a check passes, and once it is 35 minutes old, remote approve and resume are refused (`site_unverified`, audited); deny and stop still work. The local dashboard warns, and `relay.site_checked` is audited (ADR-0027). (d) A strict hash-based CSP and HSTS from the deploy's `.htaccess`; no inline script beyond the build's. (e) The remote dashboard lives on a dedicated subdomain. | **M**. This is the main residual risk of a web-served E2E client. A targeted attacker could serve different code only to the owner's browser. The PC's check can't see that, which is why R2 stays on the PC by default. Reassessed 2026-12-01 (ADR-0028): no packaged client for now; R2 stays on the PC, and the ADR lists when to revisit. |
 | **T-04** | Brute force or credential stuffing against relay login | X1 / TB1 | Passkeys only (no passwords); rate limiting; lockout alerts | **L** |
 | **T-05** | Session theft (XSS, cookie tossing from a sibling subdomain) | X1, X2 / TB1 | Strict CSP, `__Host-` cookies, SameSite=Strict, HttpOnly, short sessions, CSRF tokens | **L** |
 | **T-06** | Relay load harms the other five sites | — / A7 | Adaptive polling (2 s active, 30 s idle), no long-polling, small payloads, TTL cleanup by cron, per-token rate limits | **L** |
@@ -97,8 +97,9 @@ Risk = likelihood × impact *after* mitigation (L/M/H).
 
 ## 6. Open questions to revisit
 
-1. **T-03:** Is a packaged client (installed PWA with pinned assets, or a small native shell)
-   needed for remote R2 approvals? Decide in Phase 5 using the integrity-monitoring results.
+1. ~~**T-03:** Is a packaged client needed for remote R2 approvals?~~ Decided 2026-12-01
+   (ADR-0028): not now. A PWA would not pin the code; a native shell waits for one of the ADR's
+   revisit triggers.
 2. Should the relay move off shared hosting (for example to a small VPS or edge function) when the
    Hostinger plan renews on 2027-01-14? The architecture allows either.
 3. How often should the audit chain head be exported, and where should backups be stored offline?

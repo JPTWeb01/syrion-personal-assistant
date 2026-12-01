@@ -141,6 +141,7 @@ UI shows no fabricated metrics.
   - [x] Part E (2026-12-01): relay load measured →
     [`benchmarks/2026-12-01-relay.md`](benchmarks/2026-12-01-relay.md); an active phone stays
     invisible against the host's baseline, and the polling intervals stay as they are
+  - [x] T-03 reassessed (2026-12-01, ADR-0028): the browser client stays, R2 stays on the PC
 
 **Exit:** S-12 passes; end-to-end remote chat and approval from a phone; relay load measured;
 T-03 reassessed.

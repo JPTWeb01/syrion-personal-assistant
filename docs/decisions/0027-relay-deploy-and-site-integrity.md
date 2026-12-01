@@ -68,7 +68,7 @@ MariaDB 11.8 and SSH on port 65002.
 ## Consequences
 - The check runs from the PC. A server that sends altered files only to the phone's browser looks
   fine from here. Keeping R2 on the PC limits what such an attacker can get signed. T-03 stays at
-  **M** until Phase 5's reassessment (packaged PWA or native shell).
+  **M**; Phase 5's reassessment kept the browser client (ADR-0028).
 - A deploy makes the site briefly differ from the latest release, until the release is published.
   The 2-minute retry clears it. A deploy that fails after uploading leaves the PC warning until
   the next good deploy, which is correct.
