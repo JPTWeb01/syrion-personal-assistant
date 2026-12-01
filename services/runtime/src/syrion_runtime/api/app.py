@@ -17,7 +17,9 @@ from syrion_runtime import __version__, credentials
 from syrion_runtime.api import approvals as approvals_api
 from syrion_runtime.api import auth as auth_api
 from syrion_runtime.api import chat as chat_api
+from syrion_runtime.api import notes as notes_api
 from syrion_runtime.api import relay as relay_api
+from syrion_runtime.api import sources as sources_api
 from syrion_runtime.api import stop as stop_api
 from syrion_runtime.api import system as system_api
 from syrion_runtime.api import usage as usage_api
@@ -30,6 +32,7 @@ from syrion_runtime.chat import ChatStore
 from syrion_runtime.chat.cloud import CloudChat
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
 from syrion_runtime.llm.factory import create_local_ai
+from syrion_runtime.notes_agent import NotesAgent
 from syrion_runtime.relay_client import config as relay_config
 from syrion_runtime.relay_client.client import RelayClient
 from syrion_runtime.relay_client.devices import DeviceStore
@@ -39,6 +42,7 @@ from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor
 from syrion_runtime.relay_client.pairing import PairingService
 from syrion_runtime.relay_client.policy import RelayPolicy
 from syrion_runtime.settings import Settings, get_settings
+from syrion_runtime.sources import SOURCES, Sources
 from syrion_runtime.storage.database import (
     create_db_engine,
     database_ok,
@@ -48,8 +52,10 @@ from syrion_runtime.storage.database import (
 from syrion_runtime.tools.cloud import CloudLink, cloud_tools
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger
 from syrion_runtime.tools.files import file_tools
+from syrion_runtime.tools.notes import note_tools
 from syrion_runtime.tools.paths import PathPolicy
 from syrion_runtime.tools.roots import RootStore
+from syrion_runtime.tools.vault import VaultStore
 
 logger = logging.getLogger(__name__)
 
@@ -87,14 +93,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.devices = DeviceStore(engine, secrets, clock=system_clock)
         verifier = MultiRPApprovalVerifier(auth, *([remote] if remote is not None else []))
         app.state.stops = EmergencyStops(engine, verifier=verifier)
-        # No HTTP route proposes or executes. The one agent so far, the chat, proposes cloud.chat
-        # in-process and runs it after the owner's passkey approval (ADR-0022).
-        cloud = CloudLink()
+        # The switches for the vault and each cloud provider, and the vault on top of roots
+        # (ADR-0029). A provider without a switch is off.
+        sources = Sources(engine)
+        app.state.sources = sources
+        vaults = VaultStore(engine, roots)
+        app.state.vaults = vaults
+
+        def provider_on(provider: str) -> bool:
+            return provider in SOURCES and sources.enabled(provider)
+
+        # No HTTP route proposes or executes. The agents, the chat (cloud.chat, ADR-0022) and the
+        # notes agent (obsidian.*, ADR-0029), propose in-process and run what the owner approved.
+        cloud = CloudLink(provider_on)
         app.state.gateway = PermissionGateway(
             engine,
-            registry=ToolRegistry([*file_tools(policy), *cloud_tools(cloud)]),
+            registry=ToolRegistry(
+                [
+                    *file_tools(policy),
+                    *cloud_tools(cloud),
+                    *note_tools(policy, vaults, sources),
+                ]
+            ),
             verifier=verifier,
         )
+        app.state.notes_agent = NotesAgent(app.state.gateway, vaults)
         # The hardware monitor, the resource guard and the router (ADR-0019). The router sends to
         # the cloud only what the gateway has just consumed for cloud.chat.
         app.state.local_ai = create_local_ai(settings, engine, cloud_gate=cloud.gate)
@@ -105,7 +128,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             gateway=app.state.gateway,
             usage=app.state.cloud_usage,
         )
-        app.state.cloud_chat = CloudChat(app.state.gateway, engine, app.state.cloud_usage)
+        app.state.cloud_chat = CloudChat(
+            app.state.gateway, engine, app.state.cloud_usage, enabled=provider_on
+        )
         # Dashboard chat history, kept until the owner deletes it (ADR-0020).
         app.state.chat = ChatStore(engine)
         app.state.pairing = None
@@ -200,6 +225,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     usage_api.install(app)
     chat_api.install(app)
     relay_api.install(app)
+    notes_api.install(app)
+    sources_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

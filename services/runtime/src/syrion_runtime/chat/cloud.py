@@ -67,11 +67,13 @@ class CloudChat:
         engine: Engine,
         usage: CloudUsageLedger,
         clock: Callable[[], float] = time.time,
+        enabled: Callable[[str], bool] | None = None,
     ) -> None:
         self._gateway = gateway
         self._engine = engine
         self._usage = usage
         self._clock = clock
+        self._enabled = enabled  # the provider's source switch (ADR-0029)
 
     def propose(
         self,
@@ -86,6 +88,10 @@ class CloudChat:
         """Make the approval card. Raises CloudRefused, or ProposalError from the gateway."""
         if not spec.cloud:
             raise CloudRefused("invalid_params", f"{spec.name} is not a cloud model")
+        if self._enabled is not None and not self._enabled(spec.provider):
+            raise CloudRefused(
+                "source_off", f"{spec.provider} is switched off in Settings → Sources"
+            )
         capped = dataclasses.replace(spec, num_ctx=min(spec.num_ctx, CLOUD_CONTEXT_TOKENS))
         earlier = history if history_mode == "full" else ()
         messages, context_messages = build_context(earlier, new_message, capped)
