@@ -70,6 +70,11 @@ function refusal(code: string, detail: string): string {
   return REFUSALS[code] ?? (detail || `The runtime refused (${code}).`);
 }
 
+/** "1 note", "3 notes", "1 matching note". */
+function countNotes(count: number, adjective = ""): string {
+  return `${count} ${adjective}${count === 1 ? "note" : "notes"}`;
+}
+
 function isNote(result: SearchResult | NoteResult): result is NoteResult {
   return "text" in result;
 }
@@ -286,8 +291,8 @@ export function Notes() {
         <section aria-labelledby="results-heading" className="space-y-3">
           <h3 id="results-heading" className="text-base font-semibold">
             {search.results.length === 0
-              ? `No matches in ${search.notes_searched} notes`
-              : `${search.results.length} matching notes of ${search.notes_searched} searched`}
+              ? `No matches in ${countNotes(search.notes_searched)}`
+              : `${countNotes(search.results.length, "matching ")} of ${search.notes_searched} searched`}
             {search.truncated ? " (stopped early: narrow the search)" : ""}
           </h3>
           <ul className="space-y-2">
