@@ -244,8 +244,13 @@ transmission. See [SECURITY.md §6](SECURITY.md#6-data-classification).
 
 ## 9. Integrations
 
-**Obsidian** (Phase 6): the owner configures the vault path and the folders Syrion may see. Reads,
-searches and writes are tools behind the gateway. Write cards show destination, filename, full
+**Obsidian** (Phase 6, ADR-0029): the owner sets the vault at the PC with `syrion vault set`, which
+adds it as a PRIVATE root and its `99_Restricted` as a RESTRICTED root. One short note per project
+in `03_Projects` is the source of truth; phone notes land in `00_Inbox\Mobile`. Since 6a the
+dashboard's Notes page talks over `/api/notes/ws` to an in-process notes agent, which proposes
+`obsidian.search` and `obsidian.read_note` (R0) through the gateway and returns each approved result
+only to that page. Settings → Sources switches the vault, Groq and Gemini off at once; on needs a PC
+passkey. Reads, searches and (6b) writes are tools behind the gateway. Write cards show destination, filename, full
 content, whether the file exists, and whether it would be overwritten. Indexing for RAG covers
 approved folders only, with source citations and classification filtering.
 

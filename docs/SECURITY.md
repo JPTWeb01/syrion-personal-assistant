@@ -165,6 +165,17 @@ memory or results unless that transfer is itself an approved operation.
 - **File tools (Phase 2d):** `files.read` (UTF-8 text, at most 1 MiB) and `files.list` (one level,
   at most 500 entries, links shown but never followed). Both are R0 and take no parameters. No HTTP
   route proposes or executes an operation; agents call the gateway in-process.
+- **Note tools (Phase 6a, ADR-0029):** `obsidian.read_note` (one `.md` note in the vault, UTF-8, at
+  most 1 MiB, no parameters) and `obsidian.search` (one line of 1–200 characters, plain text, at
+  most 5,000 notes, 64 MiB in all and 50 results of 3 lines each). Both are R0, read through the
+  same checked handles as the file tools, skip hidden folders (`.obsidian`, `.git`, …) and refuse a
+  switched-off source with `source_off`. Links and embeds inside a note are never followed. The
+  notes agent (`agent_id: notes`) proposes them in-process for the dashboard's Notes page over a
+  same-origin, session-checked WebSocket, and sends each result only to the page that asked.
+- **Source switches (ADR-0029):** Settings → Sources and `syrion sources` turn the vault, Groq or
+  Gemini off at once. Turning one on from the dashboard needs a fresh PC passkey assertion over a
+  challenge naming the source and its state, and is refused during an emergency stop. A switch
+  never adds a folder or lifts a restriction.
 - **URLs (web tools):** HTTPS only. Hosts are shown on the card. Private, loopback and link-local
   IP ranges are blocked after DNS resolution and again when connecting (SSRF and DNS rebinding
   protection). Redirect hops are revalidated.
@@ -228,9 +239,14 @@ so Syrion's cap is the stop.
 | PRIVATE | Personal notes, career, projects, business | Approval per operation | Separate approval, highlighted |
 | RESTRICTED | Credentials, secrets, identity documents, confidential material | **Never**: blocked by policy, cannot be approved | **Never** |
 
-Today (Phase 2d) classification comes from roots: a folder added with `syrion roots add
---restricted` is RESTRICTED, and file tools refuse it and leave it out of listings. Later phases add
-the rest of the rules below.
+Roots classify folders: a folder added with `syrion roots add --restricted` is RESTRICTED, and the
+file and note tools refuse it and leave it out of listings. Since Phase 6a (ADR-0029) the vault's
+notes are also classified by the rules below. `syrion vault set` adds the vault's `99_Restricted`
+as a RESTRICTED root, and any folder named `Restricted` or ending in `_Restricted` is RESTRICTED
+too. Frontmatter is read by a small line parser, never a YAML library, and a malformed block counts
+as PRIVATE. Frontmatter and secret checks run on the text after the approval is consumed; a
+RESTRICTED note returns the refusal `restricted` with none of its content, and search skips it
+without a trace (S-14).
 
 Classification comes from folder rules (for example `Restricted/` folders and configured paths),
 note frontmatter (`classification: restricted`), and secret-pattern detection (keys and tokens). The
