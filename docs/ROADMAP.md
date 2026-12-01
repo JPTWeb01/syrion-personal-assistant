@@ -136,7 +136,8 @@ UI shows no fabricated metrics.
     (`syrion relay check` reports ok), and a phone paired that reached status, chat and the
     emergency stop through the relay. A remote approval waits for something that makes approval
     requests (cloud keys or Phase 7 agents), and the relay load is not measured yet
-  - Part D: PHP 8.4 on the host before PHP 8.2's support ends (2026-12-31)
+  - [x] Part D (2026-12-01): PHP 8.4 on the host, ahead of the end of PHP 8.2 support
+    (2026-12-31); the deploy's relay tests now run on 8.4 to match
 
 **Exit:** S-12 passes; end-to-end remote chat and approval from a phone; relay load measured;
 T-03 reassessed.

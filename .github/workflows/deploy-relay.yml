@@ -64,10 +64,10 @@ jobs:
       - name: Runtime relay tests (release, integrity, dispatch)
         working-directory: services/runtime
         run: uv run pytest -q tests/relay
-      - name: Relay tests (PHP 8.2, MariaDB 11.8, as on Hostinger)
+      - name: Relay tests (PHP 8.4, MariaDB 11.8, as on Hostinger)
         working-directory: services/relay
         env:
-          PHP_VERSION: "8.2"
+          PHP_VERSION: "8.4"
           DB_IMAGE: mariadb:11.8
         run: |
           docker compose -f compose.test.yaml run --rm --build test
