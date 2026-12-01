@@ -135,9 +135,12 @@ UI shows no fabricated metrics.
   - [x] Part C (2026-12-01): the first deploy, with the site matching the release manifest
     (`syrion relay check` reports ok), and a phone paired that reached status, chat and the
     emergency stop through the relay. A remote approval waits for something that makes approval
-    requests (cloud keys or Phase 7 agents), and the relay load is not measured yet
+    requests (cloud keys or Phase 7 agents)
   - [x] Part D (2026-12-01): PHP 8.4 on the host, ahead of the end of PHP 8.2 support
     (2026-12-31); the deploy's relay tests now run on 8.4 to match
+  - [x] Part E (2026-12-01): relay load measured →
+    [`benchmarks/2026-12-01-relay.md`](benchmarks/2026-12-01-relay.md); an active phone stays
+    invisible against the host's baseline, and the polling intervals stay as they are
 
 **Exit:** S-12 passes; end-to-end remote chat and approval from a phone; relay load measured;
 T-03 reassessed.
