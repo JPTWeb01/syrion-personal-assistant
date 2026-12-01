@@ -24,6 +24,10 @@ The order follows the master prompt, with one change: the **remote relay comes a
 because the gateway and router must exist before anything can be reached remotely. Releases were
 renumbered so each phase has one version.
 
+A second change (2026-12-01): **Job Finder part 8a comes right after Part 6b**, before 6c, 6d and
+Phase 7. It only reads Job Finder's data, works like the Notes page, and is useful every day. The
+build order is 6b → 8a → 6c → 6d → 7 → 8b → 9 → 10.
+
 ---
 
 ## Phase 0: Discovery and architecture
@@ -171,13 +175,30 @@ source has its own switch.
 - Agents: Productivity, Research, Career, Developer, Business Intelligence, Learning, each with
   its own tool allowlist
 - Agent center UI: status, tasks, history, errors
+- Owner's routine, each through the gateway (writes and moves need a passkey):
+  - Morning brief: new job matches, notes waiting in `00_Inbox\Mobile`, each project's top
+    "Next" item and upcoming deadlines, on Home and the phone
+  - Deadline reminders from a `Renewals` note, 30 and 7 days ahead
+  - Phone inbox sorting: suggests where each note in `00_Inbox\Mobile` belongs and moves it only
+    after approval
+  - Website check: daily, read-only look at the owner's public sites for uptime and certificate
+    expiry, with no logins
+  - Weekly project review: what changed in each project from its last commits, and what's next
 
 **Exit:** S-08 and S-13 pass for every agent; each agent has tests for its tools and refusals.
 
 ## Phase 8: Job Finder (v0.8)
 
-- Read-only adapter for `data/matches.json` and reports; approved `workflow_dispatch` trigger
-- The Career Agent uses Job Finder data; application tracking stays manual
+Job Finder stays a separate application and keeps working on its own; Syrion never applies to
+jobs. Split in two (2026-12-01):
+
+- [ ] Part 8a (after Part 6b): read-only adapter for `data/matches.json` and `reports/` in the
+  local clone; a morning job brief on Home and the phone; asking about matches in Chat; matching a
+  job's requirements to the project notes for talking points
+- [ ] Part 8b (with Phase 7's Career agent): application tracking in `02_Areas\Career` (the owner
+  says "I applied", the agent proposes the note); skill gaps turned into a weekly study plan; an
+  interview prep page from Job Finder's research, the project notes and the study guides; an
+  approved `workflow_dispatch` to start a fresh run
 
 **Exit:** Job Finder is unchanged and still works on its own; adapter tests pass.
 

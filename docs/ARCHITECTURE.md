@@ -254,10 +254,11 @@ passkey. Reads, searches and (6b) writes are tools behind the gateway. Write car
 content, whether the file exists, and whether it would be overwritten. Indexing for RAG covers
 approved folders only, with source citations and classification filtering.
 
-**Job Finder** (Phase 8): stays a separate application. The adapter (a) reads `data/matches.json`
-and `reports/` from the local clone, read-only, and (b) can trigger its GitHub workflow
-(`workflow_dispatch`) as an approved operation. Job Finder's own agents run in GitHub Actions
-outside Syrion's gateway; that boundary is documented, not hidden. Syrion never applies to jobs.
+**Job Finder** (Phase 8: the read-only part 8a comes after Part 6b, the rest with the Career
+agent): stays a separate application. The adapter (a) reads `data/matches.json` and `reports/` from
+the local clone, read-only, and (b) can trigger its GitHub workflow (`workflow_dispatch`) as an
+approved operation. Job Finder's own agents run in GitHub Actions outside Syrion's gateway; that
+boundary is documented, not hidden. Syrion never applies to jobs.
 
 ## 10. Voice (designed now, built in Phase 9)
 
