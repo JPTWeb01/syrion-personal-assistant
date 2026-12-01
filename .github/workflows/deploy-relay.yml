@@ -88,9 +88,11 @@ jobs:
           mkdir -p stage/relay
           cp -a services/relay/src services/relay/bin services/relay/migrations \
             services/relay/composer.json services/relay/composer.lock stage/relay/
-          # Production dependencies only, from the lock file.
+          # Production dependencies only, from the lock file. The composer image has no
+          # pdo_mysql; the host does, and the migrate step below fails if it ever doesn't.
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/stage/relay:/app" -w /app composer:2.8 \
-            install --no-dev --classmap-authoritative --no-interaction --no-progress --no-scripts
+            install --no-dev --classmap-authoritative --no-interaction --no-progress --no-scripts \
+            --ignore-platform-req=ext-pdo_mysql
           test ! -e stage/relay/config.php
           test ! -e stage/docroot/config.php
 
