@@ -20,6 +20,7 @@ from syrion_runtime.api import chat as chat_api
 from syrion_runtime.api import jobs as jobs_api
 from syrion_runtime.api import notes as notes_api
 from syrion_runtime.api import relay as relay_api
+from syrion_runtime.api import search as search_api
 from syrion_runtime.api import sources as sources_api
 from syrion_runtime.api import stop as stop_api
 from syrion_runtime.api import system as system_api
@@ -44,6 +45,7 @@ from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor
 from syrion_runtime.relay_client.jobs import RemoteJobs
 from syrion_runtime.relay_client.pairing import PairingService
 from syrion_runtime.relay_client.policy import RelayPolicy
+from syrion_runtime.search.service import create_chat_search
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.sources import SOURCES, Sources
 from syrion_runtime.storage.database import (
@@ -146,6 +148,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         # Dashboard chat history, kept until the owner deletes it (ADR-0020).
         app.state.chat = ChatStore(engine)
+        # Chat search over the sources the owner allowed, kept in a local index (ADR-0033).
+        search = create_chat_search(
+            engine=engine,
+            policy=policy,
+            vaults=vaults,
+            sources=sources,
+            chats=app.state.chat,
+            stops=app.state.stops,
+            provider=app.state.local_ai.ollama,
+            embed_model=settings.search_embed_model,
+        )
+        app.state.search = search
+        app.state.retriever = search.retriever
+        app.state.search_activity = search.activity
+        if settings.search_worker:
+            search.indexer.start()
         app.state.pairing = None
         app.state.relay_client = None
         app.state.site_monitor = None
@@ -192,6 +210,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 http.close()
             if fetcher is not None:
                 fetcher.close()
+            search.indexer.close()
             app.state.local_ai.close()
             engine.dispose()
 
@@ -241,6 +260,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     notes_api.install(app)
     jobs_api.install(app)
     sources_api.install(app)
+    search_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.
@@ -273,6 +293,9 @@ def _relay_client(
             stops=state.stops,
             auth=check,
             token=device,
+            retriever=state.retriever,
+            activity=state.search_activity,
+            remote=True,
         ).run()
 
     def on_status(device: str) -> None:

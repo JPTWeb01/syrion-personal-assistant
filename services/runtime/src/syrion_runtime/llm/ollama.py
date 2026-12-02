@@ -245,6 +245,39 @@ class OllamaProvider:
                 )
         return out
 
+    def embed(self, model: str, texts: list[str]) -> list[list[float]]:
+        """Embeddings for texts from a small embedding model (ADR-0033), on the CPU so it never
+        takes the chat model's VRAM. Raises LLMError like the other calls."""
+        body = {
+            "model": model,
+            "input": texts,
+            "truncate": True,
+            "keep_alive": self.keep_alive,
+            "options": {"num_gpu": 0},
+        }
+        try:
+            response = self._client.post("/api/embed", json=body)
+        except httpx2.TimeoutException:
+            raise LLMError("timeout", "Ollama stopped answering") from None
+        except httpx2.TransportError:
+            raise LLMError("unavailable", f"Ollama is not running at {self.url}") from None
+        if response.status_code != 200:
+            raise _http_error(response)
+        try:
+            vectors = response.json().get("embeddings")
+        except (ValueError, AttributeError):
+            raise LLMError("bad_response", "/api/embed did not return JSON") from None
+        if (
+            not isinstance(vectors, list)
+            or len(vectors) != len(texts)
+            or not all(
+                isinstance(v, list) and v and all(isinstance(x, int | float) for x in v)
+                for v in vectors
+            )
+        ):
+            raise LLMError("bad_response", "/api/embed returned no usable embeddings")
+        return [[float(x) for x in v] for v in vectors]
+
     def stream(self, spec: ModelSpec, request: ChatRequest) -> Iterator[Chunk]:
         """The reply, chunk by chunk. Closing the iterator closes the connection, which makes
         Ollama stop generating."""

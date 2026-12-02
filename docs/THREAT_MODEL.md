@@ -71,7 +71,7 @@ Risk = likelihood × impact *after* mitigation (L/M/H).
 | **T-14** | API key leak (frontend bundle, logs, repo) | X1, X5 / A3 | Keys only in Credential Manager; secret scanning; bundle test S-11; log redaction | **L** |
 | **T-15** | Runaway cloud cost | X4 / A3 | Paid usage off by default; per-request approval; spending caps; usage dashboard | **L** |
 | **T-16** | Malicious dependency or model file | X5 | Lockfiles, audit tools, minimal dependencies, SBOM, models pulled only from the official Ollama library and benchmarked before adoption | **M** (inherent supply-chain risk) |
-| **T-17** | RAG poisoning: a changed note persistently steers answers | X3 / TB7 | Source hashes, citations on every answer, re-review when hashes change, classification filtering | **M** |
+| **T-17** | RAG poisoning: a changed note persistently steers answers | X3 / TB7 | Source hashes, citations on every answer, re-review when hashes change, classification filtering. Chat search (ADR-0033): off by default per source, passkey to turn on, 90 days; each passage re-checked and its hash compared at retrieval, a changed note re-indexed and left out of that answer; passages fenced as data; Chat has no tools | **M** |
 | **T-18** | Local malware calls the runtime API or reads its database | X6 | Separate runtime account, 127.0.0.1 binding plus session, data dir ACL'd to the runtime account, DPAPI-protected secrets | **M**. Malware running as the owner can still drive the owner's browser. Out of scope beyond these measures. |
 | **T-19** | Audit log tampering to hide actions | X6, X4 | Hash chain, `audit verify`, optional periodic export of the chain head to the owner's backup | **L** |
 | **T-20** | Stolen device approves operations | X7 | Passkeys need device unlock (biometric or PIN); devices revocable from the local dashboard; short sessions | **L** |
@@ -89,7 +89,7 @@ Risk = likelihood × impact *after* mitigation (L/M/H).
 | Supply chain | T-16 |
 | Data and model poisoning | T-16, T-17 |
 | Improper output handling | T-08, T-09, tool parameter validation |
-| Excessive agency | Permission Gateway, no standing permissions, no general shell |
+| Excessive agency | Permission Gateway, no standing permissions except Chat search's read-only switches (ADR-0033), no general shell |
 | System prompt leakage | No secrets in prompts; prompts are assumed disclosable |
 | Vector and embedding weaknesses | T-17, classification filtering before retrieval |
 | Misinformation | Citations, fact/assumption/opinion labelling (Research Agent) |

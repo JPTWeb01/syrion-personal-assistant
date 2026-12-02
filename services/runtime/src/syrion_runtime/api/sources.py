@@ -21,6 +21,8 @@ from syrion_runtime.sources import SourceError, Sources
 
 STATUS = {
     "unknown_source": 404,
+    "unknown_switch": 404,
+    "source_off": 409,
     "already_on": 409,
     "verification_failed": 403,
     "stopped": 423,

@@ -230,6 +230,25 @@ test("a stop from the command line shows up in the dashboard", async () => {
   await expect(page.getByText("Chain intact")).toBeVisible();
 });
 
+test("Chat search stays off until a passkey turns it on, and goes off at once", async () => {
+  await page.goto("/settings/");
+  const card = page.getByRole("region", { name: "Chat search" });
+  const chats = card.getByRole("switch", { name: "Past chats: off" });
+  await expect(chats).toBeVisible();
+  await expect(card.getByRole("switch", { name: "Vault notes: off" })).toBeVisible();
+  await expect(card.getByText(/Searching by words only/)).toBeVisible();
+  await chats.click();
+  await expect(card.getByRole("switch", { name: "Past chats: on" })).toBeVisible();
+  await expect(card.getByText(/Turns off on/)).toBeVisible();
+  await card.getByRole("switch", { name: "Past chats: on" }).click();
+  await expect(card.getByRole("switch", { name: "Past chats: off" })).toBeVisible();
+
+  await page.goto("/audit/");
+  const table = page.getByRole("table");
+  await expect(table.getByText("chatsearch.enabled", { exact: true })).toHaveCount(1);
+  await expect(table.getByText("chatsearch.disabled", { exact: true })).toHaveCount(1);
+});
+
 test("signing out ends the session", async () => {
   await page.goto("/settings/");
   await page.getByRole("button", { name: "Sign out" }).click();

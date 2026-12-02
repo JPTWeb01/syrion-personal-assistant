@@ -20,9 +20,15 @@ def test_models_match_migrations(tmp_path: Path) -> None:
     upgrade_to_head(url)
     engine = create_engine(url)
     with engine.connect() as connection:
-        diff = compare_metadata(MigrationContext.configure(connection), Base.metadata)
+        context = MigrationContext.configure(connection, opts={"include_name": _not_fts})
+        diff = compare_metadata(context, Base.metadata)
     engine.dispose()
     assert diff == []
+
+
+def _not_fts(name: str | None, type_: str, _parents: object) -> bool:
+    """The FTS5 index and its shadow tables are made by migration 0012, outside the metadata."""
+    return not (type_ == "table" and name is not None and name.startswith("search_fts"))
 
 
 def test_downgrade_and_upgrade_round_trip(tmp_path: Path) -> None:

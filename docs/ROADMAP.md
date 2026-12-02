@@ -28,6 +28,10 @@ A second change (2026-12-01): **Job Finder part 8a comes right after Part 6b**, 
 Phase 7. It only reads Job Finder's data, works like the Notes page, and is useful every day. The
 build order is 6b → 8a → 6c → 6d → 7 → 8b → 9 → 10.
 
+A third change (2026-12-02): **Part 6d comes right after 8a**, so Chat can answer from the
+owner's data, under a standing permission per source ([ADR-0033](decisions/0033-chat-search-standing-permission.md)).
+The build order is now 6b-1 → 8a → 6d → 6c → 6b-2 → 7 → 8b → 9 → 10.
+
 ---
 
 ## Phase 0: Discovery and architecture
@@ -160,7 +164,7 @@ source has its own switch.
   frontmatter, secret patterns), the R0 tools `obsidian.search` and `obsidian.read_note`, the notes
   agent and the dashboard's Notes page, Settings → Sources and `syrion sources` (vault, Groq,
   Gemini), S-10 and S-14 tests on vault content
-- [ ] Part 6b-1: create, edit and move notes (R1, approved on the PC only, exact text or pieces
+- [x] Part 6b-1 (2026-12-01): create, edit and move notes (R1, approved on the PC only, exact text or pieces
   against the note's hash so a Syncthing change is never overwritten), backups in the data folder
   kept 30 days with `syrion notes backups/restore`, New note, Edit and Move buttons on the Notes
   page ([ADR-0030](decisions/0030-note-writes-backups-and-pc-only-approval.md))
@@ -169,8 +173,12 @@ source has its own switch.
   template
 - [ ] Part 6c: `syrion import chats` for ChatGPT and Claude exports into `05_Archive\AI Chats`,
   with their switches off by default
-- [ ] Part 6d: local index and embeddings over the sources that are on, answers with citations,
-  local model first; the code projects switch
+- [ ] Part 6d ([ADR-0033](decisions/0033-chat-search-standing-permission.md)): Chat searches the
+  owner's data under a standing permission per source ("Chat may search this", passkey on the PC,
+  90 days), local index and embeddings, answers with sources, local model first
+  - [x] 6d-1: the switches, the index over vault notes and past chats, search-then-answer in Chat
+    with sources, the phone switch
+  - [ ] 6d-2: Job Finder's matches and guides in the index
 
 **Exit:** S-10 and S-14 pass on vault content; RAG answers cite their sources.
 

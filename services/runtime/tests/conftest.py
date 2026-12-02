@@ -46,7 +46,12 @@ def secret_store(monkeypatch: pytest.MonkeyPatch) -> credentials.MemorySecretSto
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     # An empty dashboard directory: API tests never depend on whether the dashboard is built.
-    return Settings(data_dir=tmp_path / "data", port=8765, dashboard_dir=tmp_path / "no-dashboard")
+    return Settings(
+        data_dir=tmp_path / "data",
+        port=8765,
+        dashboard_dir=tmp_path / "no-dashboard",
+        search_worker=False,
+    )
 
 
 @pytest.fixture

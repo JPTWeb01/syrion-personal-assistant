@@ -89,6 +89,7 @@ class CloudChat:
         history_mode: HistoryMode,
         conversation_id: str | None,
         attachment: Attachment | None = None,
+        found: str = "",
     ) -> CloudProposal:
         """Make the approval card. Raises CloudRefused, or ProposalError from the gateway."""
         if not spec.cloud:
@@ -100,9 +101,11 @@ class CloudChat:
         capped = dataclasses.replace(spec, num_ctx=min(spec.num_ctx, CLOUD_CONTEXT_TOKENS))
         earlier = history if history_mode == "full" else ()
         attached = attachment is not None or any(m.attachment is not None for m in earlier)
-        if attached:
-            classification = "PRIVATE"  # attached data is never the owner's to call public
-        messages, context_messages = build_context(earlier, new_message, capped, attachment)
+        # What Chat search found, now or for an earlier answer, came from the owner's data too.
+        searched = bool(found) or any(m.sources for m in earlier)
+        if attached or searched:
+            classification = "PRIVATE"  # the owner's data is never theirs to call public here
+        messages, context_messages = build_context(earlier, new_message, capped, attachment, found)
         while context_messages and _messages_bytes(messages) > MESSAGES_BUDGET_BYTES:
             messages = messages[1:]
             context_messages -= 1
@@ -138,9 +141,16 @@ class CloudChat:
         )
         if spec.free_tier_trains:
             risks += " On the free tier it may be read and used to improve the provider's products."
+        if found:
+            risks += (
+                " It includes passages Chat search found in your own data (shown in the first "
+                "message), so it is PRIVATE."
+            )
+        elif searched:
+            risks += " It includes answers given from your own data, so it is PRIVATE."
         if attached:
             risks += " It includes attached data (from Job Finder or your vault), so it is PRIVATE."
-        elif classification == "PRIVATE":
+        if not (attached or searched) and classification == "PRIVATE":
             risks += " You have not marked it as containing nothing private."
         proposal = OperationProposal(
             agent_id=AGENT,
@@ -148,7 +158,8 @@ class CloudChat:
             target=f"{spec.provider}/{spec.name}",
             params=params,
             scope=f"One chat request to {spec.name}, sent once, never retried.",
-            data_read=f"The chat history on this PC: {earlier_text}.",
+            data_read=f"The chat history on this PC: {earlier_text}."
+            + (" And passages Chat search found in your own data." if found else ""),
             data_written_or_sent=(
                 f"{len(messages)} {'message' if len(messages) == 1 else 'messages'} "
                 f"(about {cost['prompt_tokens']} tokens), shown in full under Parameters, "

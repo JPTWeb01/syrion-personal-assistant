@@ -10,6 +10,7 @@ from syrion_runtime.llm.registry import CHARS_PER_TOKEN, TOKENS_PER_MESSAGE, Mod
 from syrion_runtime.llm.types import MAX_MESSAGES, ChatMessage
 
 REPLY_TOKENS = 1024
+SEARCH_SHARE = 0.35  # of the room left after the reply, for Chat search's passages
 
 
 def _tokens(text: str) -> int:
@@ -21,6 +22,7 @@ def build_context(
     new_message: str,
     spec: ModelSpec,
     attachment: Attachment | None = None,
+    found: str = "",
 ) -> tuple[tuple[ChatMessage, ...], int]:
     """The messages to send, newest last, and how many earlier ones fit.
 
@@ -29,8 +31,10 @@ def build_context(
     sent; if it alone is too long, the registry refuses the request with ``context_too_long``.
 
     An owner's message goes with its attachment, fenced as data (ADR-0032), new or earlier.
+    ``found`` is what Chat search found for the new message, already fenced (ADR-0033); it goes
+    first, with the new message only. An earlier answer goes without the passages it was given.
     """
-    new_text = model_text(new_message, attachment)
+    new_text = found + model_text(new_message, attachment)
     budget = spec.num_ctx - REPLY_TOKENS - _tokens(new_text)
     usable = [
         m
@@ -49,3 +53,8 @@ def build_context(
     while kept and kept[0].role != "user":  # start on the owner's turn
         kept.pop(0)
     return (*kept, ChatMessage(role="user", content=new_text)), len(kept)
+
+
+def search_budget_chars(spec: ModelSpec) -> int:
+    """How much passage text Chat search may add for this model."""
+    return int((spec.num_ctx - REPLY_TOKENS) * SEARCH_SHARE) * CHARS_PER_TOKEN

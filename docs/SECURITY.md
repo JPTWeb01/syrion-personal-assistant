@@ -16,7 +16,9 @@ Threats and residual risks are analysed in [THREAT_MODEL.md](THREAT_MODEL.md).
 2. **Humans authorize; models propose.** No model, agent, subagent, plugin, tool, document or relay
    message can authorize an operation.
 3. **One approval, one operation.** Approvals are explicit, authenticated, one-time, scope-limited,
-   time-limited, atomically consumed and audited. No standing, blanket or permanent permissions.
+   time-limited, atomically consumed and audited. No standing, blanket or permanent permissions,
+   with one narrow exception: Chat search (ADR-0033) may read the sources the owner switched on,
+   for 90 days at a time, to answer the owner's own messages. It can't write, send or run anything.
 4. **Authorization happens on the PC.** The Hostinger relay is an untrusted courier.
 5. **Defense in depth.** OS permissions, path policy, schema validation, gateway checks and audit
    each work on their own.
@@ -28,6 +30,7 @@ Threats and residual risks are analysed in [THREAT_MODEL.md](THREAT_MODEL.md).
 |---|---|
 | Owner chats with a **local** model; nothing is read or sent anywhere | No |
 | Owner's message would be sent to **Groq or Gemini** | **Yes**: cloud transmission card |
+| Chat searches the notes or past chats the owner switched on in Settings → Chat search, to answer the owner's message (ADR-0033) | No per message: a standing switch, off by default, turned on with a passkey on the PC, lasting 90 days, every search audited |
 | An agent proposes **any** tool use: reading or searching files or notes, web access, writes, deletes, commands, installs, config changes, messages, publishing, external APIs | **Yes**: operation card |
 
 Read-only operations are not exempt. Reading a file is a tool call, and every tool call needs an
@@ -226,6 +229,9 @@ purpose, and estimated cost. Each transmission is a separate R2 approval.
   Finder match, today's top matches, a study guide or a vault note), or whose history carries
   one, is always PRIVATE, whatever the owner ticked. So Groq gets it only through its card, marked
   PRIVATE, and Gemini's free tier never gets it (`private_to_trainer`).
+- Chat search (Part 6d-1, ADR-0033): a request carrying passages Chat search found, or whose
+  history has an answer given from them, is always PRIVATE the same way. The card lists every
+  passage, and the dashboard doesn't search at all for a provider whose free tier trains.
 - Usage and limits (Phase 4c, ADR-0023): every send is counted in `cloud_usage` before it goes,
   in the same transaction that checks the limits. Each cloud model has a daily request limit, a
   daily token limit where the provider publishes one, and a monthly spending cap. The defaults are a
@@ -504,6 +510,14 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   an attachment can at worst mislead an answer.
 - Retrieval filters by classification and folder permissions **before** content reaches a model.
 - Indexing records each source's hash, so changed or poisoned notes can be detected and re-reviewed.
+- Chat search (ADR-0033) re-checks every vault passage when it is retrieved, through the same
+  checks as reading a note: still in the vault, not hidden, not RESTRICTED by folder, frontmatter
+  or content, and its SHA-256 the one indexed. A changed note is re-indexed and left out of that
+  answer; one that fails a check leaves the index (S-14, T-17). Passages are fenced between
+  `<<<SOURCE n: …` and `SOURCE n>>>` like attachments, every answer lists its sources, and the
+  `chat.searched` audit event records the paths and hashes used, never the question or the text.
+  The index lives in `syrion.db`, is capped at 20,000 passages and 200 MB, and is deleted under
+  `secure_delete` when its switch goes off.
 
 ## 14. Supply chain and development
 

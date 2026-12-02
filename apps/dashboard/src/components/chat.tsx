@@ -35,6 +35,7 @@ import {
   describeError,
   type Approval,
   type ChatMessage,
+  type Citation,
   type Conversation,
   type SystemStatus,
 } from "@/lib/runtime";
@@ -61,6 +62,9 @@ type ServerFrame =
       model: string;
       seq: number;
       context_messages: number;
+      // What Chat search found for this message (ADR-0033), and why it found nothing.
+      sources?: Citation[];
+      search?: "off" | "phone" | "none" | "skipped" | null;
     }
   | { type: "delta"; content: string }
   | { type: "tool_calls"; calls: ToolCall[] }
@@ -78,7 +82,17 @@ type ServerFrame =
 type PendingCard = { approval: Approval; contextMessages: number };
 
 /** A message on screen. A reply being streamed has no seq yet. */
-type Shown = Omit<ChatMessage, "seq" | "created_at"> & { key: string };
+type Shown = Omit<ChatMessage, "seq" | "created_at"> & {
+  key: string;
+  searchNote?: string | undefined;
+};
+
+/** Said under a reply when Chat search was asked but gave nothing (ADR-0033). */
+const SEARCH_NOTES: Record<string, string> = {
+  phone:
+    "Your data wasn't searched: from a phone that needs “Also from my phone” in Settings → Chat search on the PC.",
+  none: "Searched your data; nothing matched.",
+};
 
 const REFUSALS: Record<string, string> = {
   stopped: "The emergency stop is on. Resume it before chatting.",
@@ -261,6 +275,10 @@ function MessageView({ message }: { message: Shown }) {
             </ul>
           </div>
         )}
+        {!mine && message.sources.length > 0 && <SourcesView sources={message.sources} />}
+        {!mine && message.searchNote && (
+          <p className="text-xs text-muted-foreground">{message.searchNote}</p>
+        )}
         {!mine && (
           <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <span className="font-mono">{message.model}</span>
@@ -275,6 +293,30 @@ function MessageView({ message }: { message: Shown }) {
       </div>
     </li>
   );
+}
+
+/** Where Chat search found what the reply used (ADR-0033): closed by default, paths only. */
+function SourcesView({ sources }: { sources: Citation[] }) {
+  return (
+    <details className="rounded-sm bg-muted px-2 py-1 text-xs">
+      <summary className="cursor-pointer font-medium">
+        {sources.length === 1 ? "1 source" : `${sources.length} sources`} from your data
+      </summary>
+      <ol className="mt-1 space-y-0.5">
+        {sources.map((source) => (
+          <li key={source.n} className="break-words">
+            [{source.n}] {source.source === "chats" ? "Past chat: " : "Note: "}
+            {source.heading}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+/** Whether Chat search may run for a message to this model (ADR-0033). */
+function canSearch(model: Model | undefined): boolean {
+  return !(model?.cloud && model.free_tier_trains);
 }
 
 /** An attachment on a sent message: closed by default, its text as plain text. */
@@ -616,6 +658,7 @@ export function Chat() {
   const [onlyNew, setOnlyNew] = useState(false);
   const [offer, setOffer] = useState<Model[]>([]);
   const [attachment, setAttachment] = useState<Attachment | null>(attachedElsewhere);
+  const [searchData, setSearchData] = useState(true);
   const pendingAttachment = useRef<Attachment | null>(null);
   const socket = useRef<ChatSocket | null>(null);
   const pending = useRef<string>("");
@@ -694,6 +737,8 @@ export function Chat() {
               model: frame.model,
               status: "complete",
               error_code: null,
+              sources: frame.sources ?? [],
+              searchNote: frame.search ? SEARCH_NOTES[frame.search] : undefined,
             },
           ]);
           return;
@@ -814,6 +859,8 @@ export function Chat() {
       // Anything attached is PRIVATE; the runtime enforces it too.
       public: isPublic && !attachment,
       history: onlyNew ? "new" : "full",
+      // Search results are PRIVATE, so a provider whose free tier trains on requests never gets them.
+      search: canSearch(target) && searchData,
     };
     // Through the relay, the message and its attachment must fit one sealed envelope.
     const sent =
@@ -841,6 +888,7 @@ export function Chat() {
         model: null,
         status: "complete",
         error_code: null,
+        sources: [],
       },
     ]);
     try {
@@ -1033,6 +1081,25 @@ export function Chat() {
             disabled={replying}
           />
         )}
+
+        <div className="flex items-start gap-2 text-sm">
+          <input
+            id="chat-search"
+            type="checkbox"
+            className="mt-0.5 size-4 shrink-0"
+            checked={searchData && canSearch(chosen)}
+            disabled={replying || !canSearch(chosen)}
+            onChange={(event) => setSearchData(event.target.checked)}
+          />
+          <label htmlFor="chat-search">
+            Search my data
+            <span className="block text-muted-foreground">
+              {canSearch(chosen)
+                ? "Chat looks in the notes and past chats you allowed in Settings → Chat search, and shows its sources."
+                : `Off: what search finds is private, and ${chosen?.provider}'s free tier may use requests to improve its products.`}
+            </span>
+          </label>
+        </div>
 
         {attachment && (
           <AttachmentChip

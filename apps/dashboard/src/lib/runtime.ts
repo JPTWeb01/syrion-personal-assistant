@@ -38,6 +38,9 @@ export type NotesStatus = Schemas["NotesStatusResponse"];
 export type JobsStatus = Schemas["JobsStatusResponse"];
 export type Source = Schemas["SourceResponse"];
 export type SourceEnableOptions = Schemas["EnableOptionsResponse"];
+export type SearchStatus = Schemas["SearchStatusResponse"];
+export type SearchSwitch = Schemas["SwitchResponse"];
+export type Citation = Schemas["CitationResponse"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -147,6 +150,14 @@ const localApi = {
     request<SourceEnableOptions>("POST", `/api/sources/${encodeURIComponent(name)}/enable/options`),
   enableSource: (name: string, credential: unknown) =>
     request<void>("POST", `/api/sources/${encodeURIComponent(name)}/enable`, { credential }),
+  searchStatus: () => request<SearchStatus>("GET", "/api/search"),
+  disableSearch: (name: string) =>
+    request<void>("POST", `/api/search/${encodeURIComponent(name)}/disable`),
+  searchEnableOptions: (name: string) =>
+    request<SourceEnableOptions>("POST", `/api/search/${encodeURIComponent(name)}/enable/options`),
+  enableSearch: (name: string, credential: unknown) =>
+    request<void>("POST", `/api/search/${encodeURIComponent(name)}/enable`, { credential }),
+  rebuildSearch: () => request<void>("POST", "/api/search/rebuild"),
 };
 
 type Api = typeof localApi;
@@ -296,6 +307,15 @@ const SOURCE_MESSAGES: Record<string, string> = {
   stopped: "The emergency stop is on. Resume first, then switch the source on.",
 };
 
+/** Refusals from Settings -> Chat search (ADR-0033). */
+const SEARCH_MESSAGES: Record<string, string> = {
+  verification_failed: "The passkey signature didn't match. Chat search is still off.",
+  already_on: "That switch is already on.",
+  unknown_switch: "Syrion doesn't know that switch.",
+  source_off: "Switch the vault source on first, then Chat search for it.",
+  stopped: "The emergency stop is on. Resume first.",
+};
+
 /** Refusals from the emergency stop endpoints. */
 const STOP_MESSAGES: Record<string, string> = {
   verification_failed: "The passkey signature didn't match this stop. Syrion is still stopped.",
@@ -306,7 +326,7 @@ const STOP_MESSAGES: Record<string, string> = {
 /** A sentence for the person, never the raw error. */
 export function describeError(
   error: unknown,
-  context: "approval" | "stop" | "pairing" | "source" | null = null,
+  context: "approval" | "stop" | "pairing" | "source" | "search" | null = null,
 ): string {
   if (error instanceof ApiError) {
     const message =
@@ -314,6 +334,7 @@ export function describeError(
       (context === "stop" && STOP_MESSAGES[error.code]) ||
       (context === "pairing" && PAIRING_MESSAGES[error.code]) ||
       (context === "source" && SOURCE_MESSAGES[error.code]) ||
+      (context === "search" && SEARCH_MESSAGES[error.code]) ||
       MESSAGES[error.code];
     return message ?? `The runtime refused (${error.code}).`;
   }

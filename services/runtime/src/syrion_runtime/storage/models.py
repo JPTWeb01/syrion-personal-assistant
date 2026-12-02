@@ -347,6 +347,10 @@ class StoredMessage(Base):
             "attachment IS NULL OR (role = 'user' AND length(attachment) <= 100000)",
             name="ck_chat_messages_attachment",
         ),
+        CheckConstraint(
+            "sources IS NULL OR (role = 'assistant' AND length(sources) <= 100000)",
+            name="ck_chat_messages_sources",
+        ),
         UniqueConstraint("conversation_id", "seq", name="uq_chat_messages_conversation_seq"),
     )
 
@@ -364,6 +368,46 @@ class StoredMessage(Base):
     created_at: Mapped[int] = mapped_column(Integer)
     # JSON {kind, title, text}: what the owner attached to this message (ADR-0032).
     attachment: Mapped[str | None] = mapped_column(Text)
+    # JSON [{n, source, path, heading, text, date}]: the passages an answer was given (ADR-0033).
+    sources: Mapped[str | None] = mapped_column(Text)
+
+
+class SearchDoc(Base):
+    """One indexed note or past conversation (ADR-0033). The FTS5 table ``search_fts`` and its
+    triggers are created by migration 0012 and are not part of this metadata."""
+
+    __tablename__ = "search_docs"
+    __table_args__ = (
+        CheckConstraint("source IN ('vault', 'chats')", name="ck_search_docs_source"),
+        CheckConstraint(
+            "classification IN ('public', 'private')", name="ck_search_docs_classification"
+        ),
+        UniqueConstraint("source", "path", name="uq_search_docs_source_path"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source: Mapped[str] = mapped_column(String(16))
+    path: Mapped[str] = mapped_column(String(1024))
+    sha256: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(Integer)
+    mtime: Mapped[int] = mapped_column(Integer)
+    classification: Mapped[str] = mapped_column(String(16))
+    indexed_at: Mapped[int] = mapped_column(Integer)
+
+
+class SearchChunk(Base):
+    __tablename__ = "search_chunks"
+    __table_args__ = (
+        CheckConstraint("length(text) <= 4000", name="ck_search_chunks_text_length"),
+        UniqueConstraint("doc_id", "position", name="uq_search_chunks_doc_position"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    doc_id: Mapped[int] = mapped_column(Integer, ForeignKey("search_docs.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer)
+    heading: Mapped[str] = mapped_column(String(400))
+    text: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary)  # float32, unit length
 
 
 CLOUD_TIERS = ("free",)  # a paid tier needs a new migration (ADR-0023)

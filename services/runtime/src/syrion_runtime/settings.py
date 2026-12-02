@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     ollama_url: str = "http://127.0.0.1:11434"
     # How long Ollama keeps a model loaded after a request (ARCHITECTURE §6: short, to free VRAM).
     ollama_keep_alive: str = Field(default="5m", pattern=r"^(0|[1-9][0-9]{0,3}[smh])$")
+    # Chat search's embedding model in Ollama (ADR-0033); without it, search is by words alone.
+    search_embed_model: str = Field(
+        default="nomic-embed-text", pattern=r"^[a-z0-9][a-z0-9._:/-]{0,127}$"
+    )
+    # Whether the index is kept up to date in the background; tests turn it off.
+    search_worker: bool = True
 
     @field_validator("host")
     @classmethod
