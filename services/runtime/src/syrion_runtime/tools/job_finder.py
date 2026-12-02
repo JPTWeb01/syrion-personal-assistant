@@ -117,7 +117,9 @@ def make_git(protocols: tuple[str, ...] = ("https",)) -> GitRunner:
         git = shutil.which("git")
         if git is None:
             raise JobRefused("no_git", "git isn't installed or isn't on PATH")
-        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        flags = 0
+        if sys.platform == "win32":  # no console window flashes up
+            flags = subprocess.CREATE_NO_WINDOW
         command = [git, "-C", repo, *_GIT_FLAGS, "-c", "protocol.allow=never", *allowed, *args]
         try:
             done = subprocess.run(  # noqa: S603 - fixed program and arguments, no shell
