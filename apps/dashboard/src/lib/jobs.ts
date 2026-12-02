@@ -35,6 +35,8 @@ export type Match = {
   letter: string;
   questions: Question[];
   ask_them: string[];
+  /** Shortened by the PC to fit one message to the phone; the full match is on the PC. */
+  trimmed?: boolean;
 };
 
 export type Brief = { date: string | null; new: number; top: string[] };

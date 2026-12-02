@@ -59,6 +59,24 @@ executes; agents call the gateway in-process (SECURITY §4). Job Finder's `data/
 - **Job Finder** is a source in Settings → Sources (ADR-0029), on by default. Off refuses at once;
   on needs a PC passkey.
 
+### On the phone (8a-1b, added 2026-12-02)
+- The phone's Jobs page and Home brief work through the relay (ADR-0025, ADR-0026). The phone sends
+  sealed requests: `jobs.status`, `jobs.read` (the jobs agent proposes the same card, destination
+  "Only the paired phone that asked"), `jobs.cancel`, `jobs.state`, `jobs.page {page}` and
+  `jobs.done`. The card is approved with the phone's own passkey through `approvals.options` and
+  `approvals.approve`, with the same site-integrity check as any remote approval (ADR-0027).
+- The read can take a minute (the git fetch), and the relay client handles one message at a time.
+  So the PC runs the read on a thread of its own and the phone asks `jobs.state` every 2 seconds;
+  an emergency stop sent meanwhile is still handled at once.
+- One sealed message holds at most 32 KiB, so the matches come in pages of at most 20 KiB, four
+  requests at a time. A match too long for a page is shortened (interview questions, then facts,
+  then the company summary and so on) and marked `trimmed`; the phone says the whole match is on
+  the PC.
+- Each phone has at most one card or read at a time. The PC keeps a finished read in memory only,
+  until the phone says it has every page (`jobs.done`), asks again, or 5 minutes pass.
+- A PC whose runtime predates this answers `unknown_type`, and the page says to restart Syrion.
+  On the PC, a 404 from `/api/jobs` means the same and says so too.
+
 ### The parts
 | Part | Adds |
 |---|---|
@@ -75,6 +93,12 @@ executes; agents call the gateway in-process (SECURITY §4). Job Finder's `data/
   owner already has. Rejected.
 - **Copy matches into Syrion's database:** a second copy of PRIVATE data that drifts and must be
   cleaned up. Rejected; each read is fresh and lives only in the page.
+- **On the phone, run the read inside the relay's inbox loop and answer when it ends:** simpler,
+  but a minute-long fetch would hold up every message behind it, the emergency stop included.
+  Rejected for a thread of its own and `jobs.state`.
+- **On the phone, send only titles and fetch each match when opened:** smaller, but every opened
+  card would be another round trip of seconds, and the filters search the full text. Rejected;
+  the whole read comes in pages once.
 - **Render letters and research as Markdown:** more readable, but job text is untrusted. Rejected
   for now; plain text with line breaks kept.
 

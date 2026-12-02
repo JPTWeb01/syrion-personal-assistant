@@ -199,11 +199,11 @@ jobs. Split in two (2026-12-01):
 
 - [ ] Part 8a (after Part 6b, ADR-0031): read-only, from GitHub's `main` through git without
   touching the clone's files
-  - [ ] 8a-1: `syrion jobs set/show/clear`, `jobfinder.read` (R0) for `data/matches.json`, the
+  - [x] 8a-1: `syrion jobs set/show/clear`, `jobfinder.read` (R0) for `data/matches.json`, the
     jobs agent, the Jobs page (brief, filters, full match cards with letters and interview prep),
     the brief on Home, the Job Finder source switch
-  - [ ] 8a-1b: the Jobs page and Home brief on the phone through the relay, paged under its
-    32 KiB message limit
+  - [x] 8a-1b: the Jobs page and Home brief on the phone through the relay, paged under its
+    32 KiB message limit, each load approved with the phone's passkey
   - [ ] 8a-2: asking about matches in Chat (local model first, Groq if picked, never Gemini's free
     tier), `reports/`, and talking points from the project notes
 - [ ] Part 8b (with Phase 7's Career agent): application tracking in `02_Areas\Career` (the owner

@@ -192,6 +192,10 @@ ote-backups`,
   Unicode removed, lengths capped, links `https://` only) and shown as plain text; job text can't
   propose or approve anything (S-10). The jobs agent (`agent_id: jobs`) proposes it for the Jobs
   page over a same-origin, session-checked WebSocket; the page keeps the result in memory only.
+  On a paired phone (8a-1b) the same card is asked for with sealed `jobs.*` requests and approved
+  with the phone's own passkey. The read runs on a thread of its own, not in the relay's inbox
+  loop, so a stop is still handled at once. Its result stays in the runtime's memory only until
+  the phone has taken every page, asks again, or 5 minutes pass, and goes only to that phone.
   Syrion never applies to a job.
 - **Source switches (ADR-0029):** Settings → Sources and `syrion sources` turn the vault, Job
   Finder, Groq or Gemini off at once. Turning one on from the dashboard needs a fresh PC passkey assertion over a
@@ -323,8 +327,8 @@ most restrictive applicable class wins.
   version, kind, device, sequence and timestamp. Each direction, and status, keeps its own last
   sequence; an envelope needs a higher one and a timestamp within 5 minutes. A forgery moves
   nothing. Device keys are kept in Credential Manager.
-- A paired device may ask only for chat, the approvals list, approve, deny, stop, resume and
-  status. Approve and resume need a fresh assertion from the device's own passkey each time.
+- A paired device may ask only for chat, the approvals list, approve, deny, stop, resume,
+  status and Job Finder's matches (ADR-0031). Approve and resume need a fresh assertion from the device's own passkey each time.
   Actions are audited with actor `relay:<device>`.
 - The relay stores ciphertext and minimal routing metadata only: direction, device, sequence,
   timestamp and size. The message type is inside the ciphertext. Envelopes live 15 minutes at most. Sequence numbers and timestamps

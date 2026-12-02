@@ -262,7 +262,9 @@ agent): stays a separate application. Since 8a-1 (ADR-0031) the owner sets the c
 proposes `jobfinder.read` (R0). Once approved, it fetches GitHub's `main` into the clone's
 `origin/main` and reads `data/matches.json` from that commit through git, so the owner's files are
 never changed; if the fetch fails it reads the last copy fetched and says why. The page shows the
-morning brief (also on Home, from memory) and every match. Later the adapter reads `reports/` (8a-2)
+morning brief (also on Home, from memory) and every match. Since 8a-1b a paired phone does the same
+through the relay: it asks for the card with sealed `jobs.*` requests, approves it with its own
+passkey, and takes the matches in pages that each fit one sealed message. Later the adapter reads `reports/` (8a-2)
 and can trigger its GitHub workflow (`workflow_dispatch`) as an
 approved operation. Job Finder's own agents run in GitHub Actions outside Syrion's gateway; that
 boundary is documented, not hidden. Syrion never applies to jobs.

@@ -42,6 +42,14 @@ const now = () => Math.floor(Date.now() / 1000);
 
 export type Received = { type: string; [key: string]: unknown };
 
+/** Job Finder on the faked PC (ADR-0031): the read's header and its matches, already in pages. */
+export type FakeJobs = {
+  repo: string | null;
+  enabled: boolean;
+  header: Record<string, unknown>;
+  pages: Record<string, unknown>[][];
+};
+
 export class FakeRelay {
   readonly secret = crypto.getRandomValues(new Uint8Array(16));
   readonly handle = crypto.getRandomValues(new Uint8Array(32));
@@ -59,6 +67,10 @@ export class FakeRelay {
   siteVerified = true;
   /** Whether the PC lets a phone approve high-risk (R2) requests. Off by default. */
   remoteR2 = false;
+  /** Job Finder on the PC; null is a PC whose Syrion predates Jobs on the phone. */
+  jobs: FakeJobs | null = null;
+  private jobsCard: string | null = null;
+  private jobsState: "none" | "waiting" | "ready" | "denied" = "none";
 
   private pairing: { request: string; reply: string | null } | null = null;
   private pairSecret: PairingSecret | null = null;
@@ -312,10 +324,12 @@ export class FakeRelay {
         const items = message.items as { approval_id: string }[];
         const ids = new Set(items.map((item) => item.approval_id));
         this.approvals = this.approvals.filter((a) => !ids.has(String(a.approval_id)));
+        if (this.jobsCard && ids.has(this.jobsCard)) this.jobsState = "ready";
         await this.putStatus();
         return ok({ bundle: "b".repeat(64), approved: items.length });
       }
       case "approvals.deny":
+        if (message.approval_id === this.jobsCard) this.jobsState = "denied";
         this.approvals = this.approvals.filter((a) => a.approval_id !== message.approval_id);
         await this.putStatus();
         return ok();
@@ -343,7 +357,78 @@ export class FakeRelay {
         await this.putStatus();
         return ok();
       default:
+        if (this.jobs && message.type.startsWith("jobs.")) return this.job(message, ok, refuse);
         return this.send({ type: "result", rid, ok: false, error: "unknown_type" });
+    }
+  }
+
+  private async job(
+    message: Received,
+    ok: (data?: Record<string, unknown>) => Promise<void>,
+    refuse: (error: string) => Promise<void>,
+  ) {
+    const jobs = this.jobs;
+    if (!jobs) return refuse("unknown_type");
+    switch (message.type) {
+      case "jobs.status":
+        return ok({ repo: jobs.repo, enabled: jobs.enabled });
+      case "jobs.read": {
+        if (!jobs.enabled) return refuse("source_off");
+        this.approvals = this.approvals.filter((a) => a.approval_id !== this.jobsCard);
+        this.jobsCard = "f".repeat(32);
+        this.jobsState = "waiting";
+        const card = {
+          approval_id: this.jobsCard,
+          operation_hash: "e".repeat(64),
+          agent_id: "jobs",
+          tool: "jobfinder.read",
+          target: jobs.repo,
+          params: {},
+          scope: `Read Job Finder's latest matches from ${jobs.repo}`,
+          data_read: "git fetches the newest main from GitHub with your saved sign-in.",
+          data_written_or_sent: "git updates its own copy of GitHub's main inside the clone.",
+          destination: "Only the paired phone that asked, sealed end to end through the relay",
+          expected_result: "Today's brief and every match",
+          risks: "Job text is shown as plain text only.",
+          risk_tier: "R0",
+          reversible: true,
+          created_at: now(),
+          expires_at: now() + 300,
+          provenance: { conversation_id: null, sources_read: [] },
+        };
+        this.approvals.push(card);
+        await this.putStatus();
+        return ok({ approval: card });
+      }
+      case "jobs.cancel": {
+        const waiting = this.jobsState === "waiting";
+        this.approvals = this.approvals.filter((a) => a.approval_id !== this.jobsCard);
+        this.jobsState = "none";
+        return ok({ cancelled: waiting });
+      }
+      case "jobs.state": {
+        const state = this.jobsState;
+        if (state === "waiting") return ok({ state, approval_id: this.jobsCard });
+        if (state === "denied") {
+          this.jobsState = "none";
+          return ok({ state: "ended", code: "denied" });
+        }
+        if (state === "ready") {
+          const total = jobs.pages.reduce((sum, page) => sum + page.length, 0);
+          return ok({ state, ...jobs.header, total, pages: jobs.pages.length });
+        }
+        return ok({ state: "none" });
+      }
+      case "jobs.page": {
+        const page = jobs.pages[Number(message.page)];
+        if (this.jobsState !== "ready") return refuse("not_ready");
+        return page ? ok({ page: message.page, matches: page }) : refuse("bad_page");
+      }
+      case "jobs.done":
+        this.jobsState = "none";
+        return ok();
+      default:
+        return refuse("unknown_type");
     }
   }
 

@@ -31,6 +31,10 @@ export function Home() {
             <CardTitle>Pending approvals</CardTitle>
             <PendingApprovalsCount />
           </Card>
+          <Card className="space-y-3">
+            <CardTitle>Job matches</CardTitle>
+            <JobsBrief />
+          </Card>
         </div>
       </RequireSession>
     );

@@ -10,6 +10,12 @@ Each request carries an ``rid`` the answer repeats:
   stop.engage {reason?}                     an emergency stop, recorded as from relay:<device>
   stop.resume.options / stop.resume {stop_id, credential}
   status.get                                a fresh status snapshot
+  jobs.status                               Job Finder's clone and switch (ADR-0031)
+  jobs.read                                 propose reading the matches for this phone
+  jobs.cancel                               discard this phone's waiting card
+  jobs.state                                how the read is going; runs it once approved
+  jobs.page {page}                          one page of the finished read's matches
+  jobs.done                                 the phone has every page; the PC forgets them
 
 and ``chat {frame}`` drives a chat exactly like the dashboard's WebSocket: the same frames, the same
 checks, the same cloud cards. Its server frames go back as ``chat {frames}``, with deltas merged.
@@ -49,6 +55,7 @@ from syrion_runtime.gateway import (
 )
 from syrion_runtime.gateway.errors import GatewayError
 from syrion_runtime.relay_client.devices import DeviceStore
+from syrion_runtime.relay_client.jobs import RemoteJobs, RemoteJobsError
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +177,7 @@ class Dispatcher:
         chat_factory: ChatFactory | None,
         policy: RemotePolicy,
         on_status: Callable[[str], None] = lambda device: None,
+        jobs: RemoteJobs | None = None,
     ) -> None:
         self._gateway = gateway
         self._stops = stops
@@ -178,11 +186,15 @@ class Dispatcher:
         self._chat_factory = chat_factory
         self._policy = policy
         self._on_status = on_status
+        self._jobs = jobs
         self._chats: dict[str, tuple[RelaySocket, asyncio.Task[None]]] = {}
 
     # -- chat ------------------------------------------------------------------------------------
 
     def chat_active(self) -> bool:
+        """A chat is running, or a phone waits on a jobs read: poll and flush often."""
+        if self._jobs is not None and self._jobs.active():
+            return True
         return any(not task.done() for _, task in self._chats.values())
 
     def take_chat_frames(self) -> dict[str, list[dict[str, Any]]]:
@@ -240,7 +252,7 @@ class Dispatcher:
             data = await asyncio.to_thread(handler, self, device, message)
         except ValidationError:
             return {"type": "result", "rid": rid, "ok": False, "error": "bad_request"}
-        except (ApprovalError, GatewayError, RemoteRefusedError) as error:
+        except (ApprovalError, GatewayError, RemoteRefusedError, RemoteJobsError) as error:
             return {"type": "result", "rid": rid, "ok": False, "error": error.code}
         except ValueError:
             return {"type": "result", "rid": rid, "ok": False, "error": "bad_request"}
@@ -331,6 +343,31 @@ class Dispatcher:
         self._on_status(device)
         return {}
 
+    # -- jobs (ADR-0031) --------------------------------------------------------------------------
+
+    def _jobs_or_refuse(self) -> RemoteJobs:
+        if self._jobs is None:
+            raise RemoteRefusedError("unavailable")
+        return self._jobs
+
+    def _jobs_status(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._jobs_or_refuse().status(device)
+
+    def _jobs_read(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._jobs_or_refuse().read(device)
+
+    def _jobs_cancel(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._jobs_or_refuse().cancel(device)
+
+    def _jobs_state(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._jobs_or_refuse().state(device)
+
+    def _jobs_page(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._jobs_or_refuse().page(device, message.get("page"))
+
+    def _jobs_done(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._jobs_or_refuse().done(device)
+
     def snapshot(self) -> dict[str, Any]:
         """The status every paired device sees, sealed per device."""
         stop = self._stops.status()
@@ -354,4 +391,10 @@ class Dispatcher:
         "stop.resume.options": _resume_options,
         "stop.resume": _resume,
         "status.get": _status,
+        "jobs.status": _jobs_status,
+        "jobs.read": _jobs_read,
+        "jobs.cancel": _jobs_cancel,
+        "jobs.state": _jobs_state,
+        "jobs.page": _jobs_page,
+        "jobs.done": _jobs_done,
     }

@@ -41,6 +41,7 @@ from syrion_runtime.relay_client.devices import DeviceStore
 from syrion_runtime.relay_client.dispatch import Dispatcher, RelaySocket
 from syrion_runtime.relay_client.http import RelayHttp
 from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor
+from syrion_runtime.relay_client.jobs import RemoteJobs
 from syrion_runtime.relay_client.pairing import PairingService
 from syrion_runtime.relay_client.policy import RelayPolicy
 from syrion_runtime.settings import Settings, get_settings
@@ -285,6 +286,7 @@ def _relay_client(
         chat_factory=chat,
         policy=policy,
         on_status=on_status,
+        jobs=RemoteJobs(state.jobs_agent, state.jobfinder, state.sources),
     )
 
     client = RelayClient(
