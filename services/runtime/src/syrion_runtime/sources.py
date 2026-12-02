@@ -25,7 +25,7 @@ from syrion_runtime.canonical import canonical_bytes, sha256_hex
 from syrion_runtime.gateway.errors import ApprovalError
 from syrion_runtime.storage.models import RuntimeMeta
 
-SourceName = Literal["vault", "groq", "gemini"]
+SourceName = Literal["vault", "jobs", "groq", "gemini"]
 ENABLE_TYPE = "syrion.source.enable"
 OWNER = "owner"
 
@@ -41,6 +41,7 @@ SOURCES: dict[str, SourceInfo] = {
     info.name: info
     for info in (
         SourceInfo("vault", "Vault notes", "Search and open notes in your Obsidian vault"),
+        SourceInfo("jobs", "Job Finder", "Read Job Finder's matches from its GitHub repository"),
         SourceInfo("groq", "Groq", "Cloud chat with Groq models (each message needs approval)"),
         SourceInfo(
             "gemini", "Gemini", "Cloud chat with Gemini models (each message needs approval)"

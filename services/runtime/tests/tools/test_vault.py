@@ -176,6 +176,7 @@ def test_sources_start_on_and_switch_off_with_an_audit(engine: Engine) -> None:
     sources = Sources(engine)
     assert [(s.info.name, s.enabled) for s in sources.states()] == [
         ("vault", True),
+        ("jobs", True),
         ("groq", True),
         ("gemini", True),
     ]

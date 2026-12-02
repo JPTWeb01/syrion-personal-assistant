@@ -17,6 +17,7 @@ from syrion_runtime import __version__, credentials
 from syrion_runtime.api import approvals as approvals_api
 from syrion_runtime.api import auth as auth_api
 from syrion_runtime.api import chat as chat_api
+from syrion_runtime.api import jobs as jobs_api
 from syrion_runtime.api import notes as notes_api
 from syrion_runtime.api import relay as relay_api
 from syrion_runtime.api import sources as sources_api
@@ -31,6 +32,7 @@ from syrion_runtime.auth.service import system_clock
 from syrion_runtime.chat import ChatStore
 from syrion_runtime.chat.cloud import CloudChat
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
+from syrion_runtime.jobs_agent import JobsAgent
 from syrion_runtime.llm.factory import create_local_ai
 from syrion_runtime.notes_agent import NotesAgent
 from syrion_runtime.relay_client import config as relay_config
@@ -52,6 +54,7 @@ from syrion_runtime.storage.database import (
 from syrion_runtime.tools.cloud import CloudLink, cloud_tools
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger
 from syrion_runtime.tools.files import file_tools
+from syrion_runtime.tools.job_finder import JobFinderStore, job_finder_tools
 from syrion_runtime.tools.note_backups import NoteBackups
 from syrion_runtime.tools.notes import note_tools
 from syrion_runtime.tools.paths import PathPolicy
@@ -103,6 +106,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Copies of notes before Syrion changes them, outside the vault (ADR-0030).
         backups = NoteBackups(settings.data_dir)
         backups.prune()
+        # Job Finder's clone, read through git and never changed (ADR-0031).
+        jobfinder = JobFinderStore(engine, protected=(str(settings.data_dir),))
+        app.state.jobfinder = jobfinder
 
         def provider_on(provider: str) -> bool:
             return provider in SOURCES and sources.enabled(provider)
@@ -117,11 +123,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     *file_tools(policy),
                     *cloud_tools(cloud),
                     *note_tools(policy, vaults, sources, backups),
+                    *job_finder_tools(jobfinder, sources),
                 ]
             ),
             verifier=verifier,
         )
         app.state.notes_agent = NotesAgent(app.state.gateway, vaults, backups)
+        app.state.jobs_agent = JobsAgent(app.state.gateway, jobfinder)
         # The hardware monitor, the resource guard and the router (ADR-0019). The router sends to
         # the cloud only what the gateway has just consumed for cloud.chat.
         app.state.local_ai = create_local_ai(settings, engine, cloud_gate=cloud.gate)
@@ -230,6 +238,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     chat_api.install(app)
     relay_api.install(app)
     notes_api.install(app)
+    jobs_api.install(app)
     sources_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:

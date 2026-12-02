@@ -182,8 +182,19 @@ memory or results unless that transfer is itself an approved operation.
 ote-backups`,
   outside the vault, kept 30 days; `syrion notes restore` works at the PC only, checks the backup's
   hash, backs up what it replaces and is audited as `note.restored`.
-- **Source switches (ADR-0029):** Settings → Sources and `syrion sources` turn the vault, Groq or
-  Gemini off at once. Turning one on from the dashboard needs a fresh PC passkey assertion over a
+- **Job Finder (Phase 8a, ADR-0031):** `jobfinder.read` is R0 with no parameters. Its target is
+  the clone set at the PC with `syrion jobs set` (a git working tree with an `https://` origin,
+  outside Syrion's data folder). It runs git without a shell, prompts, hooks, submodules or
+  inherited `GIT_*` variables, with timeouts and only `https` allowed, fetches `main` into
+  `refs/remotes/origin/main` only and reads `data/matches.json` from that commit (at most 4 MiB
+  and 1,000 matches). It never checks out, merges or pulls, and never reads `profile.json` or
+  `seen.json`. Every field is cleaned (control, format and private-use characters and deceptive
+  Unicode removed, lengths capped, links `https://` only) and shown as plain text; job text can't
+  propose or approve anything (S-10). The jobs agent (`agent_id: jobs`) proposes it for the Jobs
+  page over a same-origin, session-checked WebSocket; the page keeps the result in memory only.
+  Syrion never applies to a job.
+- **Source switches (ADR-0029):** Settings → Sources and `syrion sources` turn the vault, Job
+  Finder, Groq or Gemini off at once. Turning one on from the dashboard needs a fresh PC passkey assertion over a
   challenge naming the source and its state, and is refused during an emergency stop. A switch
   never adds a folder or lifts a restriction.
 - **URLs (web tools):** HTTPS only. Hosts are shown on the card. Private, loopback and link-local

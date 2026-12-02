@@ -34,6 +34,7 @@ export type PairedDevice = Schemas["PairedResponse"];
 export type RelayDevice = Schemas["DeviceResponse"];
 export type RelaySite = Schemas["SiteResponse"];
 export type NotesStatus = Schemas["NotesStatusResponse"];
+export type JobsStatus = Schemas["JobsStatusResponse"];
 export type Source = Schemas["SourceResponse"];
 export type SourceEnableOptions = Schemas["EnableOptionsResponse"];
 
@@ -137,6 +138,7 @@ const localApi = {
   revokeRelayDevice: (id: string) =>
     request<void>("POST", `/api/relay/devices/${encodeURIComponent(id)}/revoke`),
   notesStatus: () => request<NotesStatus>("GET", "/api/notes"),
+  jobsStatus: () => request<JobsStatus>("GET", "/api/jobs"),
   sources: () => request<Source[]>("GET", "/api/sources"),
   disableSource: (name: string) =>
     request<void>("POST", `/api/sources/${encodeURIComponent(name)}/disable`),
@@ -177,6 +179,12 @@ export function chatSocketUrl(): string {
 export function notesSocketUrl(): string {
   const base = RUNTIME_URL || window.location.origin;
   return `${base.replace(/^http/, "ws")}/api/notes/ws`;
+}
+
+/** The Jobs page's WebSocket (ADR-0031): on this PC only, like the Notes page's. */
+export function jobsSocketUrl(): string {
+  const base = RUNTIME_URL || window.location.origin;
+  return `${base.replace(/^http/, "ws")}/api/jobs/ws`;
 }
 
 export type ChatSocket = { readonly readyState: number; send(text: string): void; close(): void };

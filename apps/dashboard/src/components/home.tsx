@@ -1,6 +1,7 @@
 "use client";
 
 import { PendingApprovalsCount } from "@/components/approvals";
+import { JobsBrief } from "@/components/jobs";
 import { PcSummary } from "@/components/pc-summary";
 import { RelaySiteWarning } from "@/components/relay-site";
 import { RuntimeStatus } from "@/components/runtime-status";
@@ -51,7 +52,12 @@ export function Home() {
         <PendingApprovalsCount />
       </Card>
 
-      <Card className="space-y-3 md:col-span-2 xl:col-span-1">
+      <Card className="space-y-3">
+        <CardTitle>Job matches</CardTitle>
+        <JobsBrief />
+      </Card>
+
+      <Card className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <CardTitle>Agents</CardTitle>
           <Badge tone="warning">Demo data</Badge>

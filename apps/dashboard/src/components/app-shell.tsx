@@ -89,7 +89,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-label="Main"
             className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
           >
-            <ul className={cn("grid", items.length === 4 ? "grid-cols-4" : "grid-cols-8")}>
+            <ul
+              className="grid"
+              style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+            >
               {items.map(({ href, label, icon: Icon }) => {
                 const active = isActive(pathname, href);
                 return (
@@ -103,7 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       )}
                     >
                       <Icon className="size-5" aria-hidden="true" />
-                      {label}
+                      <span className="max-w-full truncate px-0.5">{label}</span>
                     </Link>
                   </li>
                 );

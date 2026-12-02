@@ -65,6 +65,7 @@ from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.sources import SourceError, Sources
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger, Limits, money
+from syrion_runtime.tools.job_finder import JobFinderStore, JobRefused
 from syrion_runtime.tools.note_backups import BackupError, NoteBackups
 from syrion_runtime.tools.notes import NoteRefused, restore_backup
 from syrion_runtime.tools.paths import FileRefused, PathPolicy
@@ -271,6 +272,49 @@ def vault_clear(settings: Settings) -> int:
         return EXIT_OK
     print("Vault cleared. The note tools refuse until a vault is set again.")
     print("Its roots stay; remove them with `syrion roots list` and `syrion roots remove ID`.")
+    return EXIT_OK
+
+
+@contextmanager
+def _job_stores(settings: Settings) -> Iterator[tuple[JobFinderStore, Sources]]:
+    with _engine(settings) as engine:
+        yield JobFinderStore(engine, protected=(str(settings.data_dir),)), Sources(engine)
+
+
+def jobs_set(settings: Settings, path: str) -> int:
+    """At the PC, like `vault set`. Runs git only to check the folder; nothing is fetched."""
+    with _job_stores(settings) as (store, _):
+        try:
+            repo = store.set(path)
+        except JobRefused as error:
+            print(f"Job Finder not set ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    print("Job Finder set:")
+    print(f"  {repo}")
+    print("Syrion reads data/matches.json from GitHub's main through git and never changes")
+    print("your files there. Each read from the Jobs page still needs your approval.")
+    return EXIT_OK
+
+
+def jobs_show(settings: Settings) -> int:
+    with _job_stores(settings) as (store, sources):
+        repo = store.get()
+        on = sources.enabled("jobs")
+    if repo is None:
+        print("Job Finder isn't set. Run `syrion jobs set PATH` with its clone's folder.")
+        return EXIT_OK
+    print(f"Job Finder: {repo}")
+    print(f"Job Finder source: {'on' if on else 'off'}")
+    return EXIT_OK
+
+
+def jobs_clear(settings: Settings) -> int:
+    with _job_stores(settings) as (store, _):
+        cleared = store.clear()
+    if not cleared:
+        print("Job Finder wasn't set.")
+        return EXIT_OK
+    print("Job Finder cleared. The Jobs page refuses until it is set again.")
     return EXIT_OK
 
 
@@ -1015,17 +1059,25 @@ def build_parser() -> argparse.ArgumentParser:
     vault_set_command.add_argument("path", help=r"the vault's folder, such as C:\Vault")
     vault_commands.add_parser("show", help="show the vault and whether its source is on")
     vault_commands.add_parser("clear", help="forget the vault (its roots stay)")
+    jobs = commands.add_parser("jobs", help="the Job Finder clone the Jobs page reads")
+    jobs_commands = jobs.add_subparsers(dest="jobs_command", required=True)
+    jobs_set_command = jobs_commands.add_parser("set", help="use this clone of Job Finder")
+    jobs_set_command.add_argument("path", help=r"the clone's folder, such as C:\job-finder")
+    jobs_commands.add_parser("show", help="show the clone and whether its source is on")
+    jobs_commands.add_parser("clear", help="forget the clone (its files stay)")
     notes = commands.add_parser("notes", help="backups of notes Syrion changed")
     notes_commands = notes.add_subparsers(dest="notes_command", required=True)
     notes_commands.add_parser("backups", help="list note backups, newest first (kept 30 days)")
     restore = notes_commands.add_parser("restore", help="put a backup back in the vault")
     restore.add_argument("backup_id", help="the id shown by `syrion notes backups`")
-    sources = commands.add_parser("sources", help="switch the vault and cloud providers on or off")
+    sources = commands.add_parser(
+        "sources", help="switch the vault, Job Finder and cloud chat on or off"
+    )
     sources_commands = sources.add_subparsers(dest="sources_command")
     sources_commands.add_parser("list", help="show each source and whether it is on")
     for state in ("on", "off"):
         switch = sources_commands.add_parser(state, help=f"switch a source {state}")
-        switch.add_argument("name", help="vault, groq or gemini")
+        switch.add_argument("name", help="vault, jobs, groq or gemini")
     stop_command = commands.add_parser(
         "stop", help="emergency stop: cancel pending work and refuse new operations"
     )
@@ -1118,6 +1170,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             return vault_show(settings)
         if args.vault_command == "clear":
             return vault_clear(settings)
+    if args.command == "jobs":
+        settings = get_settings()
+        if args.jobs_command == "set":
+            return jobs_set(settings, args.path)
+        if args.jobs_command == "show":
+            return jobs_show(settings)
+        return jobs_clear(settings)
     if args.command == "notes":
         settings = get_settings()
         if args.notes_command == "backups":

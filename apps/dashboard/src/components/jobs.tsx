@@ -1,0 +1,575 @@
+"use client";
+
+import { BriefcaseBusiness, Check, Copy, ExternalLink, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { NoteCard } from "@/components/notes";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import {
+  BUCKETS,
+  FETCH_PROBLEMS,
+  rememberJobs,
+  topMatches,
+  useLastJobs,
+  type JobsResult,
+  type Match,
+} from "@/lib/jobs";
+import {
+  describeError,
+  jobsSocketUrl,
+  SOCKET_OPEN,
+  api,
+  type Approval,
+  type JobsStatus,
+} from "@/lib/runtime";
+
+/** What the runtime sends on the jobs socket (see api/jobs.py). */
+type ServerFrame =
+  | { type: "approval_needed"; approval: Approval }
+  | { type: "result"; approval_id: string; tool: "jobfinder.read"; result: JobsResult }
+  | { type: "ended"; approval_id: string; status: string }
+  | { type: "refused"; code: string; detail: string }
+  | { type: "error"; code: string };
+
+const REFUSALS: Record<string, string> = {
+  no_repo:
+    "Job Finder isn't set. On this PC run `uv run syrion jobs set C:\\path\\to\\job-finder`, then restart.",
+  source_off: "Job Finder is switched off in Settings → Sources.",
+  moved: "Job Finder's folder changed after this was proposed. Load again.",
+  not_fetched:
+    "Job Finder's folder has never fetched from GitHub. On this PC, run `git fetch` in it once.",
+  no_matches: "The newest commit has no data/matches.json. Has Job Finder run yet?",
+  too_large: "data/matches.json is too large to read (over 4 MB).",
+  bad_data: "data/matches.json isn't in the format Syrion expects.",
+  no_git: "Git isn't installed on this PC, or isn't on PATH.",
+  busy: "Decide the card first, or discard it.",
+  invalid_frame: "The runtime didn't understand that request.",
+  frame_too_large: "That request is too long.",
+  unauthenticated: "Your session ended. Sign in again.",
+};
+
+const ENDED: Record<string, string> = {
+  denied: "The request was denied. Nothing was read.",
+  expired: "The request expired. Nothing was read.",
+  cancelled: "The request was discarded. Nothing was read.",
+};
+
+const PAGE = 25;
+const SCORES = [0, 50, 60, 70, 80] as const;
+
+function refusal(code: string, detail: string): string {
+  return REFUSALS[code] ?? (detail || `The runtime refused (${code}).`);
+}
+
+function countMatches(count: number): string {
+  return `${count} ${count === 1 ? "match" : "matches"}`;
+}
+
+function when(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
+/**
+ * Job Finder's matches (ADR-0031). Each load is a card approved with a passkey; Syrion then fetches
+ * Job Finder's repository and reads data/matches.json without changing any file. Everything shown
+ * comes from job postings, so it is shown as text only. Syrion never applies to a job.
+ */
+export function Jobs() {
+  const [status, setStatus] = useState<JobsStatus | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [card, setCard] = useState<Approval | null>(null);
+  const last = useLastJobs();
+  const socket = useRef<WebSocket | null>(null);
+
+  useEffect(() => {
+    api
+      .jobsStatus()
+      .then(setStatus)
+      .catch((error: unknown) => setNotice(describeError(error)));
+  }, []);
+
+  const onFrame = useCallback((frame: ServerFrame) => {
+    switch (frame.type) {
+      case "approval_needed":
+        setCard(frame.approval);
+        return;
+      case "result":
+        setCard(null);
+        rememberJobs(frame.result);
+        return;
+      case "ended":
+        setCard(null);
+        setNotice(ENDED[frame.status] ?? `The request ended (${frame.status}).`);
+        return;
+      case "refused":
+        setCard(null);
+        setNotice(refusal(frame.code, frame.detail));
+        return;
+      case "error":
+        setNotice(refusal(frame.code, ""));
+        return;
+    }
+  }, []);
+
+  const connect = useCallback((): Promise<WebSocket> => {
+    const open = socket.current;
+    if (open && open.readyState === SOCKET_OPEN) return Promise.resolve(open);
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(jobsSocketUrl());
+      socket.current = ws;
+      ws.onopen = () => resolve(ws);
+      ws.onmessage = (event) => {
+        try {
+          onFrame(JSON.parse(String(event.data)) as ServerFrame);
+        } catch {
+          setNotice("The runtime sent something this page can't read.");
+        }
+      };
+      ws.onclose = () => {
+        if (socket.current === ws) socket.current = null;
+        setCard(null); // the runtime cancels a waiting card when the socket closes
+        reject(new Error("closed"));
+      };
+    });
+  }, [onFrame]);
+
+  useEffect(() => () => socket.current?.close(), []);
+
+  async function send(frame: Record<string, unknown>) {
+    setNotice(null);
+    try {
+      (await connect()).send(JSON.stringify(frame));
+    } catch {
+      setNotice("Couldn't reach the runtime. Is it running, and are you signed in?");
+    }
+  }
+
+  if (status === null)
+    return <p className="text-sm text-muted-foreground">{notice ?? "Loading…"}</p>;
+
+  if (!status.repo)
+    return (
+      <Card className="space-y-2">
+        <CardTitle>Job Finder isn&apos;t set</CardTitle>
+        <CardDescription>
+          On this PC, in the runtime folder, run{" "}
+          <code>uv run syrion jobs set C:\path\to\job-finder</code> with the folder of your Job
+          Finder clone, then restart the runtime.
+        </CardDescription>
+      </Card>
+    );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Job Finder: <code className="font-mono break-all">{status.repo}</code>{" "}
+          {status.enabled ? (
+            <Badge tone="success">on</Badge>
+          ) : (
+            <Badge tone="warning">switched off in Settings → Sources</Badge>
+          )}
+        </p>
+        <Button
+          onClick={() => void send({ type: "read" })}
+          disabled={card !== null || !status.enabled}
+        >
+          <RefreshCw aria-hidden="true" />
+          {last ? "Load again" : "Load today's matches"}
+        </Button>
+      </div>
+
+      {notice && (
+        <p role="status" className="text-sm">
+          {notice}
+        </p>
+      )}
+
+      {card && (
+        <NoteCard
+          approval={card}
+          heading="Read Job Finder's matches?"
+          onDiscard={() => void send({ type: "cancel" })}
+          onError={setNotice}
+        />
+      )}
+
+      {last ? (
+        <Results result={last.result} readAt={last.readAt} />
+      ) : (
+        !card && (
+          <CardDescription>
+            Nothing loaded yet. Loading asks for your passkey, then fetches Job Finder&apos;s newest
+            results from GitHub. Your files in that folder aren&apos;t changed.
+          </CardDescription>
+        )
+      )}
+    </div>
+  );
+}
+
+function Results({ result, readAt }: { result: JobsResult; readAt: number }) {
+  const [text, setText] = useState("");
+  const [bucket, setBucket] = useState("");
+  const [minScore, setMinScore] = useState(0);
+  const [eligibleOnly, setEligibleOnly] = useState(true);
+  const [newOnly, setNewOnly] = useState(false);
+  const [shown, setShown] = useState(PAGE);
+
+  const buckets = useMemo(
+    () => [...new Set(result.matches.map((match) => match.bucket).filter(Boolean))].sort(),
+    [result.matches],
+  );
+  const filtered = useMemo(() => {
+    const words = text.trim().toLocaleLowerCase();
+    return result.matches.filter(
+      (match) =>
+        (!eligibleOnly || match.eligible) &&
+        (!newOnly || match.found === result.brief.date) &&
+        (!bucket || match.bucket === bucket) &&
+        match.score >= minScore &&
+        (!words ||
+          `${match.title} ${match.company} ${match.location} ${match.tech_stack.join(" ")}`
+            .toLocaleLowerCase()
+            .includes(words)),
+    );
+  }, [result, text, bucket, minScore, eligibleOnly, newOnly]);
+
+  return (
+    <div className="space-y-6">
+      <BriefCard result={result} readAt={readAt} />
+
+      <section aria-labelledby="all-matches" className="space-y-3">
+        <h2 id="all-matches" className="text-lg font-semibold">
+          All matches
+        </h2>
+        <form
+          aria-label="Filter matches"
+          className="flex flex-wrap items-end gap-3 text-sm"
+          onSubmit={(event) => event.preventDefault()}
+        >
+          <label className="space-y-1">
+            <span className="block font-medium">Find</span>
+            <input
+              type="search"
+              value={text}
+              onChange={(event) => {
+                setText(event.target.value);
+                setShown(PAGE);
+              }}
+              placeholder="Title, company or skill"
+              className="min-h-10 w-56 rounded-md border bg-background px-2"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="block font-medium">Where</span>
+            <select
+              value={bucket}
+              onChange={(event) => setBucket(event.target.value)}
+              className="min-h-10 rounded-md border bg-background px-2"
+            >
+              <option value="">Anywhere</option>
+              {buckets.map((name) => (
+                <option key={name} value={name}>
+                  {BUCKETS[name] ?? name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1">
+            <span className="block font-medium">Score at least</span>
+            <select
+              value={minScore}
+              onChange={(event) => setMinScore(Number(event.target.value))}
+              className="min-h-10 rounded-md border bg-background px-2"
+            >
+              {SCORES.map((score) => (
+                <option key={score} value={score}>
+                  {score === 0 ? "Any" : score}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex min-h-10 items-center gap-2">
+            <input
+              type="checkbox"
+              checked={eligibleOnly}
+              onChange={(event) => setEligibleOnly(event.target.checked)}
+            />
+            Eligible only
+          </label>
+          <label className="flex min-h-10 items-center gap-2">
+            <input
+              type="checkbox"
+              checked={newOnly}
+              onChange={(event) => setNewOnly(event.target.checked)}
+            />
+            Newest run only
+          </label>
+        </form>
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          {countMatches(filtered.length)} of {result.matches.length}
+        </p>
+        <ul className="space-y-3">
+          {filtered.slice(0, shown).map((match) => (
+            <li key={match.id}>
+              <MatchCard match={match} />
+            </li>
+          ))}
+        </ul>
+        {filtered.length > shown && (
+          <Button variant="outline" onClick={() => setShown((count) => count + PAGE)}>
+            Show {Math.min(PAGE, filtered.length - shown)} more
+          </Button>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function BriefCard({ result, readAt }: { result: JobsResult; readAt: number }) {
+  const top = topMatches(result);
+  const { brief } = result;
+  return (
+    <Card role="region" className="space-y-3" aria-labelledby="jobs-brief">
+      <CardTitle id="jobs-brief">Today&apos;s brief</CardTitle>
+      {brief.date ? (
+        <p className="text-sm">
+          Job Finder&apos;s newest run, on <strong>{brief.date}</strong>, found{" "}
+          <strong>{countMatches(brief.new)}</strong> you&apos;re eligible for.
+        </p>
+      ) : (
+        <p className="text-sm">Job Finder hasn&apos;t found any matches yet.</p>
+      )}
+      {top.length > 0 && (
+        <ol className="space-y-1 text-sm">
+          {top.map((match) => (
+            <li key={match.id} className="flex flex-wrap items-baseline gap-2">
+              <Badge tone={match.score >= 70 ? "success" : "neutral"}>{match.score}</Badge>
+              <span className="font-medium">{match.title}</span>
+              <span className="text-muted-foreground">{match.company}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {!result.fetched && (
+        <p className="rounded-md bg-warning p-3 text-sm text-warning-foreground">
+          {FETCH_PROBLEMS[result.fetch_problem ?? ""] ?? FETCH_PROBLEMS.fetch_failed}
+        </p>
+      )}
+      <CardDescription>
+        From commit <code className="font-mono">{result.commit.slice(0, 7)}</code>
+        {result.committed && <>, committed {when(result.committed)}</>}. Loaded{" "}
+        {new Date(readAt).toLocaleTimeString()}.
+        {result.skipped > 0 && ` ${result.skipped} unreadable entries were skipped.`}
+      </CardDescription>
+    </Card>
+  );
+}
+
+function MatchCard({ match }: { match: Match }) {
+  const facts = [
+    match.location,
+    match.remote ? "remote" : "",
+    match.contract ? "contract" : match.job_type.replaceAll("_", " "),
+    match.salary,
+    match.found ? `found ${match.found}` : "",
+  ].filter(Boolean);
+  return (
+    <Card className="space-y-2">
+      <details className="group space-y-3">
+        <summary className="flex cursor-pointer list-none flex-wrap items-start gap-x-3 gap-y-1">
+          <Badge tone={match.score >= 70 ? "success" : match.eligible ? "neutral" : "warning"}>
+            {match.score}
+          </Badge>
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium break-words">{match.title}</span>
+            <span className="block text-sm break-words text-muted-foreground">
+              {match.company}
+              {facts.length > 0 && ` · ${facts.join(" · ")}`}
+            </span>
+          </span>
+          {!match.eligible && <Badge tone="warning">not eligible</Badge>}
+          {match.letter && <Badge>letter</Badge>}
+          {match.questions.length > 0 && <Badge>interview prep</Badge>}
+        </summary>
+
+        {match.url && (
+          <a
+            href={match.url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className="inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
+          >
+            <ExternalLink className="size-4" aria-hidden="true" />
+            Open the posting
+          </a>
+        )}
+        <List title="Why it fits" items={match.why} />
+        <List title="Gaps" items={match.gaps} />
+        {match.score_reason && <Section title="About the score" text={match.score_reason} />}
+        {(match.company_summary || match.tech_stack.length > 0 || match.facts.length > 0) && (
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">About {match.company || "the company"}</h3>
+            {match.company_summary && (
+              <p className="text-sm whitespace-pre-wrap">{match.company_summary}</p>
+            )}
+            {match.tech_stack.length > 0 && (
+              <p className="flex flex-wrap gap-1">
+                {match.tech_stack.map((tech) => (
+                  <Badge key={tech}>{tech}</Badge>
+                ))}
+              </p>
+            )}
+            {match.facts.length > 0 && (
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                {match.facts.map((fact) => (
+                  <li key={fact.fact}>
+                    {fact.fact}{" "}
+                    {fact.source && (
+                      <a
+                        href={fact.source}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                        className="text-primary underline-offset-4 hover:underline"
+                      >
+                        source
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {match.letter && <Letter subject={match.letter_subject} letter={match.letter} />}
+        {match.questions.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">Interview prep</h3>
+            <ol className="list-decimal space-y-2 pl-5 text-sm">
+              {match.questions.map((question) => (
+                <li key={question.question} className="space-y-1">
+                  <p className="whitespace-pre-wrap">
+                    {question.type && (
+                      <span className="text-muted-foreground">{question.type}: </span>
+                    )}
+                    {question.question}
+                  </p>
+                  {question.talking_points.length > 0 && (
+                    <ul className="list-disc pl-5 text-muted-foreground">
+                      {question.talking_points.map((point) => (
+                        <li key={point} className="whitespace-pre-wrap">
+                          {point}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+        <List title="Questions to ask them" items={match.ask_them} />
+      </details>
+    </Card>
+  );
+}
+
+function List({ title, items }: { title: string; items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="space-y-1">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <ul className="list-disc space-y-1 pl-5 text-sm">
+        {items.map((item) => (
+          <li key={item} className="whitespace-pre-wrap">
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Section({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="space-y-1">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <p className="text-sm whitespace-pre-wrap">{text}</p>
+    </div>
+  );
+}
+
+function Letter({ subject, letter }: { subject: string; letter: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(subject ? `${subject}\n\n${letter}` : letter);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold">Cover letter draft</h3>
+        <Button variant="outline" onClick={() => void copy()}>
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {copied ? "Copied" : "Copy"}
+        </Button>
+      </div>
+      {subject && <p className="text-sm font-medium">{subject}</p>}
+      <p className="rounded-md border bg-muted/40 p-3 text-sm whitespace-pre-wrap">{letter}</p>
+      <CardDescription>
+        A draft from Job Finder. Read and change it before you send it yourself; Syrion never
+        applies for you.
+      </CardDescription>
+    </div>
+  );
+}
+
+/** Home's short view: the brief from the last load in this tab, or a link to load it. */
+export function JobsBrief() {
+  const last = useLastJobs();
+  if (!last)
+    return (
+      <>
+        <CardDescription>Not loaded in this tab yet. Loading needs your passkey.</CardDescription>
+        <Link href="/jobs/" className={buttonVariants({ variant: "outline" })}>
+          <BriefcaseBusiness aria-hidden="true" />
+          Open Jobs
+        </Link>
+      </>
+    );
+  const { brief } = last.result;
+  const top = topMatches(last.result).slice(0, 3);
+  return (
+    <>
+      <p className="text-sm">
+        {brief.date
+          ? `${countMatches(brief.new)} on ${brief.date}`
+          : "Job Finder hasn't found any matches yet."}
+      </p>
+      {top.length > 0 && (
+        <ol className="space-y-1 text-sm">
+          {top.map((match) => (
+            <li key={match.id} className="flex items-baseline gap-2">
+              <Badge tone={match.score >= 70 ? "success" : "neutral"}>{match.score}</Badge>
+              <span className="truncate">
+                {match.title} · {match.company}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <Link href="/jobs/" className="text-sm text-primary underline-offset-4 hover:underline">
+        See all matches
+      </Link>
+    </>
+  );
+}
