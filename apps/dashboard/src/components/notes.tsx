@@ -5,6 +5,7 @@ import { FilePlus, FileText, FolderInput, KeyRound, Pencil, Save, Search, X } fr
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { ApprovalDetails, Countdown, NoteWritePreview, useNow } from "@/components/approvals";
+import { AskInChat } from "@/components/ask-in-chat";
 import { usePasskeyReady } from "@/components/passkey-forms";
 import { useSession } from "@/components/session";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +20,7 @@ import {
   type Approval,
   type NotesStatus,
 } from "@/lib/runtime";
+import { noteAttachment } from "@/lib/attachment";
 import { noteEdits } from "@/lib/note-edits";
 
 type Hit = { path: string; name_match: boolean; lines: { line: number; text: string }[] };
@@ -436,6 +438,7 @@ export function Notes() {
                 <FolderInput aria-hidden="true" />
                 Move or rename
               </Button>
+              <AskInChat attachment={() => noteAttachment(note.path, note.text)} />
             </div>
           )}
           {moveTo !== null && (

@@ -113,7 +113,7 @@ executes; agents call the gateway in-process (SECURITY §4). Job Finder's `data/
 | **8a-1** | `jobs set/show/clear`, `jobfinder.read`, the jobs agent, the Jobs page with the brief, filters and full match cards, the brief on Home, the Job Finder switch |
 | **8a-1b** | The Jobs page and Home brief on the phone through the relay, in pages under its 32 KiB message limit |
 | **8a-2a** | The newest report's lesson and search summary and the study guides, on the Jobs page on the PC and the phone |
-| **8a-2b** | Chat attachments: a match, today's top 20, a study guide or a vault note (local model first, Groq only if the owner picks it, never Gemini's free tier; ADR-0032) |
+| **8a-2b** | Chat attachments: a match, today's top 20, a study guide or a vault note (local model first, Groq only if the owner picks it and always PRIVATE, never Gemini's free tier; ADR-0032, done 2026-12-02) |
 
 ## Alternatives
 - **Read the working tree's `data/matches.json`:** stale unless the owner pulls, and pulling

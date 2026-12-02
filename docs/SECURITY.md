@@ -222,6 +222,10 @@ purpose, and estimated cost. Each transmission is a separate R2 approval.
   and is sent once. Content is PRIVATE unless the owner marks it as containing nothing private;
   PRIVATE content is refused for Gemini's free tier, which may train on it. Text that looks like a
   secret is RESTRICTED and refused for every provider. A failure is never retried.
+- Attachments (Part 8a-2b, ADR-0032): a request whose new message has an attachment (a Job
+  Finder match, today's top matches, a study guide or a vault note), or whose history carries
+  one, is always PRIVATE, whatever the owner ticked. So Groq gets it only through its card, marked
+  PRIVATE, and Gemini's free tier never gets it (`private_to_trainer`).
 - Usage and limits (Phase 4c, ADR-0023): every send is counted in `cloud_usage` before it goes,
   in the same transaction that checks the limits. Each cloud model has a daily request limit, a
   daily token limit where the provider publishes one, and a monthly spending cap. The defaults are a
@@ -494,6 +498,10 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
 - Retrieved notes, web pages, tool output and transcripts are wrapped and labelled as **data** in
   prompts. They can influence what an agent proposes, but never what it is allowed to do.
 - Every resulting operation still needs a human-approved card showing its provenance.
+- Chat attachments (ADR-0032) are cleaned like Job Finder's fields, fenced between
+  `<<<ATTACHMENT` and `ATTACHMENT>>>` with every run of three or more `<` or `>` inside broken up,
+  and introduced as data, not instructions, before the owner's message. The chat has no tools, so
+  an attachment can at worst mislead an answer.
 - Retrieval filters by classification and folder permissions **before** content reaches a model.
 - Indexing records each source's hash, so changed or poisoned notes can be detected and re-reviewed.
 

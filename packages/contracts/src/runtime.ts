@@ -706,6 +706,20 @@ export interface components {
             /** Bundle */
             bundle: string;
         };
+        /** AttachmentResponse */
+        AttachmentResponse: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "job" | "jobs" | "guide" | "note";
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+            /** Trimmed */
+            trimmed: boolean;
+        };
         /** AuditEventResponse */
         AuditEventResponse: {
             /** Actor */
@@ -1050,6 +1064,7 @@ export interface components {
         };
         /** MessageResponse */
         MessageResponse: {
+            attachment?: components["schemas"]["AttachmentResponse"] | null;
             /** Content */
             content: string;
             /** Created At */

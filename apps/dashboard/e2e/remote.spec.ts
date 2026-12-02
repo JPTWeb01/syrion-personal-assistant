@@ -335,7 +335,7 @@ test("the phone loads job matches in pages after approving with its passkey", as
           company: "Northwind",
           score: 88,
           letter_subject: "Application: Senior Python Developer",
-          letter: "Dear Northwind team,\n\nI build things.",
+          letter: `Dear Northwind team,\n\nI build things.${" More.".repeat(600)}`,
           trimmed: true,
         }),
       ],
@@ -391,6 +391,30 @@ test("the phone loads job matches in pages after approving with its passkey", as
   // Home shows the same brief from memory, without another approval.
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
   await expect(page.getByText("2 matches on 2026-12-01")).toBeVisible();
+
+  // Ask in Chat (ADR-0032): the match goes to the PC with the message, cut to fit one envelope.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Jobs" }).click();
+  await all.getByText("Senior Python Developer", { exact: true }).click();
+  await all.getByRole("button", { name: "Ask in Chat" }).click();
+  await expect(page.getByRole("group", { name: "Attachment" })).toContainText(
+    "Job match: Senior Python Developer · Northwind",
+  );
+  const message = page.getByRole("textbox", { name: "Message" });
+  // A message this long leaves no room for the attachment: nothing is sent.
+  await message.fill("€".repeat(8000));
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("Your message leaves no room for the attachment")).toBeVisible();
+  expect(relay.received.filter((m) => m.type === "chat")).toEqual([]);
+
+  await message.fill(`Should I apply? ${"€".repeat(7000)}`);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("Hello from your PC.")).toBeVisible();
+  const chat = relay.received.find((m) => m.type === "chat");
+  const frame = chat?.frame as { public: boolean; attachment: Record<string, unknown> };
+  expect(frame.public).toBe(false);
+  expect(frame.attachment).toMatchObject({ kind: "job", trimmed: true });
+  expect(String(frame.attachment.text)).toContain("Senior Python Developer at Northwind");
+  expect(new TextEncoder().encode(JSON.stringify(frame)).length).toBeLessThanOrEqual(24 * 1024);
 });
 
 test("discarding the phone's jobs card cancels it on the PC", async ({ page }) => {

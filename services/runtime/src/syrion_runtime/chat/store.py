@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from sqlalchemy import Connection, Engine, delete, func, insert, select, update
 
 from syrion_runtime.audit.chain import append_event
+from syrion_runtime.chat.attachments import Attachment
 from syrion_runtime.llm.types import MAX_MESSAGE_CHARS, ToolCall
 from syrion_runtime.storage.models import Conversation, StoredMessage
 
@@ -50,6 +51,7 @@ class Message:
     status: str
     error_code: str | None
     created_at: int
+    attachment: Attachment | None = None  # an owner message's attachment (ADR-0032)
 
 
 def title_from(text: str) -> str:
@@ -125,6 +127,7 @@ class ChatStore:
                     status=m.status,
                     error_code=m.error_code,
                     created_at=m.created_at,
+                    attachment=Attachment.from_json(m.attachment),
                 )
                 for m in connection.execute(
                     select(StoredMessage.__table__)
@@ -150,10 +153,17 @@ class ChatStore:
             )
         return conversation_id
 
-    def add_user(self, conversation_id: str, content: str) -> int:
+    def add_user(
+        self, conversation_id: str, content: str, attachment: Attachment | None = None
+    ) -> int:
         _check_content(content)
         return self._add(
-            conversation_id, role="user", content=content, model=None, status="complete"
+            conversation_id,
+            role="user",
+            content=content,
+            model=None,
+            status="complete",
+            attachment=attachment,
         )
 
     def add_assistant(
@@ -186,6 +196,7 @@ class ChatStore:
         status: str,
         error_code: str | None = None,
         tool_calls: Sequence[ToolCall] = (),
+        attachment: Attachment | None = None,
     ) -> int:
         now = self._now()
         calls = json.dumps([c.model_dump() for c in tool_calls]) if tool_calls else None
@@ -209,6 +220,7 @@ class ChatStore:
                     status=status,
                     error_code=error_code,
                     created_at=now,
+                    attachment=None if attachment is None else attachment.to_json(),
                 )
             )
             connection.execute(

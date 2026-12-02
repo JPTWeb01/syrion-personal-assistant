@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from syrion_runtime.chat.attachments import Attachment, model_text
 from syrion_runtime.chat.store import Message
 from syrion_runtime.llm.registry import CHARS_PER_TOKEN, TOKENS_PER_MESSAGE, ModelSpec
 from syrion_runtime.llm.types import MAX_MESSAGES, ChatMessage
@@ -16,15 +17,21 @@ def _tokens(text: str) -> int:
 
 
 def build_context(
-    history: Sequence[Message], new_message: str, spec: ModelSpec
+    history: Sequence[Message],
+    new_message: str,
+    spec: ModelSpec,
+    attachment: Attachment | None = None,
 ) -> tuple[tuple[ChatMessage, ...], int]:
     """The messages to send, newest last, and how many earlier ones fit.
 
     The newest messages are kept until the model's context (less room for the reply) is full. A
     failed reply is left out, a stopped one is kept as far as it got. The new message is always
     sent; if it alone is too long, the registry refuses the request with ``context_too_long``.
+
+    An owner's message goes with its attachment, fenced as data (ADR-0032), new or earlier.
     """
-    budget = spec.num_ctx - REPLY_TOKENS - _tokens(new_message)
+    new_text = model_text(new_message, attachment)
+    budget = spec.num_ctx - REPLY_TOKENS - _tokens(new_text)
     usable = [
         m
         for m in history
@@ -32,12 +39,13 @@ def build_context(
     ]
     kept: list[ChatMessage] = []
     for message in reversed(usable):
-        cost = _tokens(message.content)
+        text = model_text(message.content, message.attachment)
+        cost = _tokens(text)
         if cost > budget or len(kept) >= MAX_MESSAGES - 1:
             break
         budget -= cost
-        kept.append(ChatMessage(role=message.role, content=message.content))
+        kept.append(ChatMessage(role=message.role, content=text))
     kept.reverse()
     while kept and kept[0].role != "user":  # start on the owner's turn
         kept.pop(0)
-    return (*kept, ChatMessage(role="user", content=new_message)), len(kept)
+    return (*kept, ChatMessage(role="user", content=new_text)), len(kept)

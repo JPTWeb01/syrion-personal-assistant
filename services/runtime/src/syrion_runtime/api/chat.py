@@ -19,9 +19,15 @@ the approval and the provider has started answering is the owner's message store
 reported, never answered by another provider: the dashboard offers the choices, each a new card.
 Closing the chat cancels a card still waiting.
 
+A send may carry one attachment (ADR-0032): a Job Finder match, today's top matches, a study guide
+or a vault note, which the dashboard already has on screen. It is cleaned, stored with the owner's
+message and given to the model fenced as data, not instructions. With one, a cloud request is
+always PRIVATE.
+
 Protocol, one JSON object per text frame:
   client  {"type": "send", "content": str, "model": str | null, "conversation_id": str | null,
-           "public": bool, "history": "full" | "new"}     the last two matter for cloud models
+           "public": bool, "history": "full" | "new",      these two matter for cloud models
+           "attachment": {"kind", "title", "text", "trimmed"} | null}
           {"type": "approved", "approval_id": str}        after the passkey approval
           {"type": "discard", "approval_id": str}
           {"type": "stop"}
@@ -51,6 +57,15 @@ from pydantic import BaseModel, Field, ValidationError
 from syrion_runtime.api.approvals import approval_response
 from syrion_runtime.api.auth import COOKIE, ERRORS, SAME_ORIGIN, CurrentSession
 from syrion_runtime.auth import PasskeyAuth
+from syrion_runtime.chat.attachments import (
+    KINDS,
+    TEXT_CHARS,
+    Attachment,
+    AttachmentError,
+    AttachmentKind,
+    make_attachment,
+    model_text,
+)
 from syrion_runtime.chat.cloud import CloudChat, CloudProposal
 from syrion_runtime.chat.context import REPLY_TOKENS, build_context
 from syrion_runtime.chat.store import ChatStore, ChatStoreError, ConversationSummary, Message
@@ -61,7 +76,7 @@ from syrion_runtime.llm.types import MAX_MESSAGE_CHARS, ChatRequest, Chunk, Tool
 from syrion_runtime.tools.cloud import CloudRefused
 
 STOP_POLL_S = 0.5
-MAX_FRAME_CHARS = MAX_MESSAGE_CHARS + 4096
+MAX_FRAME_CHARS = MAX_MESSAGE_CHARS + TEXT_CHARS + 8192
 ConversationId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 
 
@@ -81,6 +96,13 @@ class ToolCallResponse(BaseModel):
     arguments: dict[str, Any]
 
 
+class AttachmentResponse(BaseModel):
+    kind: AttachmentKind
+    title: str
+    text: str
+    trimmed: bool
+
+
 class MessageResponse(BaseModel):
     seq: int
     role: Literal["user", "assistant"]
@@ -90,6 +112,7 @@ class MessageResponse(BaseModel):
     status: Literal["complete", "stopped", "error"]
     error_code: str | None
     created_at: int
+    attachment: AttachmentResponse | None = None
 
 
 class ConversationListResponse(BaseModel):
@@ -130,6 +153,15 @@ def _message(m: Message) -> MessageResponse:
         status=m.status,
         error_code=m.error_code,
         created_at=m.created_at,
+        attachment=_attachment(m.attachment),
+    )
+
+
+def _attachment(a: Attachment | None) -> AttachmentResponse | None:
+    if a is None or a.kind not in KINDS:
+        return None
+    return AttachmentResponse.model_validate(
+        {"kind": a.kind, "title": a.title, "text": a.text, "trimmed": a.trimmed}
     )
 
 
@@ -192,6 +224,13 @@ def delete_all_conversations(
 # -- WebSocket -------------------------------------------------------------------------------------
 
 
+class AttachmentFrame(BaseModel):
+    kind: AttachmentKind
+    title: str = Field(min_length=1, max_length=400)
+    text: str = Field(min_length=1, max_length=TEXT_CHARS)
+    trimmed: bool = False
+
+
 class SendFrame(BaseModel):
     type: Literal["send"]
     content: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
@@ -201,6 +240,17 @@ class SendFrame(BaseModel):
     # go too ("full") or only this one ("new").
     public: bool = False
     history: Literal["full", "new"] = "full"
+    attachment: AttachmentFrame | None = None
+
+    def attached(self) -> Attachment | None:
+        """The attachment, cleaned; raises AttachmentError when it can't be used."""
+        a = self.attachment
+        if a is None:
+            return None
+        attachment = make_attachment(a.kind, a.title, a.text, trimmed=a.trimmed)
+        if len(model_text(self.content, attachment)) > MAX_MESSAGE_CHARS:
+            raise AttachmentError("message_too_long")
+        return attachment
 
 
 class CardFrame(BaseModel):
@@ -380,6 +430,11 @@ class ChatConnection:
     async def _reply(self, frame: SendFrame) -> bool:
         if self._previous is not None and self._previous.thread is not None:
             await asyncio.wait({self._previous.thread})  # one reply from this chat at a time
+        try:
+            frame.attached()
+        except AttachmentError as error:
+            await self._send({"type": "refused", "code": error.code, "detail": ""})
+            return True
         if self._is_cloud(frame.model):
             return await self._propose(frame)
         try:
@@ -437,6 +492,7 @@ class ChatConnection:
             classification="PUBLIC" if frame.public else "PRIVATE",
             history_mode=frame.history,
             conversation_id=frame.conversation_id,
+            attachment=frame.attached(),
         )
         return _Card(proposal, frame, spec.name)
 
@@ -507,7 +563,7 @@ class ChatConnection:
         history: list[Message] = []
         if frame.conversation_id is not None:
             _, history = self._store.get(frame.conversation_id)
-        messages, context_messages = build_context(history, frame.content, spec)
+        messages, context_messages = build_context(history, frame.content, spec, frame.attached())
         request = ChatRequest(messages=messages, model=spec.name, max_tokens=REPLY_TOKENS)
         # Raises at once for an unknown model, a long context, an emergency stop or a model that
         # does not fit now; the guard's message names the models that do.
@@ -517,7 +573,9 @@ class ChatConnection:
     def _save_user(self, conversation_id: str | None, frame: SendFrame) -> tuple[str, int]:
         if conversation_id is None:
             conversation_id = self._store.start(frame.content)
-        return conversation_id, self._store.add_user(conversation_id, frame.content)
+        return conversation_id, self._store.add_user(
+            conversation_id, frame.content, frame.attached()
+        )
 
     def _pump(
         self, stream: Iterator[Chunk], reply: _Reply, loop: asyncio.AbstractEventLoop

@@ -204,10 +204,10 @@ jobs. Split in two (2026-12-01):
     the brief on Home, the Job Finder source switch
   - [x] 8a-1b: the Jobs page and Home brief on the phone through the relay, paged under its
     32 KiB message limit, each load approved with the phone's passkey
-  - [ ] 8a-2: the newest report and the study guides, then Chat about matches
+  - [x] 8a-2: the newest report and the study guides, then Chat about matches
     - [x] 8a-2a: the newest report's lesson and search summary and the study guides, in the same
       approved read, on the Jobs page on the PC and the phone (guides paged), as plain text
-    - [ ] 8a-2b: Chat attachments (a match, today's top 20, a study guide, a vault note): local
+    - [x] 8a-2b: Chat attachments (a match, today's top 20, a study guide, a vault note): local
       model first, Groq if picked and always PRIVATE, never Gemini's free tier (ADR-0032)
 - [ ] Part 8b (with Phase 7's Career agent): application tracking in `02_Areas\Career` (the owner
   says "I applied", the agent proposes the note); skill gaps turned into a weekly study plan; an
