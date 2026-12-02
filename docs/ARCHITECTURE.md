@@ -257,8 +257,13 @@ was read, and the note is first backed up to `note-backups` in the data folder f
 approved folders only, with source citations and classification filtering.
 
 **Job Finder** (Phase 8: the read-only part 8a comes after Part 6b, the rest with the Career
-agent): stays a separate application. The adapter (a) reads `data/matches.json` and `reports/` from
-the local clone, read-only, and (b) can trigger its GitHub workflow (`workflow_dispatch`) as an
+agent): stays a separate application. Since 8a-1 (ADR-0031) the owner sets the clone at the PC with
+`syrion jobs set`, and the Jobs page talks over `/api/jobs/ws` to an in-process jobs agent, which
+proposes `jobfinder.read` (R0). Once approved, it fetches GitHub's `main` into the clone's
+`origin/main` and reads `data/matches.json` from that commit through git, so the owner's files are
+never changed; if the fetch fails it reads the last copy fetched and says why. The page shows the
+morning brief (also on Home, from memory) and every match. Later the adapter reads `reports/` (8a-2)
+and can trigger its GitHub workflow (`workflow_dispatch`) as an
 approved operation. Job Finder's own agents run in GitHub Actions outside Syrion's gateway; that
 boundary is documented, not hidden. Syrion never applies to jobs.
 

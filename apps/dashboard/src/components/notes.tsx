@@ -546,15 +546,20 @@ export function Notes() {
   );
 }
 
-/** A search, open or note change waiting for the owner: approve it here with a passkey, or discard it. */
-function NoteCard({
+/**
+ * A card waiting for the owner on a page's own socket (Notes, Jobs): approve it here with a
+ * passkey, or discard it. The result arrives on that socket.
+ */
+export function NoteCard({
   approval,
   onDiscard,
   onError,
+  heading,
 }: {
   approval: Approval;
   onDiscard: () => void;
   onError: (message: string) => void;
+  heading?: string;
 }) {
   const { refresh } = useSession();
   const { ready, problem } = usePasskeyReady();
@@ -583,7 +588,7 @@ function NoteCard({
     <Card aria-labelledby="note-card-heading" className="space-y-3 border-2">
       <div className="flex flex-wrap items-center gap-2">
         <h3 id="note-card-heading" className="text-base font-semibold">
-          {CARD_HEADINGS[approval.tool] ?? "Approve this?"}
+          {heading ?? CARD_HEADINGS[approval.tool] ?? "Approve this?"}
         </h3>
         <Badge>{approval.risk_tier}</Badge>
         <Countdown expiresAt={approval.expires_at} now={now} />

@@ -1,5 +1,6 @@
 import {
   Bot,
+  BriefcaseBusiness,
   ChartColumn,
   House,
   MessageSquare,
@@ -17,6 +18,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/", label: "Home", icon: House, remote: true },
   { href: "/chat/", label: "Chat", icon: MessageSquare, remote: true },
   { href: "/notes/", label: "Notes", icon: NotebookText },
+  { href: "/jobs/", label: "Jobs", icon: BriefcaseBusiness },
   { href: "/agents/", label: "Agents", icon: Bot },
   { href: "/approvals/", label: "Approvals", icon: ShieldCheck, remote: true },
   { href: "/usage/", label: "Usage", icon: ChartColumn },

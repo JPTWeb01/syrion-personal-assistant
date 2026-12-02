@@ -286,7 +286,7 @@ def test_sources_need_a_session_and_the_origin(api: TestClient, device: SoftAuth
 def test_switch_a_cloud_provider_off_and_back_on_with_a_passkey(
     api: TestClient, device: SoftAuthenticator
 ) -> None:
-    assert _sources(api) == {"vault": True, "groq": True, "gemini": True}
+    assert _sources(api) == {"vault": True, "jobs": True, "groq": True, "gemini": True}
     assert _post(api, "/api/sources/groq/disable").status_code == 204
     assert _sources(api)["groq"] is False
     models = api.get("/api/system/status").json()["models"]

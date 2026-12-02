@@ -2,8 +2,9 @@
 
 A tool's executor is held only by the ToolRegistry inside PermissionGateway, and only
 PermissionGateway.execute (or execute_stream, for cloud.chat) calls it, after consuming an approval.
-The agents so far are the chat (ADR-0022) and the notes agent (ADR-0029): only chat/cloud.py and
-notes_agent.py may propose, run or cancel their own operations, and neither can approve them. These
+The agents so far are the chat (ADR-0022), the notes agent (ADR-0029) and the jobs agent (ADR-0031):
+only chat/cloud.py, notes_agent.py and jobs_agent.py may propose, run or cancel their own
+operations, and none of them can approve them. These
 tests read the runtime's source, so a new caller fails here before it ships. The half about a
 subagent using its parent's approval is in test_security.py; Phase 7 repeats S-08 for every agent.
 """
@@ -30,6 +31,7 @@ RUNS_A_TOOL = {"propose", "consume", "execute", "execute_stream", "mark_executed
 AGENTS = {
     "chat/cloud.py": {"propose", "execute_stream", "cancel"},
     "notes_agent.py": {"propose", "execute", "cancel"},
+    "jobs_agent.py": {"propose", "execute", "cancel"},
 }
 
 

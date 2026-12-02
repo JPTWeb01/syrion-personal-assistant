@@ -30,7 +30,7 @@ import asyncio
 import contextlib
 import json
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal, Protocol
 
 from fastapi import APIRouter, FastAPI, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, ValidationError
@@ -41,6 +41,7 @@ from syrion_runtime.api.chat import ChatSocket, SessionCheck
 from syrion_runtime.gateway import ApprovalStatus, GatewayError, PendingApproval
 from syrion_runtime.notes_agent import NotesAgent
 from syrion_runtime.sources import Sources
+from syrion_runtime.tools.job_finder import JobRefused
 from syrion_runtime.tools.notes import MAX_EDITS, QUERY_MAX, WRITE_CHARS, NoteRefused
 from syrion_runtime.tools.paths import FileRefused
 from syrion_runtime.tools.vault import VaultStore
@@ -117,9 +118,28 @@ class _Frame(BaseModel):
     frame: Frame
 
 
-class NotesConnection:
+class CardAgent(Protocol):
+    """What a connection needs from an in-process agent once it has proposed a card."""
+
+    def status(self, pending: PendingApproval) -> tuple[ApprovalStatus, datetime] | None: ...
+
+    def execute(self, pending: PendingApproval) -> dict[str, Any]: ...
+
+    def cancel(self, pending: PendingApproval, reason: str, *, actor: str) -> None: ...
+
+
+class CardConnection:
+    """One page's link to an agent: propose one card at a time, run it once approved.
+
+    A page's own connection says how to read its frames (``_parse``) and what each proposes
+    (``_propose``); a cancel frame, the card watch and the result are the same for every page.
+    """
+
+    CLOSED_REASON: ClassVar[str] = "page closed"
+    MAX_FRAME_CHARS: ClassVar[int] = 4096
+
     def __init__(
-        self, websocket: ChatSocket, *, agent: NotesAgent, auth: SessionCheck, token: str
+        self, websocket: ChatSocket, *, agent: CardAgent, auth: SessionCheck, token: str
     ) -> None:
         self._ws = websocket
         self._agent = agent
@@ -150,7 +170,7 @@ class NotesConnection:
                 await reader
             card, self._card = self._card, None
             if card is not None:
-                self._cancel(card, "notes page closed", "runtime")
+                self._cancel(card, self.CLOSED_REASON, "runtime")
 
     async def _read(self) -> None:
         try:
@@ -175,11 +195,11 @@ class NotesConnection:
         return False
 
     async def _on_client(self, text: str) -> bool:
-        if len(text) > MAX_FRAME_CHARS:
+        if len(text) > self.MAX_FRAME_CHARS:
             await self._send({"type": "error", "code": "frame_too_large"})
             return True
         try:
-            frame = _Frame.model_validate({"frame": json.loads(text)}).frame
+            frame = self._parse(json.loads(text))
         except (ValueError, ValidationError):
             await self._send({"type": "error", "code": "invalid_frame"})
             return True
@@ -198,7 +218,7 @@ class NotesConnection:
             return True
         try:
             card = await asyncio.to_thread(self._propose, frame)
-        except (NoteRefused, FileRefused) as error:
+        except (NoteRefused, FileRefused, JobRefused) as error:
             await self._send({"type": "refused", "code": error.code, "detail": error.detail})
             return True
         except GatewayError as error:
@@ -220,20 +240,11 @@ class NotesConnection:
         )
         return True
 
-    def _propose(
-        self, frame: SearchFrame | OpenFrame | CreateFrame | EditFrame | MoveFrame
-    ) -> PendingApproval:
-        agent = self._agent
-        if isinstance(frame, SearchFrame):
-            return agent.propose_search(frame.query, frame.folder)
-        if isinstance(frame, OpenFrame):
-            return agent.propose_open(frame.path)
-        if isinstance(frame, CreateFrame):
-            return agent.propose_create(frame.path, frame.text)
-        if isinstance(frame, EditFrame):
-            edits = [{"old": c.old, "new": c.new} for c in frame.edits]
-            return agent.propose_edit(frame.path, frame.sha256, edits)
-        return agent.propose_move(frame.path, frame.to)
+    def _parse(self, value: object) -> BaseModel:
+        raise NotImplementedError
+
+    def _propose(self, frame: Any) -> PendingApproval:
+        raise NotImplementedError
 
     async def _watch(self) -> bool:
         """Look at the waiting card: run it once approved, report it once it can't be."""
@@ -273,6 +284,35 @@ class NotesConnection:
             }
         )
         return True
+
+
+class NotesConnection(CardConnection):
+    CLOSED_REASON = "notes page closed"
+    MAX_FRAME_CHARS = MAX_FRAME_CHARS
+
+    def __init__(
+        self, websocket: ChatSocket, *, agent: NotesAgent, auth: SessionCheck, token: str
+    ) -> None:
+        super().__init__(websocket, agent=agent, auth=auth, token=token)
+        self._notes = agent
+
+    def _parse(self, value: object) -> BaseModel:
+        return _Frame.model_validate({"frame": value}).frame
+
+    def _propose(
+        self, frame: SearchFrame | OpenFrame | CreateFrame | EditFrame | MoveFrame
+    ) -> PendingApproval:
+        agent = self._notes
+        if isinstance(frame, SearchFrame):
+            return agent.propose_search(frame.query, frame.folder)
+        if isinstance(frame, OpenFrame):
+            return agent.propose_open(frame.path)
+        if isinstance(frame, CreateFrame):
+            return agent.propose_create(frame.path, frame.text)
+        if isinstance(frame, EditFrame):
+            edits = [{"old": c.old, "new": c.new} for c in frame.edits]
+            return agent.propose_edit(frame.path, frame.sha256, edits)
+        return agent.propose_move(frame.path, frame.to)
 
 
 @router.websocket("/ws")

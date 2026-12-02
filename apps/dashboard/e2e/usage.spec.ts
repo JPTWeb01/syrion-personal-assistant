@@ -173,15 +173,22 @@ test("the phone's tab labels never overlap or leave the screen", async ({ page, 
   test.skip((viewport?.width ?? 0) >= 1024, "the sidebar is used on wide screens");
   await page.goto("/usage/");
   const links = page.getByRole("navigation", { name: "Main" }).getByRole("link");
-  await expect(links).toHaveCount(8);
-  // The labels use the system font, so widths differ by OS. A long label may run past its cell
-  // into a short neighbour's empty space, but labels must stay apart and on screen.
+  await expect(links).toHaveCount(9);
+  // The labels use the system font, so widths differ by OS. A label too long for its cell is cut
+  // short with an ellipsis (the link's name stays whole), so measure what is shown: the text,
+  // clipped to its label box. Labels must stay apart and on screen.
   const labels = await links.evaluateAll((els) =>
     els.map((el) => {
+      const label = el.querySelector("span") ?? el;
       const range = document.createRange();
-      range.selectNodeContents(el);
-      const { left, right } = range.getBoundingClientRect();
-      return { text: el.textContent ?? "", left, right };
+      range.selectNodeContents(label);
+      const text = range.getBoundingClientRect();
+      const box = label.getBoundingClientRect();
+      return {
+        text: el.textContent ?? "",
+        left: Math.max(text.left, box.left),
+        right: Math.min(text.right, box.right),
+      };
     }),
   );
   const width = viewport?.width ?? 0;

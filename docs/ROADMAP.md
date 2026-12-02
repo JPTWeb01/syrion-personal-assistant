@@ -197,9 +197,15 @@ source has its own switch.
 Job Finder stays a separate application and keeps working on its own; Syrion never applies to
 jobs. Split in two (2026-12-01):
 
-- [ ] Part 8a (after Part 6b): read-only adapter for `data/matches.json` and `reports/` in the
-  local clone; a morning job brief on Home and the phone; asking about matches in Chat; matching a
-  job's requirements to the project notes for talking points
+- [ ] Part 8a (after Part 6b, ADR-0031): read-only, from GitHub's `main` through git without
+  touching the clone's files
+  - [ ] 8a-1: `syrion jobs set/show/clear`, `jobfinder.read` (R0) for `data/matches.json`, the
+    jobs agent, the Jobs page (brief, filters, full match cards with letters and interview prep),
+    the brief on Home, the Job Finder source switch
+  - [ ] 8a-1b: the Jobs page and Home brief on the phone through the relay, paged under its
+    32 KiB message limit
+  - [ ] 8a-2: asking about matches in Chat (local model first, Groq if picked, never Gemini's free
+    tier), `reports/`, and talking points from the project notes
 - [ ] Part 8b (with Phase 7's Career agent): application tracking in `02_Areas\Career` (the owner
   says "I applied", the agent proposes the note); skill gaps turned into a weekly study plan; an
   interview prep page from Job Finder's research, the project notes and the study guides; an

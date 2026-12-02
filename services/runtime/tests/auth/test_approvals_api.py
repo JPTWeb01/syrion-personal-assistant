@@ -69,12 +69,14 @@ def _status(api: TestClient, pending: PendingApproval) -> ApprovalStatus:
 
 
 def test_the_runtime_gateway_can_approve_but_not_propose(api: TestClient) -> None:
-    # The tools are registered for in-process agents (the chat proposes cloud.chat and the notes
-    # agent obsidian.*, each over its own socket), but no HTTP route can create or run one.
+    # The tools are registered for in-process agents (the chat proposes cloud.chat, the notes agent
+    # obsidian.* and the jobs agent jobfinder.read, each over its own socket), but no HTTP route
+    # can create or run one.
     assert sorted(_gateway(api)._registry.names()) == [
         "cloud.chat",
         "files.list",
         "files.read",
+        "jobfinder.read",
         "obsidian.create_note",
         "obsidian.edit_note",
         "obsidian.move_note",
