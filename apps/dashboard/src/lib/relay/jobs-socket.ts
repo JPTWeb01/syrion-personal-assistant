@@ -6,6 +6,9 @@
  * The PC runs the read on its own once approved, and this socket asks how it is going every two
  * seconds. When it is ready the matches arrive in pages that each fit one sealed message, are put
  * back together here, and the PC is told to forget them. Nothing is saved in the browser.
+ *
+ * Meanwhile it sends the page `progress` frames, which the PC's own socket never sends: the PC
+ * reads in a second or two, but the phone's pages take a round trip each through the relay.
  */
 import { ApiError } from "@/lib/errors";
 import type { JobsResult, Match } from "@/lib/jobs";
@@ -117,6 +120,7 @@ export class RelayJobsSocket {
       }
       if (mine !== this.watching) return;
       if (state.state === "waiting" || state.state === "loading") {
+        if (state.state === "loading") this.emit({ type: "progress", loaded: 0, pages: null });
         this.timer = setTimeout(() => void tick(), WATCH_MS);
         return;
       }
@@ -140,6 +144,11 @@ export class RelayJobsSocket {
     const { pages, total } = ready;
     const parts: Match[][] = new Array<Match[]>(pages);
     let next = 0;
+    let loaded = 0;
+    const progress = () => {
+      if (mine === this.watching) this.emit({ type: "progress", loaded, pages });
+    };
+    progress();
     const worker = async () => {
       while (next < pages) {
         const number = next++;
@@ -147,6 +156,8 @@ export class RelayJobsSocket {
           page: number,
         });
         parts[number] = page.matches;
+        loaded += 1;
+        progress();
       }
     };
     try {

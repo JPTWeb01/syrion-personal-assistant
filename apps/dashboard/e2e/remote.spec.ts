@@ -317,6 +317,8 @@ test("the phone loads job matches in pages after approving with its passkey", as
         }),
       ],
       [job("b", { title: "Frontend Developer", company: "Contoso", score: 61 })],
+      // Enough pages that the phone asks for several at once.
+      ...["c", "d", "e", "f", "g"].map((id) => [job(id, { score: 40, eligible: false })]),
     ],
   };
   await pair(page, relay);
@@ -327,6 +329,9 @@ test("the phone loads job matches in pages after approving with its passkey", as
   await page.getByRole("button", { name: "Load today's matches" }).click();
   await expect(page.getByRole("heading", { name: "Read Job Finder's matches?" })).toBeVisible();
   await page.getByRole("button", { name: "Approve with passkey" }).click();
+  // Once approved, the card gives way to the wait, and Load can't restart it.
+  await expect(page.getByText("Approved. Loading your matches…")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load today's matches" })).toBeDisabled();
 
   const brief = page.getByRole("region", { name: "Today's brief" });
   await expect(brief.getByText("found 2 matches you're eligible for")).toBeVisible();
@@ -343,7 +348,10 @@ test("the phone loads job matches in pages after approving with its passkey", as
   const asked = relay.received.map((m) => m.type);
   expect(asked).toEqual(expect.arrayContaining(["jobs.read", "jobs.state", "jobs.done"]));
   const pages = relay.received.filter((m) => m.type === "jobs.page").map((m) => m.page);
-  expect(pages.sort()).toEqual([0, 1]);
+  expect(pages.sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  // Requests sent together still reach the PC in order, so none was dropped as a replay.
+  expect(relay.replayed).toBe(0);
+  await expect(page.getByText("Approved. Loading your matches…")).toBeHidden();
 
   // Home shows the same brief from memory, without another approval.
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();

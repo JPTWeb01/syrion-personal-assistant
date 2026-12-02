@@ -548,17 +548,20 @@ export function Notes() {
 
 /**
  * A card waiting for the owner on a page's own socket (Notes, Jobs): approve it here with a
- * passkey, or discard it. The result arrives on that socket.
+ * passkey, or discard it. The result arrives on that socket; `onApproved` runs as soon as the
+ * runtime has taken the approval, before the result.
  */
 export function NoteCard({
   approval,
   onDiscard,
   onError,
+  onApproved,
   heading,
 }: {
   approval: Approval;
   onDiscard: () => void;
   onError: (message: string) => void;
+  onApproved?: () => void;
   heading?: string;
 }) {
   const { refresh } = useSession();
@@ -577,6 +580,7 @@ export function NoteCard({
         optionsJSON: options as unknown as Parameters<typeof startAuthentication>[0]["optionsJSON"],
       });
       await api.approve(items, credential);
+      onApproved?.();
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) await refresh();
       onError(describeError(caught, "approval"));

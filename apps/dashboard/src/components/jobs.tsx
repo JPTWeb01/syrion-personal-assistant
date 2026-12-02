@@ -32,6 +32,8 @@ import {
 type ServerFrame =
   | { type: "approval_needed"; approval: Approval }
   | { type: "result"; approval_id: string; tool: "jobfinder.read"; result: JobsResult }
+  /** Only from the phone's relay socket: approved, and `loaded` of `pages` have arrived. */
+  | { type: "progress"; loaded: number; pages: number | null }
   | { type: "ended"; approval_id: string; status: string }
   | { type: "refused"; code: string; detail: string }
   | { type: "error"; code: string };
@@ -107,6 +109,8 @@ export function Jobs() {
   const [status, setStatus] = useState<JobsStatus | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [card, setCard] = useState<Approval | null>(null);
+  /** Approved and on its way; `pages` is null until the read is done and the pages are known. */
+  const [loading, setLoading] = useState<{ loaded: number; pages: number | null } | null>(null);
   const last = useLastJobs();
   const socket = useRef<ChatSocket | null>(null);
 
@@ -122,16 +126,23 @@ export function Jobs() {
       case "approval_needed":
         setCard(frame.approval);
         return;
+      case "progress":
+        setCard(null);
+        setLoading({ loaded: frame.loaded, pages: frame.pages });
+        return;
       case "result":
         setCard(null);
+        setLoading(null);
         rememberJobs(frame.result);
         return;
       case "ended":
         setCard(null);
+        setLoading(null);
         setNotice(ENDED[frame.status] ?? `The request ended (${frame.status}).`);
         return;
       case "refused":
         setCard(null);
+        setLoading(null);
         setNotice(refusal(frame.code, frame.detail));
         return;
       case "error":
@@ -156,6 +167,7 @@ export function Jobs() {
         close: () => {
           if (socket.current === ws) socket.current = null;
           setCard(null); // the runtime cancels a waiting card when the socket closes
+          setLoading(null);
           reject(new Error("closed"));
         },
       });
@@ -202,7 +214,7 @@ export function Jobs() {
         </p>
         <Button
           onClick={() => void send({ type: "read" })}
-          disabled={card !== null || !status.enabled}
+          disabled={card !== null || loading !== null || !status.enabled}
         >
           <RefreshCw aria-hidden="true" />
           {last ? "Load again" : "Load today's matches"}
@@ -221,13 +233,20 @@ export function Jobs() {
           heading="Read Job Finder's matches?"
           onDiscard={() => void send({ type: "cancel" })}
           onError={setNotice}
+          onApproved={() => {
+            setCard(null);
+            setLoading({ loaded: 0, pages: null });
+          }}
         />
       )}
+
+      {loading && <Loading {...loading} />}
 
       {last ? (
         <Results result={last.result} readAt={last.readAt} />
       ) : (
-        !card && (
+        !card &&
+        !loading && (
           <CardDescription>
             Nothing loaded yet. Loading asks for your passkey, then fetches Job Finder&apos;s newest
             results from GitHub. Your files in that folder aren&apos;t changed.
@@ -235,6 +254,30 @@ export function Jobs() {
         )
       )}
     </div>
+  );
+}
+
+/** After the passkey: the read is running, then (on the phone) its pages are arriving. */
+function Loading({ loaded, pages }: { loaded: number; pages: number | null }) {
+  return (
+    <Card className="space-y-2" aria-labelledby="jobs-loading-heading">
+      <CardTitle id="jobs-loading-heading">Approved. Loading your matches…</CardTitle>
+      {pages === null ? (
+        <CardDescription>Reading Job Finder&apos;s newest results on your PC.</CardDescription>
+      ) : (
+        <>
+          <progress
+            className="h-2 w-full accent-primary"
+            max={pages}
+            value={loaded}
+            aria-label="Pages of matches received"
+          />
+          <CardDescription role="status">
+            {loaded} of {pages} pages received. This takes a little while on the phone.
+          </CardDescription>
+        </>
+      )}
+    </Card>
   );
 }
 
