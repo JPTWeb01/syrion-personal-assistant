@@ -123,7 +123,7 @@ matching lines.
 |---|---|
 | **6a** | `vault set/show`, classification, `obsidian.search` and `obsidian.read_note`, the notes agent, the Notes page, Sources (vault, Groq, Gemini), S-10/S-14 tests on vault content; closes Phase 5 |
 | **6b** | Create and edit notes (R1: full content or diff, backup, a hash check against Syncthing changes), the project template, refreshing a project note from its repository |
-| **6c** | `syrion import chats ZIP` for ChatGPT and Claude exports into `05_Archive\AI Chats`, one note per conversation, never overwriting, secret-scanned, audited by count; the chat switches |
+| **6c** | `syrion import chats ZIP` for ChatGPT and Claude exports into `05_Archive\AI Chats`, one note per conversation, never overwriting, secret-scanned, audited by count; the chat switches ([ADR-0034](0034-importing-chatgpt-and-claude-chats.md)) |
 | **6d** | Local index and embeddings over sources that are on, answers with citations, local model first; the code projects switch |
 
 ## Alternatives

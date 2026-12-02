@@ -66,6 +66,8 @@ from syrion_runtime.search.permission import INDEXED, ChatSearchPermission
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.sources import SourceError, Sources
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
+from syrion_runtime.tools.chat_import import SPEAKERS, ImportRefused, read_export
+from syrion_runtime.tools.chat_import import import_chats as import_chats_into
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger, Limits, money
 from syrion_runtime.tools.job_finder import JobFinderStore, JobRefused
 from syrion_runtime.tools.note_backups import BackupError, NoteBackups
@@ -355,6 +357,62 @@ def notes_restore(settings: Settings, backup_id: str) -> int:
     print(f"Restored {backup.path} from {backup.id}.")
     if saved is not None:
         print(f"The version it replaced is backup {saved.id}; restore that to undo.")
+    return EXIT_OK
+
+
+def import_chats(settings: Settings, path: str, *, dry_run: bool) -> int:
+    """At the PC only, like `vault set` (ADR-0034). Nothing is overwritten."""
+    try:
+        items = read_export(path)
+    except ImportRefused as error:
+        print(f"Not imported ({error.code}): {error.detail}", file=sys.stderr)
+        return EXIT_BROKEN
+    with _engine(settings) as engine:
+        roots = RootStore(engine, protected=[settings.data_dir])
+        vaults = VaultStore(engine, roots)
+        policy = PathPolicy(roots.views, protected=roots.protected)
+        try:
+            result = import_chats_into(
+                items,
+                vaults,
+                policy,
+                dry_run=dry_run,
+                on_progress=lambda n: print(f"  {n} conversations read…"),
+            )
+        except (ImportRefused, FileRefused) as error:
+            print(f"Not imported ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+        if not dry_run:
+            with engine.begin() as connection:
+                append_event(
+                    connection,
+                    ts=int(datetime.now(UTC).timestamp()),
+                    type="chats.imported",
+                    actor="owner",
+                    data=result.audit_data(),
+                )
+        on = Sources(engine).enabled(result.provider)
+    label = SPEAKERS[result.provider]
+    print(f"{label} export: {result.conversations} conversations")
+    verb = "Would write" if dry_run else "Wrote"
+    print(f"  {verb} {result.written} ({result.notes} notes) into")
+    print(f"    {result.folder}")
+    if result.already:
+        print(f"  {result.already} already imported, left alone")
+    if result.secret:
+        print(f"  {result.secret} left out: they contain something that looks like a key or token")
+    if result.empty:
+        print(f"  {result.empty} left out: no text messages")
+    if result.unreadable:
+        print(f"  {result.unreadable} left out: not readable")
+    if dry_run:
+        for name in result.names:
+            print(f"    e.g. {name}")
+        print("Nothing was written. Run it again without --dry-run to import.")
+        return EXIT_OK
+    if not on:
+        print(f"The {label} chats source is off, so Syrion doesn't use these notes yet.")
+        print(f"Turn it on in Settings → Sources, or run `syrion sources on {result.provider}`.")
     return EXIT_OK
 
 
@@ -1113,6 +1171,15 @@ def build_parser() -> argparse.ArgumentParser:
     jobs_set_command.add_argument("path", help=r"the clone's folder, such as C:\job-finder")
     jobs_commands.add_parser("show", help="show the clone and whether its source is on")
     jobs_commands.add_parser("clear", help="forget the clone (its files stay)")
+    imports = commands.add_parser("import", help="bring outside data into the vault")
+    import_commands = imports.add_subparsers(dest="import_command", required=True)
+    import_chats_command = import_commands.add_parser(
+        "chats", help=r"a ChatGPT or Claude export ZIP into 05_Archive\AI Chats (never overwrites)"
+    )
+    import_chats_command.add_argument("path", help="the export ZIP, or its conversations.json")
+    import_chats_command.add_argument(
+        "--dry-run", action="store_true", help="count what would be written, write nothing"
+    )
     notes = commands.add_parser("notes", help="backups of notes Syrion changed")
     notes_commands = notes.add_subparsers(dest="notes_command", required=True)
     notes_commands.add_parser("backups", help="list note backups, newest first (kept 30 days)")
@@ -1234,6 +1301,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.jobs_command == "show":
             return jobs_show(settings)
         return jobs_clear(settings)
+    if args.command == "import":
+        return import_chats(get_settings(), args.path, dry_run=args.dry_run)
     if args.command == "notes":
         settings = get_settings()
         if args.notes_command == "backups":

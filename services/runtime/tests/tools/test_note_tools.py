@@ -234,6 +234,28 @@ def test_switching_the_vault_off_refuses_and_fails_approved_cards(
     assert _refused(setup, "03_Projects/Syrion.md") == "source_off"
 
 
+def test_imported_chats_stay_hidden_until_their_source_is_on(setup: Setup, notes: Path) -> None:
+    folder = notes / "05_Archive" / "AI Chats" / "Claude"
+    folder.mkdir(parents=True)
+    (folder / "2026-11-20 Plan (1234abcd).md").write_text(
+        "phase plan with Claude", encoding="utf-8"
+    )
+    path = "05_Archive/AI Chats/Claude/2026-11-20 Plan (1234abcd).md"
+    _, agent, sources = setup
+    assert path not in [r["path"] for r in _search(setup, "phase")["results"]]
+    assert _refused(setup, path) == "source_off"
+    with pytest.raises((ProposalError, NoteRefused)):
+        agent.propose_search("phase", "05_Archive/AI Chats/Claude")
+    sources.enable_at_pc("claude")
+    assert path in [r["path"] for r in _search(setup, "phase")["results"]]
+    pending = agent.propose_open(path)
+    _approve(setup[0], pending)
+    sources.disable("claude", actor="owner")  # off again before the approved read runs
+    with pytest.raises(ExecutionError) as failed:
+        agent.execute(pending)
+    assert failed.value.code == "source_off"
+
+
 def test_without_a_vault_nothing_is_proposed(
     engine: Engine, store: RootStore, setup: Setup
 ) -> None:

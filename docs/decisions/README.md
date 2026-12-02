@@ -38,3 +38,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0031](0031-job-finder-read-through-git.md) | Job Finder's matches are read from GitHub's main through git, without touching the clone's files | Accepted |
 | [0032](0032-chat-attachments.md) | Chat attachments are fenced as untrusted data and always PRIVATE | Accepted |
 | [0033](0033-chat-search-standing-permission.md) | Chat searches the owner's data under a standing permission per source | Accepted |
+| [0034](0034-importing-chatgpt-and-claude-chats.md) | ChatGPT and Claude exports are imported at the PC as inert, secret-free notes behind switches that start off | Accepted |

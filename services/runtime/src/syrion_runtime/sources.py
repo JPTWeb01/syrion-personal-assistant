@@ -7,7 +7,8 @@ passkeys over a challenge that names the source and its current state, so an ass
 replayed after the switch changes again. The command line at the PC may do either, like ``roots``.
 
 Each switch is one ``runtime_meta`` row, ``source.<name>``, holding ``on:<id>`` or ``off:<id>``.
-No row means on. Every change is audited with its audit event in one transaction.
+No row means the source's default: on, except the imported ChatGPT and Claude chats (6c), which
+start off. Every change is audited with its audit event in one transaction.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from syrion_runtime.canonical import canonical_bytes, sha256_hex
 from syrion_runtime.gateway.errors import ApprovalError
 from syrion_runtime.storage.models import RuntimeMeta
 
-SourceName = Literal["vault", "jobs", "groq", "gemini"]
+SourceName = Literal["vault", "jobs", "groq", "gemini", "chatgpt", "claude"]
 ENABLE_TYPE = "syrion.source.enable"
 OWNER = "owner"
 
@@ -35,6 +36,7 @@ class SourceInfo:
     name: SourceName
     label: str
     description: str
+    default_on: bool = True
 
 
 SOURCES: dict[str, SourceInfo] = {
@@ -45,6 +47,18 @@ SOURCES: dict[str, SourceInfo] = {
         SourceInfo("groq", "Groq", "Cloud chat with Groq models (each message needs approval)"),
         SourceInfo(
             "gemini", "Gemini", "Cloud chat with Gemini models (each message needs approval)"
+        ),
+        SourceInfo(
+            "chatgpt",
+            "ChatGPT chats",
+            "Use the ChatGPT conversations imported into 05_Archive\\AI Chats\\ChatGPT",
+            default_on=False,
+        ),
+        SourceInfo(
+            "claude",
+            "Claude chats",
+            "Use the Claude conversations imported into 05_Archive\\AI Chats\\Claude",
+            default_on=False,
         ),
     )
 }
@@ -77,6 +91,12 @@ def _key(name: str) -> str:
     return f"source.{name}"
 
 
+def _state(current: str | None) -> str:
+    """The state an enable challenge names: the row, or "default" for a source never switched.
+    The first change writes a row with a fresh id, so that challenge can't be used twice."""
+    return current if current is not None else "default"
+
+
 def enable_challenge(name: str, current: str) -> str:
     """The hash a passkey signs to turn exactly this source on from exactly this state."""
     return sha256_hex(
@@ -103,23 +123,25 @@ class Sources:
         ).scalar_one_or_none()
 
     @staticmethod
-    def _on(value: str | None) -> bool:
-        return value is None or value.startswith("on:")
+    def _on(value: str | None, info: SourceInfo | None = None) -> bool:
+        if value is None:
+            return info is None or info.default_on
+        return value.startswith("on:")
 
     def enabled(self, name: str) -> bool:
-        self._info(name)
+        info = self._info(name)
         with self._engine.connect() as connection:
-            return self._on(self._read(connection, name))
+            return self._on(self._read(connection, name), info)
 
     def enabled_in(self, connection: Connection, name: str) -> bool:
         """``enabled`` inside a transaction the caller already holds."""
-        self._info(name)
-        return self._on(self._read(connection, name))
+        info = self._info(name)
+        return self._on(self._read(connection, name), info)
 
     def states(self) -> list[SourceState]:
         with self._engine.connect() as connection:
             return [
-                SourceState(info, self._on(self._read(connection, info.name)))
+                SourceState(info, self._on(self._read(connection, info.name), info))
                 for info in SOURCES.values()
             ]
 
@@ -143,10 +165,10 @@ class Sources:
 
     def disable(self, name: str, *, actor: str) -> bool:
         """Turn a source off. Returns False when it was already off (nothing is recorded)."""
-        self._info(name)
+        info = self._info(name)
         with self._engine.begin() as connection:
             old = self._read(connection, name)
-            if not self._on(old):
+            if not self._on(old, info):
                 return False
             self._write(connection, name, old, "off")
             self._audit(connection, "source.disabled", name, actor)
@@ -154,23 +176,23 @@ class Sources:
 
     def enable_options(self, name: str) -> str:
         """The challenge the dashboard has the owner's passkey sign. Refused if already on."""
-        self._info(name)
+        info = self._info(name)
         with self._engine.connect() as connection:
             current = self._read(connection, name)
-        if self._on(current) or current is None:
+        if self._on(current, info):
             raise SourceError("already_on", "this source is already on")
-        return enable_challenge(name, current)
+        return enable_challenge(name, _state(current))
 
     def enable(self, name: str, credential: object, verifier: AssertionVerifier) -> str:
         """Turn a source on with a passkey assertion over its enable challenge. Returns who."""
-        self._info(name)
+        info = self._info(name)
         with self._engine.begin() as connection:
             current = self._read(connection, name)
-            if self._on(current) or current is None:
+            if self._on(current, info):
                 raise SourceError("already_on", "this source is already on")
             try:
                 actor = verifier.verify_approval(
-                    connection, enable_challenge(name, current), credential
+                    connection, enable_challenge(name, _state(current)), credential
                 )
             except ApprovalError as error:
                 raise SourceError("verification_failed", error.detail) from None
@@ -180,10 +202,10 @@ class Sources:
 
     def enable_at_pc(self, name: str) -> bool:
         """``syrion sources on``: the owner at the PC's command line. False if already on."""
-        self._info(name)
+        info = self._info(name)
         with self._engine.begin() as connection:
             current = self._read(connection, name)
-            if self._on(current):
+            if self._on(current, info):
                 return False
             self._write(connection, name, current, "on")
             self._audit(connection, "source.enabled", name, OWNER)

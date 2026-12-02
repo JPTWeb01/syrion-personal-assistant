@@ -79,6 +79,7 @@ Risk = likelihood × impact *after* mitigation (L/M/H).
 | **T-22** | Voice transcript contains injected or misheard commands (Phase 9) | X3 / TB7 | Transcript is shown and editable before use, treated as untrusted, never an authentication factor | **L** |
 | **T-23** | Emergency stop bypassed or silently cleared | X4, X6 | Persisted flag checked on every operation; resume needs a passkey; tested by S-09 | **L** |
 | **T-24** | Job Finder acts outside Syrion's gateway | — | Documented boundary: Job Finder runs in its own GitHub Actions with its own limits; Syrion only reads its output and triggers runs with approval | **Accepted** |
+| **T-25** | A hostile or oversized chat export (ZIP bomb, injected text, remote-image beacons, pasted secrets) is imported into the vault | X3 / TB3, TB7 | Only `conversations.json` read, byte-capped regardless of the ZIP header; messages fenced as inert text; secret-flagged conversations skipped; never overwrites; switches off until the owner turns them on with a passkey (ADR-0034) | **L** |
 
 ## 5. OWASP Top 10 for LLM Applications: coverage
 

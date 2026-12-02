@@ -16,6 +16,9 @@ pieces to replace and the SHA-256 of the note they were taken from. An edit is r
 and the note's bytes are backed up outside the vault before it is replaced. A move never replaces
 a note. Nothing writes into a RESTRICTED or hidden folder, changes a RESTRICTED note, or writes text
 that would make a note RESTRICTED (a secret, or ``classification: restricted``).
+
+The imported chats' folders (ADR-0034) need their own source on too: while one is off, a note in it
+is refused with ``source_off`` and a search walks past the folder.
 """
 
 from __future__ import annotations
@@ -32,9 +35,11 @@ from syrion_runtime.tools import fs
 from syrion_runtime.tools.note_backups import Backup, NoteBackups
 from syrion_runtime.tools.paths import FileRefused, PathPolicy
 from syrion_runtime.tools.vault import (
+    ARCHIVE_SOURCES,
     NoteClass,
     Vault,
     VaultStore,
+    archive_source,
     content_class,
     hidden_name,
     restricted_name,
@@ -199,6 +204,11 @@ def note_tools(
         names = vaults.relative(vault, target)
         if names is None:
             raise NoteRefused("outside_vault", "not inside the vault")
+        archive = archive_source(names)
+        if archive is not None and not sources.enabled(archive):
+            raise NoteRefused(
+                "source_off", f"{ARCHIVE_SOURCES[archive]} chats are switched off in Settings"
+            )
         if any(hidden_name(n) for n in names):
             raise NoteRefused("hidden", "inside a hidden folder")
         if vaults.folder_restricted(vault, target, folder=folder):
@@ -248,7 +258,11 @@ def note_tools(
             policy.check(path)
         except FileRefused:
             return True
-        return vaults.relative(vault, path) is None
+        names = vaults.relative(vault, path)
+        if names is None:
+            return True
+        archive = archive_source(names)
+        return archive is not None and not sources.enabled(archive)
 
     def execute_search(operation: OperationRequest) -> dict[str, Any]:
         vault, top = common(operation.target, folder=True)
