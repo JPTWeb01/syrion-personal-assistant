@@ -12,6 +12,7 @@ import path from "node:path";
 import type { Page, Route } from "@playwright/test";
 
 import {
+  CryptoError,
   PairingSecret,
   b64url,
   b64urlDecode,
@@ -78,6 +79,10 @@ export class FakeRelay {
   private keys: EnvelopeKeys | null = null;
   private device: string | null = null;
   private lastIn = 0;
+  /** Envelopes the PC dropped as replays: their seq was not above the last one it took. */
+  replayed = 0;
+  private landing: Record<string, unknown>[] = [];
+  private filed: Promise<void> | null = null;
   private outSeq = 0;
   private statusSeq = 0;
   private outbox: { id: number; envelope: unknown }[] = [];
@@ -210,7 +215,7 @@ export class FakeRelay {
     const device = method === "GET" ? url.searchParams.get("device") : body.device;
     if (path_ === "/api/inbox") {
       if (this.revoked) return refuse(403, "unknown_device");
-      await this.takeInbox((body.envelope ?? null) as Record<string, unknown>);
+      await this.land((body.envelope ?? null) as Record<string, unknown>);
       return this.json(route, 201, { id: this.nextId++ });
     }
     if (this.revoked || device !== this.device) return refuse(403, "unknown_device");
@@ -281,13 +286,44 @@ export class FakeRelay {
     this.outbox.push({ id: this.nextId++, envelope });
   }
 
+  /**
+   * Posts sent at the same time can reach the real relay in any order, and it files them as they
+   * land. Here, posts landing within a moment of each other are filed last one first, so a phone
+   * that doesn't wait for one post before the next is caught.
+   */
+  private land(envelope: Record<string, unknown>): Promise<void> {
+    this.landing.push(envelope);
+    this.filed ??= new Promise((resolve) => {
+      setTimeout(() => {
+        const batch = this.landing.reverse();
+        this.landing = [];
+        this.filed = null;
+        void (async () => {
+          for (const item of batch) await this.takeInbox(item);
+          resolve();
+        })();
+      }, 40);
+    });
+    return this.filed;
+  }
+
   private async takeInbox(envelope: Record<string, unknown>) {
     if (!this.keys) return;
-    const opened = await openEnvelope(this.keys, envelope, {
-      kind: "in",
-      afterSeq: this.lastIn,
-      now: now(),
-    });
+    let opened;
+    try {
+      opened = await openEnvelope(this.keys, envelope, {
+        kind: "in",
+        afterSeq: this.lastIn,
+        now: now(),
+      });
+    } catch (error) {
+      // Like the PC: an envelope it can't take is dropped and logged, never answered.
+      if (error instanceof CryptoError && error.code === "replayed") {
+        this.replayed += 1;
+        return;
+      }
+      throw error;
+    }
     this.lastIn = opened.seq;
     const message = opened.message as Received;
     this.received.push(message);

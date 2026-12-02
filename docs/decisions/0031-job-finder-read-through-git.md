@@ -72,6 +72,14 @@ executes; agents call the gateway in-process (SECURITY §4). Job Finder's `data/
   requests at a time. A match too long for a page is shortened (interview questions, then facts,
   then the company summary and so on) and marked `trimmed`; the phone says the whole match is on
   the PC.
+- The PC takes a phone's envelope only if its seq is above the last one it took, and drops it
+  as a replay otherwise (ADR-0025). Posts sent at the same time can reach the relay in any order,
+  so the phone numbers, seals and posts one message only once the one before it is in the relay;
+  the four page requests still wait for their answers together. (Fixed 2026-12-02: the first
+  phone build posted in parallel, so the state check every 2 seconds could overtake an approval
+  or a page request, which was then dropped and the card stayed on "Waiting for your passkey…".)
+- Once approved, the card gives way to "Approved. Loading your matches…" and, on the phone, how
+  many pages have arrived; Load is disabled until the read ends, so it can't replace itself.
 - Each phone has at most one card or read at a time. The PC keeps a finished read in memory only,
   until the phone says it has every page (`jobs.done`), asks again, or 5 minutes pass.
 - A PC whose runtime predates this answers `unknown_type`, and the page says to restart Syrion.

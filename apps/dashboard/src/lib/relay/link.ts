@@ -70,6 +70,8 @@ export class RelayLink {
   private after = 0;
   private statusAt = 0;
   private wakeUp: (() => void) | null = null;
+  /** The last message being posted; the next one waits for it (see `send`). */
+  private sending: Promise<unknown> = Promise.resolve();
 
   constructor(readonly phone: PairedPhone) {}
 
@@ -249,7 +251,18 @@ export class RelayLink {
 
   // -- requests ----------------------------------------------------------------------------------
 
-  private async send(message: Message) {
+  /**
+   * The PC takes an envelope only if its seq is above the last one it took, and drops it as a
+   * replay otherwise. Posts sent together can reach the relay in any order, so each message is
+   * numbered, sealed and posted only once the one before it is in the relay.
+   */
+  private send(message: Message): Promise<void> {
+    const turn = this.sending.then(() => this.sendNow(message));
+    this.sending = turn.catch(() => undefined);
+    return turn;
+  }
+
+  private async sendNow(message: Message) {
     if (this.view.ended) throw new ApiError(401, "unauthenticated");
     const envelope = await seal(this.phone.keys, {
       kind: "in",
