@@ -16,6 +16,7 @@ from syrion_runtime.relay_client.client import RelayClient
 from syrion_runtime.relay_client.devices import DeviceStore
 from syrion_runtime.relay_client.dispatch import ChatFactory, Dispatcher
 from syrion_runtime.relay_client.http import RelayHttp
+from syrion_runtime.relay_client.jobs import RemoteJobs
 from syrion_runtime.relay_client.pairing import Paired, PairingService
 from syrion_runtime.storage.database import create_db_engine, upgrade_to_head
 from tests.auth.authenticator import SoftAuthenticator
@@ -61,6 +62,7 @@ class World:
     http: RelayHttp
     enabled: list[bool] = field(default_factory=lambda: [True])
     chat_factory: ChatFactory | None = None
+    jobs: RemoteJobs | None = None
     policy: FakePolicy = field(default_factory=FakePolicy)
     _client: RelayClient | None = None
 
@@ -79,6 +81,7 @@ class World:
                 chat_factory=self.chat_factory,
                 policy=self.policy,
                 on_status=lambda device: self.client.status_changed(device),
+                jobs=self.jobs,
             )
             self._client = RelayClient(
                 http=self.http,

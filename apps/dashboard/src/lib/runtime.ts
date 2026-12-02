@@ -3,6 +3,7 @@ import type { components } from "@syrion/contracts/runtime";
 import { ApiError } from "@/lib/errors";
 import { currentMode } from "@/lib/mode";
 import { RelayChatSocket, currentLink } from "@/lib/relay/link";
+import { RelayJobsSocket } from "@/lib/relay/jobs-socket";
 import { remoteApi } from "@/lib/relay/remote-api";
 
 type Schemas = components["schemas"];
@@ -181,7 +182,7 @@ export function notesSocketUrl(): string {
   return `${base.replace(/^http/, "ws")}/api/notes/ws`;
 }
 
-/** The Jobs page's WebSocket (ADR-0031): on this PC only, like the Notes page's. */
+/** The Jobs page's WebSocket on this PC (ADR-0031); the phone uses `openJobsSocket`. */
 export function jobsSocketUrl(): string {
   const base = RUNTIME_URL || window.location.origin;
   return `${base.replace(/^http/, "ws")}/api/jobs/ws`;
@@ -189,6 +190,31 @@ export function jobsSocketUrl(): string {
 
 export type ChatSocket = { readonly readyState: number; send(text: string): void; close(): void };
 export const SOCKET_OPEN = 1;
+
+/**
+ * The Jobs page's transport: the runtime's WebSocket on this PC, or sealed requests through the
+ * relay on the phone (ADR-0031, part 8a-1b). Both carry the same frames.
+ */
+export function openJobsSocket(on: {
+  open: () => void;
+  message: (data: string) => void;
+  close: () => void;
+}): ChatSocket {
+  if (currentMode() === "remote") {
+    const link = currentLink();
+    if (!link) throw new ApiError(401, "unauthenticated");
+    const socket = new RelayJobsSocket(link);
+    socket.onopen = on.open;
+    socket.onmessage = (event) => on.message(event.data);
+    socket.onclose = on.close;
+    return socket;
+  }
+  const socket = new WebSocket(jobsSocketUrl());
+  socket.onopen = () => on.open();
+  socket.onmessage = (event) => on.message(String(event.data));
+  socket.onclose = () => on.close();
+  return socket;
+}
 
 /**
  * The chat's transport: the runtime's WebSocket on this PC, or sealed envelopes through the relay

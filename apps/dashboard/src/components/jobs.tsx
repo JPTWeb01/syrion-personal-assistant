@@ -17,16 +17,18 @@ import {
   type JobsResult,
   type Match,
 } from "@/lib/jobs";
+import { ApiError } from "@/lib/errors";
 import {
   describeError,
-  jobsSocketUrl,
+  openJobsSocket,
   SOCKET_OPEN,
   api,
   type Approval,
+  type ChatSocket,
   type JobsStatus,
 } from "@/lib/runtime";
 
-/** What the runtime sends on the jobs socket (see api/jobs.py). */
+/** What the runtime sends on the jobs socket (see api/jobs.py), or the phone's stand-in for it. */
 type ServerFrame =
   | { type: "approval_needed"; approval: Approval }
   | { type: "result"; approval_id: string; tool: "jobfinder.read"; result: JobsResult }
@@ -34,13 +36,16 @@ type ServerFrame =
   | { type: "refused"; code: string; detail: string }
   | { type: "error"; code: string };
 
+const OLD_RUNTIME =
+  "Syrion on your PC is older than this page and doesn't know about Jobs yet. Restart Syrion on the PC, then reload this page.";
+
 const REFUSALS: Record<string, string> = {
   no_repo:
-    "Job Finder isn't set. On this PC run `uv run syrion jobs set C:\\path\\to\\job-finder`, then restart.",
+    "Job Finder isn't set. On your PC run `uv run syrion jobs set C:\\path\\to\\job-finder`, then restart.",
   source_off: "Job Finder is switched off in Settings → Sources.",
   moved: "Job Finder's folder changed after this was proposed. Load again.",
   not_fetched:
-    "Job Finder's folder has never fetched from GitHub. On this PC, run `git fetch` in it once.",
+    "Job Finder's folder has never fetched from GitHub. On your PC, run `git fetch` in it once.",
   no_matches: "The newest commit has no data/matches.json. Has Job Finder run yet?",
   too_large: "data/matches.json is too large to read (over 4 MB).",
   bad_data: "data/matches.json isn't in the format Syrion expects.",
@@ -49,6 +54,16 @@ const REFUSALS: Record<string, string> = {
   invalid_frame: "The runtime didn't understand that request.",
   frame_too_large: "That request is too long.",
   unauthenticated: "Your session ended. Sign in again.",
+  stopped: "Syrion is stopped. Resume it, then load again.",
+  site_unverified:
+    "Your PC hasn't verified this site lately, so approving from the phone is paused.",
+  lost: "Your PC no longer has this request (was Syrion restarted?). Load again.",
+  incomplete: "Some matches didn't arrive. Load again.",
+  not_ready: "The matches were no longer on your PC. Load again.",
+  failed: "Reading Job Finder failed on your PC. Its log says why.",
+  unreachable: "Couldn't reach your PC. Is it online?",
+  unknown_type: OLD_RUNTIME,
+  unavailable: OLD_RUNTIME,
 };
 
 const ENDED: Record<string, string> = {
@@ -62,6 +77,16 @@ const SCORES = [0, 50, 60, 70, 80] as const;
 
 function refusal(code: string, detail: string): string {
   return REFUSALS[code] ?? (detail || `The runtime refused (${code}).`);
+}
+
+/** Why Job Finder's status couldn't be read. A 404 means the runtime predates the Jobs page. */
+function statusProblem(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 404) return OLD_RUNTIME;
+    const known = Object.hasOwn(REFUSALS, error.code) ? REFUSALS[error.code] : undefined;
+    if (known) return known;
+  }
+  return describeError(error);
 }
 
 function countMatches(count: number): string {
@@ -83,13 +108,13 @@ export function Jobs() {
   const [notice, setNotice] = useState<string | null>(null);
   const [card, setCard] = useState<Approval | null>(null);
   const last = useLastJobs();
-  const socket = useRef<WebSocket | null>(null);
+  const socket = useRef<ChatSocket | null>(null);
 
   useEffect(() => {
     api
       .jobsStatus()
       .then(setStatus)
-      .catch((error: unknown) => setNotice(describeError(error)));
+      .catch((error: unknown) => setNotice(statusProblem(error)));
   }, []);
 
   const onFrame = useCallback((frame: ServerFrame) => {
@@ -115,25 +140,26 @@ export function Jobs() {
     }
   }, []);
 
-  const connect = useCallback((): Promise<WebSocket> => {
+  const connect = useCallback((): Promise<ChatSocket> => {
     const open = socket.current;
     if (open && open.readyState === SOCKET_OPEN) return Promise.resolve(open);
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(jobsSocketUrl());
+      const ws = openJobsSocket({
+        open: () => resolve(ws),
+        message: (data) => {
+          try {
+            onFrame(JSON.parse(data) as ServerFrame);
+          } catch {
+            setNotice("The runtime sent something this page can't read.");
+          }
+        },
+        close: () => {
+          if (socket.current === ws) socket.current = null;
+          setCard(null); // the runtime cancels a waiting card when the socket closes
+          reject(new Error("closed"));
+        },
+      });
       socket.current = ws;
-      ws.onopen = () => resolve(ws);
-      ws.onmessage = (event) => {
-        try {
-          onFrame(JSON.parse(String(event.data)) as ServerFrame);
-        } catch {
-          setNotice("The runtime sent something this page can't read.");
-        }
-      };
-      ws.onclose = () => {
-        if (socket.current === ws) socket.current = null;
-        setCard(null); // the runtime cancels a waiting card when the socket closes
-        reject(new Error("closed"));
-      };
     });
   }, [onFrame]);
 
@@ -156,7 +182,7 @@ export function Jobs() {
       <Card className="space-y-2">
         <CardTitle>Job Finder isn&apos;t set</CardTitle>
         <CardDescription>
-          On this PC, in the runtime folder, run{" "}
+          On your PC, in the runtime folder, run{" "}
           <code>uv run syrion jobs set C:\path\to\job-finder</code> with the folder of your Job
           Finder clone, then restart the runtime.
         </CardDescription>
@@ -408,6 +434,11 @@ function MatchCard({ match }: { match: Match }) {
             <ExternalLink className="size-4" aria-hidden="true" />
             Open the posting
           </a>
+        )}
+        {match.trimmed && (
+          <p className="text-sm text-muted-foreground">
+            Part of this match was too long to send to the phone. The whole match is on your PC.
+          </p>
         )}
         <List title="Why it fits" items={match.why} />
         <List title="Gaps" items={match.gaps} />

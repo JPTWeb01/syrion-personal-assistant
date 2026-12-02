@@ -256,3 +256,117 @@ test("a signed-out session goes back to sign in", async ({ page }) => {
   ).toBeVisible();
   expect(relay.received.filter((m) => m.type === "approvals.list")).toEqual([]);
 });
+
+// -- Jobs on the phone (ADR-0031, part 8a-1b) ----------------------------------------------------
+
+function job(id: string, fields: Record<string, unknown> = {}) {
+  return {
+    id,
+    title: `Developer ${id}`,
+    company: "Acme",
+    location: "Remote, Canada",
+    remote: true,
+    contract: false,
+    job_type: "full_time",
+    salary: "",
+    source: "greenhouse",
+    bucket: "remote_canada",
+    posted: "2026-11-30",
+    found: "2026-12-01",
+    url: `https://jobs.example/${id}`,
+    score: 50,
+    eligible: true,
+    why: [],
+    gaps: [],
+    score_reason: "",
+    company_summary: "",
+    tech_stack: [],
+    facts: [],
+    letter_subject: "",
+    letter: "",
+    questions: [],
+    ask_them: [],
+    ...fields,
+  };
+}
+
+const JOBS_REPO = "C:\Users\me\job-finder";
+
+test("the phone loads job matches in pages after approving with its passkey", async ({ page }) => {
+  const relay = await setUp(page);
+  relay.jobs = {
+    repo: JOBS_REPO,
+    enabled: true,
+    header: {
+      fetched: true,
+      fetch_problem: null,
+      commit: "1".repeat(40),
+      committed: "2026-12-01T11:04:00+00:00",
+      skipped: 0,
+      brief: { date: "2026-12-01", new: 2, top: ["a", "b"] },
+    },
+    pages: [
+      [
+        job("a", {
+          title: "Senior Python Developer",
+          company: "Northwind",
+          score: 88,
+          letter_subject: "Application: Senior Python Developer",
+          letter: "Dear Northwind team,\n\nI build things.",
+          trimmed: true,
+        }),
+      ],
+      [job("b", { title: "Frontend Developer", company: "Contoso", score: 61 })],
+    ],
+  };
+  await pair(page, relay);
+  await signIn(page);
+
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Jobs" }).click();
+  await expect(page.getByText(JOBS_REPO)).toBeVisible();
+  await page.getByRole("button", { name: "Load today's matches" }).click();
+  await expect(page.getByRole("heading", { name: "Read Job Finder's matches?" })).toBeVisible();
+  await page.getByRole("button", { name: "Approve with passkey" }).click();
+
+  const brief = page.getByRole("region", { name: "Today's brief" });
+  await expect(brief.getByText("found 2 matches you're eligible for")).toBeVisible();
+  await expect(brief.getByText("Senior Python Developer")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Read Job Finder's matches?" })).toBeHidden();
+
+  const all = page.getByRole("region", { name: "All matches" });
+  await all.getByText("Senior Python Developer", { exact: true }).click();
+  await expect(all.getByText("Dear Northwind team,")).toBeVisible();
+  await expect(all.getByText("Part of this match was too long")).toBeVisible();
+  await expect(all.getByText("Frontend Developer")).toBeVisible();
+  await noAxeViolations(page);
+
+  const asked = relay.received.map((m) => m.type);
+  expect(asked).toEqual(expect.arrayContaining(["jobs.read", "jobs.state", "jobs.done"]));
+  const pages = relay.received.filter((m) => m.type === "jobs.page").map((m) => m.page);
+  expect(pages.sort()).toEqual([0, 1]);
+
+  // Home shows the same brief from memory, without another approval.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
+  await expect(page.getByText("2 matches on 2026-12-01")).toBeVisible();
+});
+
+test("discarding the phone's jobs card cancels it on the PC", async ({ page }) => {
+  const relay = await setUp(page);
+  relay.jobs = { repo: JOBS_REPO, enabled: true, header: {}, pages: [[]] };
+  await pair(page, relay);
+  await signIn(page);
+  await page.goto(`${ORIGIN}/jobs/`);
+  await page.getByRole("button", { name: "Load today's matches" }).click();
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByText("The request was discarded. Nothing was read.")).toBeVisible();
+  expect(relay.received.map((m) => m.type)).toContain("jobs.cancel");
+  expect(relay.approvals).toEqual([]);
+});
+
+test("a PC too old for Jobs on the phone says to restart Syrion", async ({ page }) => {
+  const relay = await setUp(page);
+  await pair(page, relay);
+  await signIn(page);
+  await page.goto(`${ORIGIN}/jobs/`);
+  await expect(page.getByText("Restart Syrion on the PC")).toBeVisible();
+});

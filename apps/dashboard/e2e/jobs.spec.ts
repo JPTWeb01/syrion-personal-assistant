@@ -219,3 +219,14 @@ test("discarding the card cancels it and a refusal is explained", async ({ page 
   await expect(page.getByText("Job Finder is switched off in Settings")).toBeVisible();
   expect(sent.map((f) => f.type)).toEqual(["read", "cancel", "read"]);
 });
+
+test("a runtime older than the Jobs page says to restart it", async ({ page }) => {
+  await page.route("**/api/auth/session", (route) => route.fulfill({ json: SESSION }));
+  await page.route("**/api/approvals", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/jobs", (route) =>
+    route.fulfill({ status: 404, json: { detail: "Not Found" } }),
+  );
+  await page.goto("/jobs/");
+  await expect(page.getByText("Restart Syrion on the PC")).toBeVisible();
+  await expect(page.getByText("That passkey no longer exists")).toHaveCount(0);
+});
