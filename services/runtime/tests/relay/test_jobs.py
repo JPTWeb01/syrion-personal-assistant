@@ -17,7 +17,16 @@ from syrion_runtime.auth.service import MultiRPApprovalVerifier
 from syrion_runtime.gateway import ApprovalStatus, PermissionGateway, ToolRegistry
 from syrion_runtime.jobs_agent import JobsAgent
 from syrion_runtime.relay_client import crypto
-from syrion_runtime.relay_client.jobs import KEEP_S, PAGE_BYTES, RemoteJobs, fit, paginate
+from syrion_runtime.relay_client.jobs import (
+    KEEP_S,
+    PAGE_BYTES,
+    REPORT_BYTES,
+    RemoteJobs,
+    fit,
+    fit_guide,
+    fit_report,
+    paginate,
+)
 from syrion_runtime.sources import Sources
 from syrion_runtime.tools.job_finder import JobFinderReader, JobFinderStore, job_finder_tools
 from tests.tools.jobfinder_support import JobFinderRepo, git, local_git, match
@@ -83,10 +92,21 @@ def _matches(count: int) -> list[dict[str, Any]]:
     ]
 
 
+def _docs() -> dict[str, bytes]:
+    """A report and 12 long study guides, as Job Finder writes them (8a-2a)."""
+    lesson = "## Today's lesson: PDF export (pamangan.com)\n\n" + "Lesson text. " * 200
+    search = "## How the search agent searched today\n\n" + "Searched widely. " * 300
+    files = {"reports/2026-12-01.md": f"# Job matches\n\n{lesson}\n\n{search}\n".encode()}
+    for n in range(12):
+        body = "".join(f"## Section {k}\n\n" + "Explained. " * 300 + "\n\n" for k in range(8))
+        files[f"guides/project-{n:02}.md"] = f"# Study guide\n\n_AI wrote it._\n\n{body}".encode()
+    return files
+
+
 @pytest.fixture
 def jobs(world: World, tmp_path: Path) -> Jobs:
     repo = JobFinderRepo(Path(os.path.realpath(tmp_path)) / "jobs")
-    repo.push(_matches(40))
+    repo.push(_matches(40), files=_docs())
     clone = repo.make_clone()
     store = JobFinderStore(world.engine, git=local_git, protected=(str(tmp_path / "data"),))
     url = git(clone, "remote", "get-url", "origin")  # `jobs set` wants an https origin
@@ -143,9 +163,26 @@ def test_the_phone_loads_every_match_in_pages(jobs: Jobs) -> None:
     assert len(got) == 40
     assert got[0]["letter"].startswith("Dear team,")
 
+    # The newest report rides with the state, shortened to its share of the message.
+    assert ready["report"]["lesson"]["topic"] == "PDF export (pamangan.com)"
+    assert _size(ready["report"]) <= REPORT_BYTES
+    assert _size(ready) < crypto.MAX_PLAINTEXT
+    # The study guides come in pages of their own.
+    assert ready["guide_pages"] > 1
+    guides: list[dict[str, Any]] = []
+    for number in range(ready["guide_pages"]):
+        page = jobs.ask("jobs.guide", page=number)
+        assert page["page"] == number
+        assert _size(page) < crypto.MAX_PLAINTEXT
+        guides.extend(page["guides"])
+    assert [g["project"] for g in guides] == [f"project-{n:02}" for n in range(12)]
+    assert guides[0]["sections"][0]["title"] == "Section 0"
+    assert jobs.ask("jobs.guide", page=ready["guide_pages"])["error"] == "bad_page"
+
     jobs.ask("jobs.done")
     assert jobs.ask("jobs.state")["state"] == "none"  # the PC forgot the matches
     assert jobs.ask("jobs.page", page=0)["error"] == "not_ready"
+    assert jobs.ask("jobs.guide", page=0)["error"] == "not_ready"
 
 
 def test_the_read_runs_off_the_inbox_and_a_stop_still_gets_through(jobs: Jobs) -> None:
@@ -276,3 +313,35 @@ def test_a_match_too_long_for_a_page_is_trimmed_and_marked() -> None:
 
 def test_no_matches_is_one_empty_page() -> None:
     assert paginate([]) == [[]]
+
+
+def test_a_guide_too_long_for_a_page_keeps_its_first_sections() -> None:
+    sections = [{"title": f"S{n}", "text": "é" * 3000} for n in range(10)]
+    guide = {"project": "p", "note": "AI wrote it.", "sections": sections}
+    short = fit_guide(guide)
+    assert short["trimmed"] is True
+    assert 0 < len(short["sections"]) < 10
+    assert short["sections"] == sections[: len(short["sections"])]
+    assert _size(short) <= PAGE_BYTES
+    small = {"project": "q", "note": "", "sections": sections[:1]}
+    assert fit_guide(small) is small
+    for page in paginate([guide] * 4, shorten=fit_guide):
+        answer = {"type": "result", "rid": "r" * 64, "ok": True, "page": 999, "guides": page}
+        assert _size(answer) < crypto.MAX_PLAINTEXT
+
+
+def test_a_long_report_drops_the_search_then_shortens_the_lesson() -> None:
+    report = {"date": "2026-12-01", "lesson": {"topic": "T", "text": "é" * 3000}, "search": "s"}
+    assert fit_report(report) is report  # fits as it is
+    long = {**report, "search": "s" * 9000}
+    short = fit_report(long)
+    assert short is not None
+    assert short["search"] is None
+    assert short["lesson"] == report["lesson"]
+    assert short["trimmed"] is True
+    longer = {**long, "lesson": {"topic": "T", "text": "é" * 9000}}
+    shortest = fit_report(longer)
+    assert shortest is not None
+    assert shortest["lesson"]["text"].endswith("…")
+    assert _size(shortest) <= REPORT_BYTES
+    assert fit_report(None) is None

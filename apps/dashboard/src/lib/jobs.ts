@@ -41,6 +41,24 @@ export type Match = {
 
 export type Brief = { date: string | null; new: number; top: string[] };
 
+/** The newest daily report's lesson and search summary (8a-2a), as plain text. */
+export type Report = {
+  date: string;
+  lesson: { topic: string; text: string } | null;
+  search: string | null;
+  /** Shortened by the PC to fit one message to the phone. */
+  trimmed?: boolean;
+};
+
+/** A study guide Job Finder's study agent wrote about one of the owner's projects (8a-2a). */
+export type Guide = {
+  project: string;
+  note: string;
+  sections: { title: string; text: string }[];
+  /** Its last sections left out on the phone, to fit one message; the whole guide is on the PC. */
+  trimmed?: boolean;
+};
+
 export type JobsResult = {
   fetched: boolean;
   fetch_problem: string | null;
@@ -49,6 +67,9 @@ export type JobsResult = {
   matches: Match[];
   skipped: number;
   brief: Brief;
+  /** Absent from a PC whose runtime predates 8a-2a. */
+  report?: Report | null;
+  guides?: Guide[];
 };
 
 export type JobsRead = { result: JobsResult; readAt: number };

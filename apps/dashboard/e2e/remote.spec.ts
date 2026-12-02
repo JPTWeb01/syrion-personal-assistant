@@ -304,7 +304,30 @@ test("the phone loads job matches in pages after approving with its passkey", as
       committed: "2026-12-01T11:04:00+00:00",
       skipped: 0,
       brief: { date: "2026-12-01", new: 2, top: ["a", "b"] },
+      report: {
+        date: "2026-12-01",
+        lesson: { topic: "PDF export (pamangan.com)", text: "The frontend makes PDFs." },
+        search: null,
+        trimmed: true,
+      },
     },
+    guides: [
+      [
+        {
+          project: "devquiz",
+          note: "AI wrote it.",
+          sections: [{ title: "What it is", text: "A quiz API." }],
+        },
+      ],
+      [
+        {
+          project: "pamangan.com",
+          note: "",
+          sections: [{ title: "How it works", text: "Recipes from AI." }],
+          trimmed: true,
+        },
+      ],
+    ],
     pages: [
       [
         job("a", {
@@ -343,12 +366,24 @@ test("the phone loads job matches in pages after approving with its passkey", as
   await expect(all.getByText("Dear Northwind team,")).toBeVisible();
   await expect(all.getByText("Part of this match was too long")).toBeVisible();
   await expect(all.getByText("Frontend Developer")).toBeVisible();
+
+  // The report's lesson and the study guides came too (8a-2a).
+  const lesson = page.getByRole("region", { name: /Today's lesson/ });
+  await expect(lesson.getByText("The frontend makes PDFs.")).toBeVisible();
+  await expect(lesson.getByText("Part of this report was too long")).toBeVisible();
+  const guides = page.getByRole("region", { name: "Study guides" });
+  await guides.getByText("pamangan.com", { exact: true }).click();
+  await expect(guides.getByText("Recipes from AI.")).toBeVisible();
+  await expect(guides.getByText("The rest of this guide was too long")).toBeVisible();
+  await expect(guides.getByText("devquiz", { exact: true })).toBeVisible();
   await noAxeViolations(page);
 
   const asked = relay.received.map((m) => m.type);
   expect(asked).toEqual(expect.arrayContaining(["jobs.read", "jobs.state", "jobs.done"]));
   const pages = relay.received.filter((m) => m.type === "jobs.page").map((m) => m.page);
   expect(pages.sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  const guidePages = relay.received.filter((m) => m.type === "jobs.guide").map((m) => m.page);
+  expect(guidePages.sort()).toEqual([0, 1]);
   // Requests sent together still reach the PC in order, so none was dropped as a replay.
   expect(relay.replayed).toBe(0);
   await expect(page.getByText("Approved. Loading your matches…")).toBeHidden();

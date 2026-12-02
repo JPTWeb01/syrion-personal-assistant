@@ -32,8 +32,8 @@ executes; agents call the gateway in-process (SECURITY §4). Job Finder's `data/
 - If the fetch fails, Syrion reads the copy fetched last time and says why, as one of `sign_in`,
   `offline`, `timeout` or `fetch_failed`. If nothing was ever fetched, the read is refused
   (`not_fetched`).
-- Only `data/matches.json` is read, at most 4 MiB and 1,000 matches. `reports/` is left for 8a-2,
-  which needs it for Chat. `profile.json` and `seen.json` are never read.
+- Only `data/matches.json` is read, at most 4 MiB and 1,000 matches, and since 8a-2a the newest
+  report and the study guides (below). `profile.json` and `seen.json` are never read.
 
 ### The tool: `jobfinder.read` (R0, reversible, no parameters)
 - The target is the clone set at the PC. It is checked when proposed and again before it runs:
@@ -85,12 +85,35 @@ executes; agents call the gateway in-process (SECURITY §4). Job Finder's `data/
 - A PC whose runtime predates this answers `unknown_type`, and the page says to restart Syrion.
   On the PC, a 404 from `/api/jobs` means the same and says so too.
 
+### The newest report and the study guides (8a-2a, added 2026-12-02)
+- The same read, from the same commit and with the same passkey, also lists `reports/` and
+  `guides/` with `git ls-tree` and reads with `git cat-file`:
+  - the newest `reports/YYYY-MM-DD.md` (by the date in its name), keeping only its "Today's
+    lesson" and "How the search agent searched today" sections; the matches part repeats
+    `matches.json` and is skipped;
+  - each `guides/<project>.md` except the folder's README, at most 30, each at most 15 sections.
+  Files with other names, and any file over 256 KiB, are skipped. A missing or unreadable report
+  or guide never fails the read: the page simply doesn't show it.
+- Job Finder's models write both from job postings and code, so they are untrusted like the
+  matches. Markdown is never rendered: link targets, emphasis and table rules are removed, table
+  rows become "a · b", and the text goes through the same cleaning as every match field, cut to
+  4,000 characters a lesson or guide section and 6,000 for the search summary.
+- The Jobs page shows "Today's lesson" under the brief, with "How the search went" folded below
+  it, and "Study guides" after the matches, one folded card per project. Both say they were
+  written by Job Finder's AI and can be wrong.
+- On the phone, the report travels with the `jobs.state` answer, shortened to 8 KiB (the search
+  summary goes first, then the lesson's end) and marked `trimmed`. The guides come in pages of
+  their own with `jobs.guide {page}` after the matches' pages; a guide too long for one page keeps
+  its first sections and is marked `trimmed`. A PC that predates this sends no `guide_pages`, and
+  the phone takes none.
+
 ### The parts
 | Part | Adds |
 |---|---|
 | **8a-1** | `jobs set/show/clear`, `jobfinder.read`, the jobs agent, the Jobs page with the brief, filters and full match cards, the brief on Home, the Job Finder switch |
 | **8a-1b** | The Jobs page and Home brief on the phone through the relay, in pages under its 32 KiB message limit |
-| **8a-2** | Asking about matches in Chat (local model first, Groq only if the owner picks it, never Gemini's free tier) and talking points from the project notes |
+| **8a-2a** | The newest report's lesson and search summary and the study guides, on the Jobs page on the PC and the phone |
+| **8a-2b** | Chat attachments: a match, today's top 20, a study guide or a vault note (local model first, Groq only if the owner picks it, never Gemini's free tier; ADR-0032) |
 
 ## Alternatives
 - **Read the working tree's `data/matches.json`:** stale unless the owner pulls, and pulling
