@@ -413,6 +413,11 @@ def _split(path: str) -> tuple[str, str]:
 def write_new_file(path: str, data: bytes) -> None:
     """Create path with data. Refuses ``exists`` when anything has that name already."""
     check_directory(_split(path)[0])
+    # On Windows, O_EXCL still follows a symlink whose target is missing and creates that target,
+    # so a name that exists in any form (a dangling link too) is refused before anything is opened.
+    # A link put there in between is still caught by the final-path check below.
+    if os.path.lexists(path):
+        raise FileRefused("exists", "something already has that name")
     try:
         fd = os.open(path, _CREATE_FLAGS, 0o644)
     except OSError as error:
