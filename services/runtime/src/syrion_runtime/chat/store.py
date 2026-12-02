@@ -20,6 +20,7 @@ from sqlalchemy import Connection, Engine, delete, func, insert, select, update
 from syrion_runtime.audit.chain import append_event
 from syrion_runtime.chat.attachments import Attachment
 from syrion_runtime.llm.types import MAX_MESSAGE_CHARS, ToolCall
+from syrion_runtime.search.citations import Citation, citations_from_json, citations_json
 from syrion_runtime.storage.models import Conversation, StoredMessage
 
 MAX_TITLE = 120
@@ -52,6 +53,7 @@ class Message:
     error_code: str | None
     created_at: int
     attachment: Attachment | None = None  # an owner message's attachment (ADR-0032)
+    sources: tuple[Citation, ...] = ()  # where an answer's passages came from (ADR-0033)
 
 
 def title_from(text: str) -> str:
@@ -128,6 +130,7 @@ class ChatStore:
                     error_code=m.error_code,
                     created_at=m.created_at,
                     attachment=Attachment.from_json(m.attachment),
+                    sources=citations_from_json(m.sources),
                 )
                 for m in connection.execute(
                     select(StoredMessage.__table__)
@@ -175,6 +178,7 @@ class ChatStore:
         status: str,
         error_code: str | None = None,
         tool_calls: Sequence[ToolCall] = (),
+        sources: Sequence[Citation] = (),
     ) -> int:
         return self._add(
             conversation_id,
@@ -184,6 +188,7 @@ class ChatStore:
             status=status,
             error_code=error_code,
             tool_calls=tool_calls,
+            sources=sources,
         )
 
     def _add(
@@ -197,6 +202,7 @@ class ChatStore:
         error_code: str | None = None,
         tool_calls: Sequence[ToolCall] = (),
         attachment: Attachment | None = None,
+        sources: Sequence[Citation] = (),
     ) -> int:
         now = self._now()
         calls = json.dumps([c.model_dump() for c in tool_calls]) if tool_calls else None
@@ -221,6 +227,7 @@ class ChatStore:
                     error_code=error_code,
                     created_at=now,
                     attachment=None if attachment is None else attachment.to_json(),
+                    sources=citations_json(sources),
                 )
             )
             connection.execute(

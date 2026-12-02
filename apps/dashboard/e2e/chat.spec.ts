@@ -155,6 +155,7 @@ const DETAIL: ConversationDetail = {
       model: null,
       status: "complete",
       error_code: null,
+      sources: [],
       created_at: NOW - 60,
     },
     {
@@ -165,6 +166,9 @@ const DETAIL: ConversationDetail = {
       model: "gemma3:4b",
       status: "stopped",
       error_code: null,
+      sources: [
+        { n: 1, source: "vault", path: "Diary/2026.md", heading: "Diary/2026.md › Monday" },
+      ],
       created_at: NOW - 30,
     },
   ],
@@ -177,6 +181,7 @@ type Sent = {
   conversation_id?: string | null;
   public?: boolean;
   history?: string;
+  search?: boolean;
   approval_id?: string;
 };
 
@@ -240,6 +245,24 @@ function reply(ws: WebSocketRoute, model: string, ...parts: string[]) {
   for (const content of parts) ws.send(JSON.stringify({ type: "delta", content }));
 }
 
+function replyWithSources(ws: WebSocketRoute, model: string, text: string) {
+  ws.send(
+    JSON.stringify({
+      type: "started",
+      conversation_id: ID,
+      model,
+      seq: 1,
+      context_messages: 0,
+      sources: [
+        { n: 1, source: "vault", path: "Recipes/Adobo.md", heading: "Recipes/Adobo.md › Adobo" },
+        { n: 2, source: "chats", path: "c1", heading: "an earlier chat: Dinner" },
+      ],
+      search: null,
+    }),
+  );
+  ws.send(JSON.stringify({ type: "delta", content: text }));
+}
+
 function done(ws: WebSocketRoute, status = "complete") {
   ws.send(JSON.stringify({ type: "done", status, seq: 2, error_code: null, detail: "" }));
 }
@@ -284,6 +307,7 @@ test("a reply streams in with the chosen model shown", async ({ page }) => {
       conversation_id: null,
       public: false,
       history: "full",
+      search: true,
     },
   ]);
 
@@ -427,6 +451,7 @@ test("a cloud message shows what would leave the PC and waits", async ({ page })
       conversation_id: null,
       public: false,
       history: "full",
+      search: true,
     },
     { type: "discard", approval_id: "c".repeat(32) },
   ]);
@@ -529,4 +554,50 @@ test("a saved message shows what was attached, closed until opened", async ({ pa
   await expect(messages(page).getByText("Shortened to fit.")).toBeVisible();
   // Nothing is waiting to be attached to the next message.
   await expect(page.getByRole("group", { name: "Attachment" })).toHaveCount(0);
+});
+
+test("an answer from your data lists its sources, closed until opened", async ({ page }) => {
+  await signedIn(page);
+  const sent = await fakeSocket(page, (frame, ws) => {
+    if (frame.type !== "send") return;
+    replyWithSources(ws, DEFAULT, "Cane vinegar [1].");
+    done(ws);
+  });
+  await page.goto("/chat/");
+  await expect(page.getByLabel("Search my data")).toBeChecked();
+  await page.getByLabel("Message", { exact: true }).fill("Which vinegar for adobo?");
+  await page.keyboard.press("Enter");
+  const summary = messages(page).getByText("2 sources from your data");
+  await expect(summary).toBeVisible();
+  await expect(messages(page).getByText("[1] Note: Recipes/Adobo.md › Adobo")).toBeHidden();
+  await summary.click();
+  await expect(messages(page).getByText("[1] Note: Recipes/Adobo.md › Adobo")).toBeVisible();
+  await expect(messages(page).getByText("[2] Past chat: an earlier chat: Dinner")).toBeVisible();
+  expect(sent[0]).toMatchObject({ search: true });
+});
+
+test("unticked, or to a free tier that trains, nothing is searched", async ({ page }) => {
+  await signedIn(page);
+  const sent = await fakeSocket(page, (frame, ws) => {
+    if (frame.type !== "send") return;
+    reply(ws, DEFAULT, "ok");
+    done(ws);
+  });
+  await page.goto("/chat/");
+  await page.getByLabel("Search my data").uncheck();
+  await page.getByLabel("Message", { exact: true }).fill("Hi");
+  await page.keyboard.press("Enter");
+  await expect(messages(page).getByText("ok", { exact: true })).toBeVisible();
+  expect(sent[0]).toMatchObject({ search: false });
+  await page.getByLabel("Model").selectOption(GEMINI);
+  await expect(page.getByLabel("Search my data")).toBeDisabled();
+  await expect(page.getByLabel("Search my data")).not.toBeChecked();
+});
+
+test("a saved answer keeps its sources", async ({ page }) => {
+  await signedIn(page, [SAVED]);
+  await page.goto("/chat/");
+  await page.getByRole("button", { name: "Plan my week", exact: true }).click();
+  await messages(page).getByText("1 source from your data").click();
+  await expect(messages(page).getByText("[1] Note: Diary/2026.md › Monday")).toBeVisible();
 });

@@ -444,3 +444,67 @@ def test_deletes_need_our_origin(signed_in: TestClient) -> None:
 
 def test_a_bad_conversation_id_is_rejected(signed_in: TestClient) -> None:
     assert signed_in.get("/api/chat/conversations/not-an-id").status_code == 422
+
+
+# -- Chat search (ADR-0033) -------------------------------------------------------------------
+
+
+@pytest.fixture
+def searchable(signed_in: TestClient, tmp_path: Any) -> TestClient:
+    import os
+    from pathlib import Path
+
+    root = Path(os.path.realpath(tmp_path)) / "vault"
+    (root / "Recipes").mkdir(parents=True)
+    (root / "Recipes" / "Adobo.md").write_text(
+        "# Adobo\nUse cane vinegar and plenty of garlic.\n", encoding="utf-8"
+    )
+    signed_in.app.state.vaults.set(root)  # type: ignore[attr-defined]
+    search = signed_in.app.state.search  # type: ignore[attr-defined]
+    assert search.permission.enable_at_pc("vault")
+    search.indexer.run_pass()
+    return signed_in
+
+
+def test_an_answer_uses_and_cites_what_search_found(
+    searchable: TestClient, ollama: FakeOllama
+) -> None:
+    ollama.scripts.append(reply("Cane vinegar [1]."))
+    with searchable.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Which vinegar for adobo?")
+        frames = _until_done(ws)
+    started = frames[0]
+    assert started["search"] is None
+    assert [(s["n"], s["source"], s["path"]) for s in started["sources"]] == [
+        (1, "vault", "Recipes/Adobo.md")
+    ]
+    sent = ollama.bodies[0]["messages"][-1]["content"]
+    assert "<<<SOURCE 1: Recipes/Adobo.md" in sent
+    assert sent.endswith("Which vinegar for adobo?")
+    detail = searchable.get(f"/api/chat/conversations/{started['conversation_id']}").json()
+    answer = detail["messages"][-1]
+    assert answer["sources"] == [
+        {
+            "n": 1,
+            "source": "vault",
+            "path": "Recipes/Adobo.md",
+            "heading": f"Recipes/Adobo.md {chr(0x203A)} Adobo",
+        }
+    ]
+    assert detail["messages"][0]["content"] == "Which vinegar for adobo?"  # stored as typed
+    assert "garlic" not in json.dumps(answer["sources"])
+
+
+def test_unticked_search_reads_nothing(searchable: TestClient, ollama: FakeOllama) -> None:
+    with searchable.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Which vinegar for adobo?", search=False)
+        frames = _until_done(ws)
+    assert (frames[0]["search"], frames[0]["sources"]) == ("skipped", [])
+    assert "SOURCE" not in ollama.bodies[0]["messages"][-1]["content"]
+
+
+def test_search_off_says_so(signed_in: TestClient, ollama: FakeOllama) -> None:
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Which vinegar for adobo?")
+        frames = _until_done(ws)
+    assert (frames[0]["search"], frames[0]["sources"]) == ("off", [])

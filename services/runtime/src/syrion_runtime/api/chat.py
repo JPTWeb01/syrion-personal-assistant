@@ -24,16 +24,24 @@ or a vault note, which the dashboard already has on screen. It is cleaned, store
 message and given to the model fenced as data, not instructions. With one, a cloud request is
 always PRIVATE.
 
+Chat search (ADR-0033): unless the owner unticks "Search my data", a send first searches the
+sources Settings allows (the vault, past chats; from a phone only with the phone switch) and
+gives the model what it found, fenced as data. ``started`` says where the passages came from, or
+why nothing was searched, and the answer is stored with those citations, never the passages'
+text. With passages, a cloud request is always PRIVATE.
+
 Protocol, one JSON object per text frame:
   client  {"type": "send", "content": str, "model": str | null, "conversation_id": str | null,
            "public": bool, "history": "full" | "new",      these two matter for cloud models
-           "attachment": {"kind", "title", "text", "trimmed"} | null}
+           "attachment": {"kind", "title", "text", "trimmed"} | null,
+           "search": bool}                                  Chat search, on unless unticked
           {"type": "approved", "approval_id": str}        after the passkey approval
           {"type": "discard", "approval_id": str}
           {"type": "stop"}
   server  {"type": "refused", "code", "detail"}            nothing was stored
           {"type": "approval_needed", "approval": {...}, "context_messages"}   a cloud card
-          {"type": "started", "conversation_id", "model", "seq", "context_messages"}
+          {"type": "started", "conversation_id", "model", "seq", "context_messages",
+           "sources": [{"n", "source", "path", "heading"}], "search": str | null}
           {"type": "delta", "content"}
           {"type": "tool_calls", "calls": [{"name", "arguments"}]}   shown only, never run
           {"type": "done", "status", "seq", "error_code", "detail"}
@@ -44,6 +52,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import threading
 from collections.abc import Generator, Iterator
@@ -66,13 +75,17 @@ from syrion_runtime.chat.attachments import (
     make_attachment,
     model_text,
 )
-from syrion_runtime.chat.cloud import CloudChat, CloudProposal
-from syrion_runtime.chat.context import REPLY_TOKENS, build_context
+from syrion_runtime.chat.cloud import CLOUD_CONTEXT_TOKENS, CloudChat, CloudProposal
+from syrion_runtime.chat.context import REPLY_TOKENS, build_context, search_budget_chars
 from syrion_runtime.chat.store import ChatStore, ChatStoreError, ConversationSummary, Message
 from syrion_runtime.gateway import EmergencyStops, GatewayError
 from syrion_runtime.llm.errors import LLMError
 from syrion_runtime.llm.factory import LocalAI
+from syrion_runtime.llm.registry import ModelSpec
 from syrion_runtime.llm.types import MAX_MESSAGE_CHARS, ChatRequest, Chunk, ToolCall
+from syrion_runtime.search.citations import Citation
+from syrion_runtime.search.indexer import Activity
+from syrion_runtime.search.retrieve import Retrieval, Retriever
 from syrion_runtime.tools.cloud import CloudRefused
 
 STOP_POLL_S = 0.5
@@ -103,6 +116,13 @@ class AttachmentResponse(BaseModel):
     trimmed: bool
 
 
+class CitationResponse(BaseModel):
+    n: int
+    source: Literal["vault", "chats"]
+    path: str
+    heading: str
+
+
 class MessageResponse(BaseModel):
     seq: int
     role: Literal["user", "assistant"]
@@ -113,6 +133,7 @@ class MessageResponse(BaseModel):
     error_code: str | None
     created_at: int
     attachment: AttachmentResponse | None = None
+    sources: list[CitationResponse] = []
 
 
 class ConversationListResponse(BaseModel):
@@ -154,6 +175,13 @@ def _message(m: Message) -> MessageResponse:
         error_code=m.error_code,
         created_at=m.created_at,
         attachment=_attachment(m.attachment),
+        sources=[_source(c) for c in m.sources if c.source in ("vault", "chats")],
+    )
+
+
+def _source(c: Citation) -> CitationResponse:
+    return CitationResponse.model_validate(
+        {"n": c.n, "source": c.source, "path": c.path, "heading": c.heading}
     )
 
 
@@ -241,6 +269,7 @@ class SendFrame(BaseModel):
     public: bool = False
     history: Literal["full", "new"] = "full"
     attachment: AttachmentFrame | None = None
+    search: bool = True  # Chat search (ADR-0033), as far as Settings allows
 
     def attached(self) -> Attachment | None:
         """The attachment, cleaned; raises AttachmentError when it can't be used."""
@@ -269,6 +298,7 @@ class _Card:
     proposal: CloudProposal
     frame: SendFrame
     model: str
+    retrieval: Retrieval
 
 
 def _prepended(first: Chunk | None, rest: Generator[Chunk, None, Any]) -> Iterator[Chunk]:
@@ -320,8 +350,14 @@ class ChatConnection:
         stops: EmergencyStops,
         auth: SessionCheck,
         token: str,
+        retriever: Retriever | None = None,
+        activity: Activity | None = None,
+        remote: bool = False,
     ) -> None:
         self._ws = websocket
+        self._retriever = retriever
+        self._activity = activity or Activity()
+        self._remote = remote
         self._ai = local_ai
         self._cloud = cloud
         self._card: _Card | None = None
@@ -485,6 +521,8 @@ class ChatConnection:
         history: list[Message] = []
         if frame.conversation_id is not None:
             _, history = self._store.get(frame.conversation_id)
+        capped = min(spec.num_ctx, CLOUD_CONTEXT_TOKENS)
+        retrieval = self._search(frame, dataclasses.replace(spec, num_ctx=capped))
         proposal = self._cloud.propose(
             spec=spec,
             history=history,
@@ -493,8 +531,9 @@ class ChatConnection:
             history_mode=frame.history,
             conversation_id=frame.conversation_id,
             attachment=frame.attached(),
+            found=retrieval.model_text(),
         )
-        return _Card(proposal, frame, spec.name)
+        return _Card(proposal, frame, spec.name, retrieval)
 
     async def _send_approved(self, card: _Card) -> bool:
         """Run the approved card. The first chunk is awaited before anything is stored."""
@@ -522,6 +561,7 @@ class ChatConnection:
             card.frame.conversation_id,
             card.model,
             card.proposal.context_messages,
+            card.retrieval,
         )
 
     async def _start(
@@ -531,6 +571,7 @@ class ChatConnection:
         existing_id: str | None,
         model: str,
         context_messages: int,
+        retrieval: Retrieval,
     ) -> bool:
         """Store the owner's message, say the reply started and follow it."""
         try:
@@ -548,27 +589,53 @@ class ChatConnection:
                 "model": model,
                 "seq": user_seq,
                 "context_messages": context_messages,
+                "sources": [_source(c).model_dump() for c in retrieval.citations],
+                "search": retrieval.note,
             }
         )
         reply = _Reply()
         self._previous = reply
-        reply.thread = asyncio.get_running_loop().run_in_executor(
-            None, self._pump, stream, reply, asyncio.get_running_loop()
-        )
-        return await self._follow(reply, conversation_id, model)
+        with self._activity.replying():  # indexing waits while the owner is answered
+            reply.thread = asyncio.get_running_loop().run_in_executor(
+                None, self._pump, stream, reply, asyncio.get_running_loop()
+            )
+            return await self._follow(reply, conversation_id, model, retrieval.citations)
 
-    def _prepare(self, frame: SendFrame) -> tuple[Iterator[Chunk], str | None, str, int]:
+    def _search(self, frame: SendFrame, spec: ModelSpec) -> Retrieval:
+        """What Chat search finds for this message, within the room the model has."""
+        if not frame.search:
+            return Retrieval(note="skipped")
+        if self._retriever is None:
+            return Retrieval(note="off")
+        room = MAX_MESSAGE_CHARS - len(model_text(frame.content, frame.attached())) - 4096
+        budget = min(search_budget_chars(spec), room)
+        if budget <= 0:
+            return Retrieval(note="none")
+        with self._activity.replying():  # no index pass in the middle of a search
+            return self._retriever.retrieve(
+                frame.content,
+                budget_chars=budget,
+                remote=self._remote,
+                conversation_id=frame.conversation_id,
+            )
+
+    def _prepare(self, frame: SendFrame) -> tuple[Iterator[Chunk], str | None, str, int, Retrieval]:
         """Check everything and open the stream before anything is stored. Runs in a thread."""
         spec = self._ai.router.registry.get(frame.model)
+        if self._stops.status() is not None:
+            raise LLMError("stopped", "the emergency stop is on; resume it in the dashboard")
         history: list[Message] = []
         if frame.conversation_id is not None:
             _, history = self._store.get(frame.conversation_id)
-        messages, context_messages = build_context(history, frame.content, spec, frame.attached())
+        retrieval = self._search(frame, spec)
+        messages, context_messages = build_context(
+            history, frame.content, spec, frame.attached(), retrieval.model_text()
+        )
         request = ChatRequest(messages=messages, model=spec.name, max_tokens=REPLY_TOKENS)
         # Raises at once for an unknown model, a long context, an emergency stop or a model that
         # does not fit now; the guard's message names the models that do.
         stream = self._ai.router.stream(request)
-        return stream, frame.conversation_id, spec.name, context_messages
+        return stream, frame.conversation_id, spec.name, context_messages, retrieval
 
     def _save_user(self, conversation_id: str | None, frame: SendFrame) -> tuple[str, int]:
         if conversation_id is None:
@@ -602,7 +669,13 @@ class ChatConnection:
             if close is not None:
                 close()  # the router records the request as cancelled and closes the connection
 
-    async def _follow(self, reply: _Reply, conversation_id: str, model: str) -> bool:
+    async def _follow(
+        self,
+        reply: _Reply,
+        conversation_id: str,
+        model: str,
+        sources: tuple[Citation, ...] = (),
+    ) -> bool:
         parts: list[str] = []
         calls: list[ToolCall] = []
         open_socket = True
@@ -660,6 +733,7 @@ class ChatConnection:
             status=status,
             error_code=error_code,
             tool_calls=calls,
+            sources=sources if status != "error" else (),
         )
         if open_socket:
             await self._send(
@@ -695,6 +769,8 @@ async def chat_socket(websocket: WebSocket) -> None:
         stops=app.state.stops,
         auth=auth,
         token=token,
+        retriever=getattr(app.state, "retriever", None),
+        activity=getattr(app.state, "search_activity", None),
     )
     await connection.run()
 

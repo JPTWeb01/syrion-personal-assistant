@@ -75,6 +75,29 @@ def test_sources_list_and_switch(data_dir: Path, capsys: pytest.CaptureFixture[s
     assert "unknown_source" in capsys.readouterr().err
 
 
+def test_chat_search_switches(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["search"]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "off  vault" in out
+    assert "off  phone" in out
+    assert "0 passages" in out
+    assert main(["search", "on", "chats"]) == EXIT_OK
+    assert "lasts 90 days" in capsys.readouterr().out
+    assert main(["search", "status"]) == EXIT_OK
+    assert "on   chats" in capsys.readouterr().out
+    assert main(["search", "off", "chats"]) == EXIT_OK
+    assert "chats switched off" in capsys.readouterr().out
+    assert main(["search", "off", "chats"]) == EXIT_OK
+    assert "already off" in capsys.readouterr().out
+    assert main(["search", "on", "email"]) == EXIT_BROKEN
+    assert "unknown_switch" in capsys.readouterr().err
+    assert main(["sources", "off", "vault"]) == EXIT_OK
+    assert main(["search", "on", "vault"]) == EXIT_BROKEN
+    assert "source_off" in capsys.readouterr().err
+    assert main(["search", "rebuild"]) == EXIT_OK
+    assert "Index cleared" in capsys.readouterr().out
+
+
 def test_notes_backups_and_restore(
     data_dir: Path, vault: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:  # ADR-0030

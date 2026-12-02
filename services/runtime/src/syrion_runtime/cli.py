@@ -61,6 +61,8 @@ from syrion_runtime.logging_setup import configure_logging
 from syrion_runtime.relay_client import config as relay_config
 from syrion_runtime.relay_client.devices import DeviceError, DeviceStore
 from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor, SiteState
+from syrion_runtime.search.index import SearchIndex
+from syrion_runtime.search.permission import INDEXED, ChatSearchPermission
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.sources import SourceError, Sources
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
@@ -374,6 +376,51 @@ def sources_switch(settings: Settings, name: str, *, on: bool) -> int:
             return EXIT_BROKEN
     state = "on" if on else "off"
     print(f"{name} switched {state}." if changed else f"{name} was already {state}.")
+    return EXIT_OK
+
+
+def search_status(settings: Settings) -> int:
+    """Chat search's switches and what its index holds (ADR-0033)."""
+    with _engine(settings) as engine:
+        states = ChatSearchPermission(engine, Sources(engine)).states()
+        stats = SearchIndex(engine).stats()
+    for state in states:
+        if state.on:
+            mark, note = "on ", f" (until {_when(state.until)})"
+        else:
+            mark, note = "off", " (its 90 days ran out)" if state.expired else ""
+        print(f"{mark}  {state.switch.name:<6}  {state.switch.label}{note}")
+    print(
+        f"Index: {stats.documents.get('vault', 0)} notes, {stats.documents.get('chats', 0)} chats, "
+        f"{stats.passages} passages ({stats.embedded} with embeddings)."
+    )
+    return EXIT_OK
+
+
+def search_switch(settings: Settings, name: str, *, on: bool) -> int:
+    with _engine(settings) as engine:
+        permission = ChatSearchPermission(engine, Sources(engine))
+        try:
+            if on:
+                changed = permission.enable_at_pc(name)
+            else:
+                changed = permission.disable(name, actor="owner")
+                if name in INDEXED:
+                    SearchIndex(engine).clear(name)  # forgotten now, not at the next pass
+        except SourceError as error:
+            print(f"Not changed ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    state = "on" if on else "off"
+    print(f"Chat search {name} switched {state}." if changed else f"{name} was already {state}.")
+    if changed and on:
+        print("It lasts 90 days. Syrion indexes it within 10 minutes if it is running.")
+    return EXIT_OK
+
+
+def search_rebuild(settings: Settings) -> int:
+    with _engine(settings) as engine:
+        gone = SearchIndex(engine).clear()
+    print(f"Index cleared ({gone} documents). Syrion rebuilds it within 10 minutes if running.")
     return EXIT_OK
 
 
@@ -1078,6 +1125,13 @@ def build_parser() -> argparse.ArgumentParser:
     for state in ("on", "off"):
         switch = sources_commands.add_parser(state, help=f"switch a source {state}")
         switch.add_argument("name", help="vault, jobs, groq or gemini")
+    search = commands.add_parser("search", help="Chat search over your notes and past chats")
+    search_commands = search.add_subparsers(dest="search_command")
+    search_commands.add_parser("status", help="show the switches and what the index holds")
+    for state in ("on", "off"):
+        switch = search_commands.add_parser(state, help=f"switch Chat search {state} for a source")
+        switch.add_argument("name", help="vault, chats or phone")
+    search_commands.add_parser("rebuild", help="forget the index; Syrion builds it again")
     stop_command = commands.add_parser(
         "stop", help="emergency stop: cancel pending work and refuse new operations"
     )
@@ -1187,6 +1241,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.sources_command in (None, "list"):
             return sources_list(settings)
         return sources_switch(settings, args.name, on=args.sources_command == "on")
+    if args.command == "search":
+        settings = get_settings()
+        if args.search_command in (None, "status"):
+            return search_status(settings)
+        if args.search_command == "rebuild":
+            return search_rebuild(settings)
+        return search_switch(settings, args.name, on=args.search_command == "on")
     if args.command == "stop":
         return stop(get_settings(), args.reason)
     if args.command == "status":

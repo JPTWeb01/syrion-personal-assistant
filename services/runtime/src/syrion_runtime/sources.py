@@ -111,6 +111,11 @@ class Sources:
         with self._engine.connect() as connection:
             return self._on(self._read(connection, name))
 
+    def enabled_in(self, connection: Connection, name: str) -> bool:
+        """``enabled`` inside a transaction the caller already holds."""
+        self._info(name)
+        return self._on(self._read(connection, name))
+
     def states(self) -> list[SourceState]:
         with self._engine.connect() as connection:
             return [

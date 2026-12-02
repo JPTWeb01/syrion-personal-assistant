@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatSearchSettings } from "@/components/chat-search-settings";
 import { PasskeyList } from "@/components/passkey-list";
 import { RelayDevices } from "@/components/relay-devices";
 import { RequireSession } from "@/components/session";
@@ -36,6 +37,9 @@ export function Settings() {
       </RequireSession>
       <RequireSession what="your sources">
         <Sources />
+      </RequireSession>
+      <RequireSession what="Chat search">
+        <ChatSearchSettings />
       </RequireSession>
       <RequireSession what="your paired phones">
         <RelayDevices />
