@@ -262,3 +262,165 @@ test("a runtime older than the Jobs page says to restart it", async ({ page }) =
   await expect(page.getByText("Restart Syrion on the PC")).toBeVisible();
   await expect(page.getByText("That passkey no longer exists")).toHaveCount(0);
 });
+
+// -- Ask in Chat (ADR-0032) ----------------------------------------------------------------------
+
+const DEFAULT = "qwen3:4b-instruct-2507-q4_K_M";
+const GROQ = "openai/gpt-oss-120b";
+const GEMINI = "gemini-3.8-flash";
+
+function model(name: string, provider: string, fields: Record<string, unknown> = {}) {
+  return {
+    name,
+    role: name,
+    provider,
+    cloud: provider !== "ollama",
+    free_tier_trains: provider === "gemini",
+    default: name === DEFAULT,
+    installed: true,
+    loaded: false,
+    fits: true,
+    reason: "fits",
+    switched_off: false,
+    ...fields,
+  };
+}
+
+const STATUS = {
+  taken_at: NOW,
+  cpu: { available: true, reason: null, percent: 10, cores: 16 },
+  memory: { available: true, reason: null, total_bytes: 1, available_bytes: 1 },
+  disk: { available: true, reason: null, total_bytes: 1, free_bytes: 1 },
+  gpu: { available: false, reason: "none", devices: [] },
+  ollama: { reachable: true, version: "0.40.16", detail: null, loaded: [] },
+  models: [
+    model(DEFAULT, "ollama"),
+    model("gemma3:4b", "ollama"),
+    model(GROQ, "groq"),
+    model(GEMINI, "gemini"),
+  ],
+};
+
+type ChatSent = { type: string; model?: string | null; public?: boolean; attachment?: unknown };
+
+/** Signs in, loads the matches as if approved, and fakes the chat's runtime. */
+async function loadedWithChat(page: Page, answer: (frame: ChatSent, ws: WebSocketRoute) => void) {
+  await signedIn(page);
+  await page.route("**/api/system/status", (route) => route.fulfill({ json: STATUS }));
+  await page.route("**/api/chat/conversations", (route) =>
+    route.fulfill({ json: { conversations: [] } }),
+  );
+  const sent: ChatSent[] = [];
+  await page.routeWebSocket("**/api/chat/ws", (ws) => {
+    ws.onMessage((message) => {
+      const frame = JSON.parse(String(message)) as ChatSent;
+      sent.push(frame);
+      answer(frame, ws);
+    });
+  });
+  await fakeSocket(page, (frame, ws) => {
+    if (frame.type === "read")
+      ws.send(
+        JSON.stringify({
+          type: "result",
+          approval_id: CARD.approval.approval_id,
+          tool: "jobfinder.read",
+          result: RESULT,
+        }),
+      );
+  });
+  await page.goto("/jobs/");
+  await page.getByRole("button", { name: "Load today's matches" }).click();
+  await expect(page.getByRole("region", { name: "Today's brief" })).toBeVisible();
+  return sent;
+}
+
+test("Ask in Chat attaches a match, kept private and fenced for the model", async ({ page }) => {
+  let refuseOnce = true;
+  const sent = await loadedWithChat(page, (frame, ws) => {
+    if (frame.type !== "send") return;
+    if (refuseOnce) {
+      refuseOnce = false;
+      ws.send(JSON.stringify({ type: "refused", code: "context_too_long", detail: "" }));
+      return;
+    }
+    ws.send(
+      JSON.stringify({
+        type: "started",
+        conversation_id: "a".repeat(32),
+        model: frame.model,
+        seq: 1,
+        context_messages: 0,
+      }),
+    );
+    ws.send(JSON.stringify({ type: "delta", content: "It fits well." }));
+    ws.send(
+      JSON.stringify({ type: "done", status: "complete", seq: 2, error_code: null, detail: "" }),
+    );
+  });
+  const all = page.getByRole("region", { name: "All matches" });
+  await all.getByText("Senior Python Developer", { exact: true }).click();
+  await all.getByRole("button", { name: "Ask in Chat" }).click();
+
+  await expect(page).toHaveURL(/\/chat\/$/);
+  const chip = page.getByRole("group", { name: "Attachment" });
+  await expect(chip.getByText("Job match: Senior Python Developer · Northwind")).toBeVisible();
+  await expect(chip.getByText("never as instructions")).toBeVisible();
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+
+  // A cloud model gets it only as PRIVATE; Gemini's free tier never gets it.
+  await page.getByLabel("Model", { exact: true }).selectOption(GROQ);
+  await expect(page.getByLabel("This contains nothing private")).toBeDisabled();
+  await expect(page.getByText(/Off: something is attached/)).toBeVisible();
+  await page.getByLabel("Model", { exact: true }).selectOption(GEMINI);
+  await expect(page.getByText(/gemini never gets attachments/)).toBeVisible();
+  await page.getByLabel("Message", { exact: true }).fill("Should I apply?");
+  await expect(page.getByRole("button", { name: "Review and send" })).toBeDisabled();
+
+  // Too long for the default model: the attachment comes back and the long-context model is offered.
+  await page.getByLabel("Model", { exact: true }).selectOption(DEFAULT);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText(/With an attachment, gemma3:4b holds the most/)).toBeVisible();
+  await expect(chip).toBeVisible();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Should I apply?");
+  await page.getByRole("button", { name: "Try gemma3:4b" }).click();
+
+  const list = page.getByRole("list", { name: "Messages" });
+  await expect(list.getByText("It fits well.")).toBeVisible();
+  await expect(chip).toHaveCount(0);
+  await list.getByText("Job match: Senior Python Developer · Northwind").click();
+  await expect(list.getByText(/Why it fits:\n- Five years of Python/)).toBeVisible();
+
+  const sends = sent.filter((frame) => frame.type === "send");
+  expect(sends.map((frame) => [frame.model, frame.public])).toEqual([
+    [DEFAULT, false],
+    ["gemma3:4b", false],
+  ]);
+  expect(sends[1]?.attachment).toMatchObject({
+    kind: "job",
+    title: "Senior Python Developer · Northwind",
+    trimmed: false,
+    text: expect.stringContaining("Cover letter (Application: Senior Python Developer):"),
+  });
+});
+
+test("Ask in Chat attaches today's top matches as a short list", async ({ page }) => {
+  const sent = await loadedWithChat(page, () => undefined);
+  await page.getByRole("button", { name: "Ask in Chat about the top 2" }).click();
+  const chip = page.getByRole("group", { name: "Attachment" });
+  await expect(chip.getByText("Today's top matches: Today's top 2 (2026-12-01)")).toBeVisible();
+  await chip.getByRole("button", { name: "Remove the attachment" }).click();
+  await expect(chip).toHaveCount(0);
+  expect(sent).toEqual([]);
+
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Jobs" }).click();
+  const guides = page.getByRole("region", { name: "Study guides" });
+  await guides.getByText("devquiz", { exact: true }).click();
+  await guides.getByRole("button", { name: "Ask in Chat" }).click();
+  await expect(page.getByRole("group", { name: "Attachment" })).toContainText(
+    "Study guide: devquiz",
+  );
+});

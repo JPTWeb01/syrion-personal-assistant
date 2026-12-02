@@ -4,6 +4,7 @@ passkey of the phone's own for every approval and resume."""
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import pytest
@@ -171,6 +172,31 @@ def test_chat_frames_go_both_ways_with_deltas_merged(world: World) -> None:
     assert phone.read(envelopes, now=world.now) == [
         {"type": "chat", "frames": [{"type": "delta", "content": "Hello!"}, {"type": "done"}]}
     ]
+
+
+def test_a_phones_attachment_reaches_the_chat_as_sent(world: World) -> None:
+    """The dashboard on the phone trims an attachment to fit one sealed message (ADR-0032)."""
+    received: list[str] = []
+
+    async def fake_chat(socket: RelaySocket, check: Any, device: str) -> None:
+        received.append(await socket.receive_text())
+        await socket.send_json({"type": "done"})
+
+    world.chat_factory = lambda socket, check, device: fake_chat(socket, check, device)
+    phone = SimPhone()
+    world.pair(phone)
+    # The phone's budget: 24 KiB for the message and the attachment together, in UTF-8.
+    attachment = {"kind": "guide", "title": "devquiz", "text": "é" * 8000, "trimmed": True}
+    frame = {"type": "send", "content": "x" * 8000, "attachment": attachment}
+
+    async def scenario() -> None:
+        world.relay.phone_sends(phone.seal({"type": "chat", "frame": frame}, ts=world.now))
+        await world.client.poll()
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+    asyncio.run(scenario())
+    assert [json.loads(text) for text in received] == [frame]
 
 
 def test_relay_socket_refuses_frames_once_closed() -> None:

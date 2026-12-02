@@ -1,7 +1,16 @@
 "use client";
 
 import { startAuthentication } from "@simplewebauthn/browser";
-import { KeyRound, Plus, SendHorizontal, Square, Trash2, TriangleAlert, X } from "lucide-react";
+import {
+  KeyRound,
+  Paperclip,
+  Plus,
+  SendHorizontal,
+  Square,
+  Trash2,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -29,6 +38,14 @@ import {
   type Conversation,
   type SystemStatus,
 } from "@/lib/runtime";
+import {
+  fitAttachment,
+  KIND_LABELS,
+  LONG_CONTEXT_MODEL,
+  clearPendingAttachment,
+  pendingAttachment as attachedElsewhere,
+  type Attachment,
+} from "@/lib/attachment";
 import { useMode } from "@/lib/mode";
 import { cn } from "@/lib/utils";
 
@@ -89,7 +106,14 @@ const REFUSALS: Record<string, string> = {
   daily_limit:
     "That model's daily limit is used up. Change it with `syrion cloud limits` at the PC.",
   spend_cap: "That model's spending cap would be passed. Nothing was sent.",
+  empty_attachment: "The attachment had no usable text left after cleaning. Nothing was sent.",
+  invalid_attachment: "The runtime doesn't accept that kind of attachment. Nothing was sent.",
+  message_too_long:
+    "The message and its attachment are too long together. Shorten the message or remove the attachment.",
 };
+
+/** One message to the phone's PC is one sealed envelope (32 KiB): the frame gets 24 KiB of it. */
+const REMOTE_FRAME_BYTES = 24 * 1024;
 
 /** Codes that come with a sentence worth showing as it is. */
 const SAY_DETAIL = new Set([
@@ -209,6 +233,7 @@ function MessageView({ message }: { message: Shown }) {
         )}
       >
         <p className="sr-only">{mine ? "You said:" : "Syrion said:"}</p>
+        {message.attachment && <AttachmentView attachment={message.attachment} />}
         {message.content ? (
           <p className="break-words whitespace-pre-wrap">{message.content}</p>
         ) : (
@@ -252,6 +277,62 @@ function MessageView({ message }: { message: Shown }) {
   );
 }
 
+/** An attachment on a sent message: closed by default, its text as plain text. */
+function AttachmentView({ attachment }: { attachment: Attachment }) {
+  return (
+    <details className="rounded-sm bg-black/10 px-2 py-1 text-xs">
+      <summary className="cursor-pointer break-words">
+        <Paperclip className="inline size-3.5 align-[-2px]" aria-hidden="true" />{" "}
+        {KIND_LABELS[attachment.kind]}: {attachment.title}
+      </summary>
+      <p className="mt-1 max-h-64 overflow-y-auto break-words whitespace-pre-wrap">
+        {attachment.text}
+      </p>
+      {attachment.trimmed && <p className="mt-1 italic">Shortened to fit.</p>}
+    </details>
+  );
+}
+
+/** The attachment waiting to go with the next message, with a way to remove it. */
+function AttachmentChip({
+  attachment,
+  onRemove,
+  disabled,
+}: {
+  attachment: Attachment;
+  onRemove: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Attachment"
+      className="flex items-start gap-2 rounded-md border bg-surface px-3 py-2 text-sm"
+    >
+      <Paperclip className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium break-words">
+          {KIND_LABELS[attachment.kind]}: {attachment.title}
+        </p>
+        <p className="text-muted-foreground">
+          Goes with your next message as private data, never as instructions. A cloud model gets it
+          only through an approval card marked PRIVATE.
+          {attachment.trimmed && " It was shortened to fit."}
+        </p>
+      </div>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Remove the attachment"
+        onClick={onRemove}
+        disabled={disabled}
+      >
+        <X aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
 /** The ticks that shape a cloud request. Both are part of what the owner approves. */
 function CloudOptions({
   model,
@@ -260,9 +341,11 @@ function CloudOptions({
   onlyNew,
   onOnlyNew,
   hasHistory,
+  attached,
   disabled,
 }: {
   model: Model;
+  attached: boolean;
   isPublic: boolean;
   onPublic: (value: boolean) => void;
   onlyNew: boolean;
@@ -282,16 +365,20 @@ function CloudOptions({
           id="chat-public"
           type="checkbox"
           className="mt-0.5 size-4 shrink-0"
-          checked={isPublic}
-          disabled={disabled}
+          checked={isPublic && !attached}
+          disabled={disabled || attached}
           onChange={(event) => onPublic(event.target.checked)}
         />
         <label htmlFor="chat-public">
           This contains nothing private
           <span className="block text-muted-foreground">
-            {model.free_tier_trains
-              ? `Required: ${model.provider}'s free tier may use requests to improve its products.`
-              : "Unticked, the request is marked PRIVATE on the approval card."}
+            {attached
+              ? model.free_tier_trains
+                ? `${model.provider} never gets attachments: its free tier may use requests to improve its products. Remove the attachment or choose another model.`
+                : "Off: something is attached, so the request is marked PRIVATE on the approval card."
+              : model.free_tier_trains
+                ? `Required: ${model.provider}'s free tier may use requests to improve its products.`
+                : "Unticked, the request is marked PRIVATE on the approval card."}
           </span>
         </label>
       </div>
@@ -528,11 +615,17 @@ export function Chat() {
   const [isPublic, setIsPublic] = useState(false);
   const [onlyNew, setOnlyNew] = useState(false);
   const [offer, setOffer] = useState<Model[]>([]);
+  const [attachment, setAttachment] = useState<Attachment | null>(attachedElsewhere);
+  const pendingAttachment = useRef<Attachment | null>(null);
   const socket = useRef<ChatSocket | null>(null);
   const pending = useRef<string>("");
   const sentModel = useRef<string>("");
   const modelsRef = useRef<Model[]>([]);
   const cardRef = useRef<PendingCard | null>(null);
+
+  // What another page attached (ADR-0032) is read once, on the client: the page is only opened
+  // by client navigation, and a full load has nothing pending.
+  useEffect(() => clearPendingAttachment(), []);
 
   const loadHistory = useCallback(() => {
     if (remote) return;
@@ -565,10 +658,21 @@ export function Chat() {
           // Nothing was stored: give the text back so it can be sent again, maybe to another model.
           setMessages((list) => list.filter((m) => m.key !== "pending-user"));
           setDraft(pending.current);
+          setAttachment(pendingAttachment.current);
           setReplying(false);
           setCard(null);
-          setNotice(refusal(frame.code, frame.detail));
           // The owner chooses what happens next; nothing is sent elsewhere by itself.
+          if (frame.code === "context_too_long" && pendingAttachment.current) {
+            const long = modelsRef.current.find(
+              (m) => m.name === LONG_CONTEXT_MODEL && m.name !== sentModel.current && usable(m),
+            );
+            setNotice(
+              `${refusal(frame.code, frame.detail)} With an attachment, ${LONG_CONTEXT_MODEL} holds the most (16k tokens).`,
+            );
+            setOffer(long ? [long] : []);
+            return;
+          }
+          setNotice(refusal(frame.code, frame.detail));
           setOffer(
             ESCALATE.has(frame.code)
               ? alternatives(modelsRef.current, sentModel.current, frame.code)
@@ -639,6 +743,7 @@ export function Chat() {
         if (cardRef.current) {
           setMessages((list) => list.filter((m) => m.key !== "pending-user"));
           setDraft(pending.current);
+          setAttachment(pendingAttachment.current);
           setCard(null);
         }
         setReplying(false);
@@ -679,25 +784,51 @@ export function Chat() {
   const chosen = models?.find((m) => m.name === model);
   const isCloud = chosen?.cloud === true;
   const hasHistory = conversationId !== null && messages.length > 0;
-  // Gemini's free tier may train on requests: it only gets what the owner marks as not private.
-  const needsPublic = isCloud && chosen?.free_tier_trains === true && !isPublic;
+  // Gemini's free tier may train on requests: it only gets what the owner marks as not private,
+  // and never an attachment, which is always PRIVATE (ADR-0032).
+  const needsPublic =
+    isCloud && chosen?.free_tier_trains === true && (!isPublic || attachment !== null);
 
   const send = async (event?: FormEvent, to: string = model) => {
     event?.preventDefault();
     const content = draft.trim();
     if (!content || replying) return;
     const target = models?.find((m) => m.name === to);
+    if (target?.cloud && target.free_tier_trains && attachment) {
+      setNotice(
+        `${target.provider} never gets attachments. Remove the attachment, or choose another model.`,
+      );
+      return;
+    }
     if (target?.cloud && target.free_tier_trains && !isPublic) {
       setNotice(
         `${target.provider} only gets messages you mark "This contains nothing private". Tick it, or choose another model.`,
       );
       return;
     }
+    const frame = {
+      type: "send",
+      content: draft,
+      model: to || null,
+      conversation_id: conversationId,
+      // Anything attached is PRIVATE; the runtime enforces it too.
+      public: isPublic && !attachment,
+      history: onlyNew ? "new" : "full",
+    };
+    // Through the relay, the message and its attachment must fit one sealed envelope.
+    const sent =
+      attachment && remote ? fitAttachment(frame, attachment, REMOTE_FRAME_BYTES) : attachment;
+    if (attachment && !sent) {
+      setNotice("Your message leaves no room for the attachment. Shorten the message.");
+      return;
+    }
     setNotice(null);
     setOffer([]);
     sentModel.current = to;
     pending.current = draft;
+    pendingAttachment.current = attachment;
     setDraft("");
+    setAttachment(null);
     setReplying(true);
     setMessages((list) => [
       ...list,
@@ -705,6 +836,7 @@ export function Chat() {
         key: "pending-user",
         role: "user",
         content: draft,
+        attachment: sent,
         tool_calls: [],
         model: null,
         status: "complete",
@@ -713,19 +845,11 @@ export function Chat() {
     ]);
     try {
       const ws = await connect();
-      ws.send(
-        JSON.stringify({
-          type: "send",
-          content: draft,
-          model: to || null,
-          conversation_id: conversationId,
-          public: isPublic,
-          history: onlyNew ? "new" : "full",
-        }),
-      );
+      ws.send(JSON.stringify(sent ? { ...frame, attachment: sent } : frame));
     } catch {
       setMessages((list) => list.filter((m) => m.key !== "pending-user"));
       setDraft(pending.current);
+      setAttachment(pendingAttachment.current);
       setReplying(false);
       setNotice(
         remote
@@ -905,6 +1029,15 @@ export function Chat() {
             onlyNew={onlyNew}
             onOnlyNew={setOnlyNew}
             hasHistory={hasHistory}
+            attached={attachment !== null}
+            disabled={replying}
+          />
+        )}
+
+        {attachment && (
+          <AttachmentChip
+            attachment={attachment}
+            onRemove={() => setAttachment(null)}
             disabled={replying}
           />
         )}

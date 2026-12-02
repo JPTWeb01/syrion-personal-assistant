@@ -162,6 +162,40 @@
         "title": "ApproveResponse",
         "type": "object"
       },
+      "AttachmentResponse": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "job",
+              "jobs",
+              "guide",
+              "note"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trimmed": {
+            "title": "Trimmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "text",
+          "trimmed"
+        ],
+        "title": "AttachmentResponse",
+        "type": "object"
+      },
       "AuditEventResponse": {
         "properties": {
           "actor": {
@@ -1130,6 +1164,16 @@
       },
       "MessageResponse": {
         "properties": {
+          "attachment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "content": {
             "title": "Content",
             "type": "string"

@@ -343,6 +343,10 @@ class StoredMessage(Base):
         CheckConstraint(
             "(status = 'error') = (error_code IS NOT NULL)", name="ck_chat_messages_error_code"
         ),
+        CheckConstraint(
+            "attachment IS NULL OR (role = 'user' AND length(attachment) <= 100000)",
+            name="ck_chat_messages_attachment",
+        ),
         UniqueConstraint("conversation_id", "seq", name="uq_chat_messages_conversation_seq"),
     )
 
@@ -358,6 +362,8 @@ class StoredMessage(Base):
     status: Mapped[str] = mapped_column(String(16))
     error_code: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[int] = mapped_column(Integer)
+    # JSON {kind, title, text}: what the owner attached to this message (ADR-0032).
+    attachment: Mapped[str | None] = mapped_column(Text)
 
 
 CLOUD_TIERS = ("free",)  # a paid tier needs a new migration (ADR-0023)

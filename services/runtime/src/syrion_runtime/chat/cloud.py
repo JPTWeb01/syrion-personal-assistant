@@ -5,6 +5,9 @@ the Permission Gateway with every message that would leave the PC, and waits. Th
 card and approves it with a passkey, or discards it. Only then does the chat run the operation
 through the gateway, which consumes the approval once and sends the request once.
 
+A message with an attachment, or one sent with earlier messages that had one, is always PRIVATE
+whatever the owner ticked (ADR-0032), so a provider whose free tier trains on requests refuses it.
+
 Each attempt that reached the gateway's execution is written to the audit log as
 ``cloud.transmitted``: the provider, the model, the classification, token counts and how it ended,
 never the text.
@@ -22,6 +25,7 @@ from sqlalchemy import Engine
 
 from syrion_runtime.audit.chain import append_event
 from syrion_runtime.canonical import canonical_bytes
+from syrion_runtime.chat.attachments import Attachment
 from syrion_runtime.chat.context import REPLY_TOKENS, build_context
 from syrion_runtime.chat.store import Message
 from syrion_runtime.gateway import (
@@ -84,6 +88,7 @@ class CloudChat:
         classification: Classification,
         history_mode: HistoryMode,
         conversation_id: str | None,
+        attachment: Attachment | None = None,
     ) -> CloudProposal:
         """Make the approval card. Raises CloudRefused, or ProposalError from the gateway."""
         if not spec.cloud:
@@ -94,7 +99,10 @@ class CloudChat:
             )
         capped = dataclasses.replace(spec, num_ctx=min(spec.num_ctx, CLOUD_CONTEXT_TOKENS))
         earlier = history if history_mode == "full" else ()
-        messages, context_messages = build_context(earlier, new_message, capped)
+        attached = attachment is not None or any(m.attachment is not None for m in earlier)
+        if attached:
+            classification = "PRIVATE"  # attached data is never the owner's to call public
+        messages, context_messages = build_context(earlier, new_message, capped, attachment)
         while context_messages and _messages_bytes(messages) > MESSAGES_BUDGET_BYTES:
             messages = messages[1:]
             context_messages -= 1
@@ -130,7 +138,9 @@ class CloudChat:
         )
         if spec.free_tier_trains:
             risks += " On the free tier it may be read and used to improve the provider's products."
-        if classification == "PRIVATE":
+        if attached:
+            risks += " It includes attached data (from Job Finder or your vault), so it is PRIVATE."
+        elif classification == "PRIVATE":
             risks += " You have not marked it as containing nothing private."
         proposal = OperationProposal(
             agent_id=AGENT,

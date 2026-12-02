@@ -505,3 +505,28 @@ test("a used-up daily limit says so and offers other models", async ({ page }) =
   await expect(offer.getByRole("button", { name: `Try ${DEFAULT}` })).toBeVisible();
   expect(sent).toHaveLength(1); // nothing else was sent: the owner picks
 });
+
+test("a saved message shows what was attached, closed until opened", async ({ page }) => {
+  await signedIn(page, [SAVED]);
+  const [asked, answered] = DETAIL.messages;
+  const attachment = {
+    kind: "note",
+    title: "Plans/week.md",
+    text: "Monday: groceries",
+    trimmed: true,
+  };
+  // Registered last, so it answers instead of the plain conversation.
+  await page.route(`**/api/chat/conversations/${ID}`, (route) =>
+    route.fulfill({ json: { ...DETAIL, messages: [{ ...asked, attachment }, answered] } }),
+  );
+  await page.goto("/chat/");
+  await page.getByRole("button", { name: "Plan my week", exact: true }).click();
+  const summary = messages(page).getByText("Note: Plans/week.md");
+  await expect(summary).toBeVisible();
+  await expect(messages(page).getByText("Monday: groceries", { exact: true })).toBeHidden();
+  await summary.click();
+  await expect(messages(page).getByText("Monday: groceries", { exact: true })).toBeVisible();
+  await expect(messages(page).getByText("Shortened to fit.")).toBeVisible();
+  // Nothing is waiting to be attached to the next message.
+  await expect(page.getByRole("group", { name: "Attachment" })).toHaveCount(0);
+});

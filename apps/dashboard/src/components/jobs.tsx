@@ -4,6 +4,7 @@ import { BriefcaseBusiness, Check, Copy, ExternalLink, RefreshCw } from "lucide-
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { AskInChat } from "@/components/ask-in-chat";
 import { NoteCard } from "@/components/notes";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -19,6 +20,7 @@ import {
   type Match,
   type Report,
 } from "@/lib/jobs";
+import { guideAttachment, matchAttachment, TOP_COUNT, topAttachment } from "@/lib/attachment";
 import { ApiError } from "@/lib/errors";
 import {
   describeError,
@@ -369,6 +371,7 @@ function Results({ result, readAt }: { result: JobsResult; readAt: number }) {
           <label className="flex min-h-10 items-center gap-2">
             <input
               type="checkbox"
+              className="size-6 shrink-0"
               checked={eligibleOnly}
               onChange={(event) => setEligibleOnly(event.target.checked)}
             />
@@ -377,6 +380,7 @@ function Results({ result, readAt }: { result: JobsResult; readAt: number }) {
           <label className="flex min-h-10 items-center gap-2">
             <input
               type="checkbox"
+              className="size-6 shrink-0"
               checked={newOnly}
               onChange={(event) => setNewOnly(event.target.checked)}
             />
@@ -429,6 +433,12 @@ function BriefCard({ result, readAt }: { result: JobsResult; readAt: number }) {
             </li>
           ))}
         </ol>
+      )}
+      {top.length > 0 && (
+        <AskInChat
+          label={`Ask in Chat about the top ${Math.min(top.length, TOP_COUNT)}`}
+          attachment={() => topAttachment(result)}
+        />
       )}
       {!result.fetched && (
         <p className="rounded-md bg-warning p-3 text-sm text-warning-foreground">
@@ -505,6 +515,7 @@ function Guides({ guides }: { guides: Guide[] }) {
                 PC.
               </p>
             )}
+            <AskInChat attachment={() => guideAttachment(guide)} />
           </details>
         </Card>
       ))}
@@ -550,6 +561,9 @@ function MatchCard({ match }: { match: Match }) {
             Open the posting
           </a>
         )}
+        <div>
+          <AskInChat attachment={() => matchAttachment(match)} />
+        </div>
         {match.trimmed && (
           <p className="text-sm text-muted-foreground">
             Part of this match was too long to send to the phone. The whole match is on your PC.
