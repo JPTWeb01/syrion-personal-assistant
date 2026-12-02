@@ -117,6 +117,22 @@ Where these differ from the text above, these hold.
 - **For a cloud model** the dashboard doesn't search at all when the provider's free tier trains
   on requests; for Groq the passages go on the card and the request is PRIVATE.
 
+### Changed while building 6d-2
+- **A fourth switch, `jobs` (Job Finder)**, in the same card and `syrion search on jobs`. It needs
+  the `jobs` source on, like `vault` needs the vault source.
+- **What goes in:** Job Finder's 300 best matches (title, company, place, score and its reason,
+  why it fits, gaps, the company research and questions to ask), the newest report's lesson and
+  the study guides: what the Jobs page shows, through the same reader. Not the cover letters, and
+  never `profile.json` or `seen.json`.
+- **Read from the last fetched commit, never fetched.** Indexing runs no `git fetch` and makes no
+  network request; the commit moves when the owner reads Job Finder on the Jobs page (the approved
+  `jobfinder.read`). A pass re-reads Job Finder only when that commit changed.
+- **Checked at retrieval:** a Job Finder passage is used only while the source is on and the
+  clone is still recorded. Citations read `Job Finder › title at company` and the audit event
+  lists the items used (`match/<id>`, `lesson/<date>`, `guide/<project>`).
+- **Migration 0013** remakes the index tables so `jobs` is allowed. The index is a cache: it is
+  emptied and refilled by the next pass; the switches and the chat history are untouched.
+
 ### Parts
 | Part | What |
 |---|---|

@@ -82,6 +82,20 @@ def split_note(title: str, text: str) -> list[Passage]:
     return passages
 
 
+def split_text(heading: str, text: str) -> list[Passage]:
+    """Plain text under one heading (a Job Finder match), cut near TARGET. Lines starting with
+    "#" are kept as text: they come from job postings, not from the owner."""
+    clean_heading = clean_text(heading, HEADING_CHARS) or "Job Finder"
+    section = clean_text(text, MAX_PASSAGE * MAX_PASSAGES_PER_DOC, lines=True)
+    passages: list[Passage] = []
+    for piece in _pieces(section):
+        if piece:
+            passages.append(Passage(clean_heading, piece[:MAX_PASSAGE]))
+        if len(passages) >= MAX_PASSAGES_PER_DOC:
+            break
+    return passages
+
+
 def split_conversation(title: str, turns: list[tuple[str, str]]) -> list[Passage]:
     """A past conversation's passages: each owner message with the answer that followed."""
     heading = clean_text(title, HEADING_CHARS) or "Chat"

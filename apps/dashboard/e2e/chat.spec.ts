@@ -256,6 +256,12 @@ function replyWithSources(ws: WebSocketRoute, model: string, text: string) {
       sources: [
         { n: 1, source: "vault", path: "Recipes/Adobo.md", heading: "Recipes/Adobo.md › Adobo" },
         { n: 2, source: "chats", path: "c1", heading: "an earlier chat: Dinner" },
+        {
+          n: 3,
+          source: "jobs",
+          path: "match/m2",
+          heading: "Job Finder › Data engineer at Globex",
+        },
       ],
       search: null,
     }),
@@ -567,12 +573,13 @@ test("an answer from your data lists its sources, closed until opened", async ({
   await expect(page.getByLabel("Search my data")).toBeChecked();
   await page.getByLabel("Message", { exact: true }).fill("Which vinegar for adobo?");
   await page.keyboard.press("Enter");
-  const summary = messages(page).getByText("2 sources from your data");
+  const summary = messages(page).getByText("3 sources from your data");
   await expect(summary).toBeVisible();
   await expect(messages(page).getByText("[1] Note: Recipes/Adobo.md › Adobo")).toBeHidden();
   await summary.click();
   await expect(messages(page).getByText("[1] Note: Recipes/Adobo.md › Adobo")).toBeVisible();
   await expect(messages(page).getByText("[2] Past chat: an earlier chat: Dinner")).toBeVisible();
+  await expect(messages(page).getByText("[3] Job Finder › Data engineer at Globex")).toBeVisible();
   expect(sent[0]).toMatchObject({ search: true });
 });
 

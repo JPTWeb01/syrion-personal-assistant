@@ -295,6 +295,12 @@ function MessageView({ message }: { message: Shown }) {
   );
 }
 
+const SOURCE_LABELS: Record<Citation["source"], string> = {
+  vault: "Note: ",
+  chats: "Past chat: ",
+  jobs: "", // the heading starts with "Job Finder ›"
+};
+
 /** Where Chat search found what the reply used (ADR-0033): closed by default, paths only. */
 function SourcesView({ sources }: { sources: Citation[] }) {
   return (
@@ -305,7 +311,7 @@ function SourcesView({ sources }: { sources: Citation[] }) {
       <ol className="mt-1 space-y-0.5">
         {sources.map((source) => (
           <li key={source.n} className="break-words">
-            [{source.n}] {source.source === "chats" ? "Past chat: " : "Note: "}
+            [{source.n}] {SOURCE_LABELS[source.source]}
             {source.heading}
           </li>
         ))}

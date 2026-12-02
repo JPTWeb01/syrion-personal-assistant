@@ -31,6 +31,7 @@ def test_everything_starts_off(permission: ChatSearchPermission) -> None:
     assert [(s.switch.name, s.on) for s in permission.states()] == [
         ("vault", False),
         ("chats", False),
+        ("jobs", False),
         ("phone", False),
     ]
     assert permission.searchable(remote=False) == []
@@ -95,5 +96,17 @@ def test_a_phone_needs_the_phone_switch(permission: ChatSearchPermission) -> Non
 
 def test_unknown_switches_are_refused(permission: ChatSearchPermission) -> None:
     with pytest.raises(SourceError) as error:
-        permission.allowed("jobs")
+        permission.allowed("notes")
     assert error.value.code == "unknown_switch"
+
+
+def test_job_finder_needs_its_source_on(permission: ChatSearchPermission, sources: Sources) -> None:
+    assert permission.enable_at_pc("jobs")
+    assert permission.searchable(remote=False) == ["jobs"]
+    sources.disable("jobs", actor="owner")
+    assert not permission.allowed("jobs")
+    assert permission.searchable(remote=False) == []
+    permission.disable("jobs", actor="owner")
+    with pytest.raises(SourceError) as error:
+        permission.enable_at_pc("jobs")
+    assert error.value.code == "source_off"

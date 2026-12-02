@@ -126,7 +126,8 @@ export function ChatSearchSettings() {
         <div className="space-y-2 rounded-md border p-3 text-sm">
           <p>
             Index: {index.notes} {index.notes === 1 ? "note" : "notes"}, {index.chats}{" "}
-            {index.chats === 1 ? "chat" : "chats"}, {index.passages} passages ({size(index.bytes)}).
+            {index.chats === 1 ? "chat" : "chats"}, {index.jobs} Job Finder{" "}
+            {index.jobs === 1 ? "item" : "items"}, {index.passages} passages ({size(index.bytes)}).
             {index.running && " Indexing now…"}
           </p>
           <p className="text-muted-foreground">

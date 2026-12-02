@@ -178,7 +178,7 @@ source has its own switch.
   90 days), local index and embeddings, answers with sources, local model first
   - [x] 6d-1: the switches, the index over vault notes and past chats, search-then-answer in Chat
     with sources, the phone switch
-  - [ ] 6d-2: Job Finder's matches and guides in the index
+  - [x] 6d-2: Job Finder's matches, newest lesson and study guides in the index
 
 **Exit:** S-10 and S-14 pass on vault content; RAG answers cite their sources.
 

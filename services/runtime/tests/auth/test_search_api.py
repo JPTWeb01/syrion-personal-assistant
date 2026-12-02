@@ -70,7 +70,7 @@ def test_everything_is_off_until_the_owner_turns_it_on(
     api: TestClient, device: SoftAuthenticator
 ) -> None:
     status = _status(api)
-    assert _on(api) == {"vault": False, "chats": False, "phone": False}
+    assert _on(api) == {"vault": False, "chats": False, "jobs": False, "phone": False}
     assert status["index"]["passages"] == 0
     assert status["index"]["embedding_model"] == "nomic-embed-text"
 

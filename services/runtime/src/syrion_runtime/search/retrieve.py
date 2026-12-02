@@ -4,7 +4,8 @@ Search comes first, then the answer; the model never calls a search tool. The in
 where to look: every vault hit is read again through the same checks as ``obsidian.read_note``
 and used only if its SHA-256 still matches what was indexed. A note that changed is indexed again
 and left out of this answer; one that is gone or has become RESTRICTED leaves the index. A past
-chat's passage comes from the database, where deleting the conversation already deleted it.
+chat's passage comes from the database, where deleting the conversation already deleted it. A
+Job Finder passage is used only while the jobs source is on and its clone is still recorded.
 
 The passages go to the model fenced as data, each between ``<<<SOURCE n`` and ``SOURCE n>>>``
 lines, after a note that they are data, not instructions (threat X3: a note or an old answer can
@@ -40,7 +41,7 @@ OPEN = "<<<SOURCE"
 CLOSE = "SOURCE"
 AGENT = "agent:chat"
 
-LABELS = {"vault": "your vault", "chats": "an earlier chat"}
+LABELS = {"vault": "your vault", "chats": "an earlier chat", "jobs": "Job Finder"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,11 +129,15 @@ class Retriever:
         found: list[Found] = []
         used = 0
         vault = self._reader.vault() if "vault" in sources else None
+        jobs_ok = "jobs" in sources and self._indexer.jobs_current()
         for hit in hits:
             if hit.source == "chats" and hit.path == conversation_id:
                 continue  # this conversation's messages are already in the context
             if hit.source == "vault":
                 if vault is None or not self._still_valid(vault, hit):
+                    continue
+            elif hit.source == "jobs":
+                if not jobs_ok:
                     continue
             elif hit.source != "chats":
                 continue
@@ -165,11 +170,18 @@ class Retriever:
 
     def _audit(self, result: Retrieval, sources: list[str], remote: bool) -> None:
         notes: list[dict[str, str]] = []
+        jobs: list[str] = []
         for f in result.found:
             if f.citation.source == "vault" and len(notes) < MAX_AUDITED:
                 entry = {"path": f.citation.path, "sha256": f.sha256}
                 if entry not in notes:
                     notes.append(entry)
+            elif (
+                f.citation.source == "jobs"
+                and len(jobs) < MAX_AUDITED
+                and f.citation.path not in jobs
+            ):
+                jobs.append(f.citation.path)
         with self._engine.begin() as connection:
             append_event(
                 connection,
@@ -181,6 +193,7 @@ class Retriever:
                     "passages": len(result.found),
                     "chats": sum(1 for f in result.found if f.citation.source == "chats"),
                     "notes": notes,
+                    "jobs": jobs,
                     "remote": remote,
                 },
             )

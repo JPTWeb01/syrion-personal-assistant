@@ -12,6 +12,7 @@ from sqlalchemy import Engine
 from syrion_runtime.chat.store import ChatStore
 from syrion_runtime.search.index import SearchIndex
 from syrion_runtime.search.indexer import Activity, Embedder, Indexer, VaultReader
+from syrion_runtime.search.jobs import JobsSource
 from syrion_runtime.search.permission import ChatSearchPermission
 from syrion_runtime.sources import Sources
 from syrion_runtime.tools.paths import PathPolicy
@@ -113,7 +114,7 @@ def make_indexer(
     embeddings: FakeEmbeddings,
     clock: Clock,
 ) -> Callable[..., Indexer]:
-    def make(*, stopped: bool = False) -> Indexer:
+    def make(*, stopped: bool = False, jobs: JobsSource | None = None) -> Indexer:
         return Indexer(
             engine=engine,
             index=SearchIndex(engine, clock=clock.ts),
@@ -123,6 +124,7 @@ def make_indexer(
             embedder=Embedder(embeddings, "nomic-embed-text"),
             stopped=lambda: stopped,
             activity=Activity(),
+            jobs=jobs,
             clock=clock.ts,
         )
 

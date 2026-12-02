@@ -398,7 +398,8 @@
           "source": {
             "enum": [
               "vault",
-              "chats"
+              "chats",
+              "jobs"
             ],
             "title": "Source",
             "type": "string"
@@ -1122,6 +1123,10 @@
             "title": "Full",
             "type": "boolean"
           },
+          "jobs": {
+            "title": "Jobs",
+            "type": "integer"
+          },
           "last_pass": {
             "anyOf": [
               {
@@ -1149,6 +1154,7 @@
         "required": [
           "notes",
           "chats",
+          "jobs",
           "passages",
           "embedded",
           "bytes",
@@ -2070,6 +2076,7 @@
             "enum": [
               "vault",
               "chats",
+              "jobs",
               "phone"
             ],
             "title": "Name",
