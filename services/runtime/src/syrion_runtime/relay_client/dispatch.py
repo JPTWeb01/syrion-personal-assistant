@@ -15,6 +15,7 @@ Each request carries an ``rid`` the answer repeats:
   jobs.cancel                               discard this phone's waiting card
   jobs.state                                how the read is going; runs it once approved
   jobs.page {page}                          one page of the finished read's matches
+  jobs.guide {page}                         one page of its study guides (8a-2a)
   jobs.done                                 the phone has every page; the PC forgets them
 
 and ``chat {frame}`` drives a chat exactly like the dashboard's WebSocket: the same frames, the same
@@ -365,6 +366,9 @@ class Dispatcher:
     def _jobs_page(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
         return self._jobs_or_refuse().page(device, message.get("page"))
 
+    def _jobs_guide(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._jobs_or_refuse().guide(device, message.get("page"))
+
     def _jobs_done(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
         return self._jobs_or_refuse().done(device)
 
@@ -396,5 +400,6 @@ class Dispatcher:
         "jobs.cancel": _jobs_cancel,
         "jobs.state": _jobs_state,
         "jobs.page": _jobs_page,
+        "jobs.guide": _jobs_guide,
         "jobs.done": _jobs_done,
     }

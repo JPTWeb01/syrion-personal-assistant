@@ -75,6 +75,24 @@ const RESULT: JobsResult = {
   committed: "2026-12-01T11:04:00+00:00",
   skipped: 0,
   brief: { date: "2026-12-01", new: 2, top: ["a", "b"] },
+  report: {
+    date: "2026-12-01",
+    lesson: {
+      topic: "PDF export (pamangan.com)",
+      text: "The frontend uses @react-pdf/renderer.\n\n• Why it matters: printable meal plans.",
+    },
+    search: "Searched beyond the fixed searches.\nLLM developer · 20",
+  },
+  guides: [
+    {
+      project: "devquiz",
+      note: "Written by the project study agent on 2026-11-24. AI can be wrong.",
+      sections: [
+        { title: "What it is", text: "DevQuiz is a FastAPI backend." },
+        { title: "Tech and why it's used", text: "Tech · Its job\nFastAPI · The API" },
+      ],
+    },
+  ],
   matches: [
     match("a", {
       title: "Senior Python Developer",
@@ -184,6 +202,20 @@ test("loading asks for approval, then shows the brief and every match", async ({
   await expect(posting).toHaveAttribute("href", "https://jobs.example/a");
   await expect(posting).toHaveAttribute("target", "_blank");
   await expect(posting).toHaveAttribute("rel", /noopener/);
+
+  // The newest report's lesson, how the search went, and the study guides, all as text (8a-2a).
+  const lesson = page.getByRole("region", { name: /Today's lesson/ });
+  await expect(lesson.getByText("PDF export (pamangan.com)")).toBeVisible();
+  await expect(lesson.getByText("printable meal plans", { exact: false })).toBeVisible();
+  await expect(lesson.getByText("It can be wrong")).toBeVisible();
+  await expect(lesson.getByText("LLM developer · 20", { exact: false })).toBeHidden();
+  await lesson.getByText("How the search went").click();
+  await expect(lesson.getByText("LLM developer · 20", { exact: false })).toBeVisible();
+  const guides = page.getByRole("region", { name: "Study guides" });
+  await expect(guides.getByText("DevQuiz is a FastAPI backend.")).toBeHidden();
+  await guides.getByText("devquiz", { exact: true }).click();
+  await expect(guides.getByText("DevQuiz is a FastAPI backend.")).toBeVisible();
+  await expect(guides.getByRole("heading", { name: "Tech and why it's used" })).toBeVisible();
 
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

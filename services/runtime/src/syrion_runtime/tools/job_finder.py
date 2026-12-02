@@ -8,7 +8,8 @@ owner records the local clone at the PC with ``syrion jobs set PATH``. One R0 to
    updates only git's own copy of the remote; the files in the folder, the checked-out branch and
    the index are never touched. If the fetch fails (offline, sign-in expired, timeout), the read
    carries on from the last fetched copy and says so.
-2. ``git cat-file`` reads ``data/matches.json`` from that commit. ``profile.json`` and
+2. ``git cat-file`` reads ``data/matches.json`` from that commit, and with it the newest daily
+   report and the study guides (``job_finder_docs``, part 8a-2a). ``profile.json`` and
    ``seen.json`` are never read.
 
 Git runs without a shell, with a timeout, with hooks and fsmonitor switched off, without a console
@@ -29,7 +30,6 @@ import re
 import shutil
 import subprocess
 import sys
-import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -42,7 +42,18 @@ from syrion_runtime.gateway import OperationFields, OperationRequest, RiskTier, 
 from syrion_runtime.sources import Sources
 from syrion_runtime.storage.models import RuntimeMeta
 from syrion_runtime.tools import fs
+from syrion_runtime.tools.job_finder_docs import (
+    GUIDE_NAME,
+    GUIDES_DIR,
+    MAX_DOC_BYTES,
+    MAX_GUIDES,
+    REPORT_NAME,
+    REPORTS_DIR,
+    parse_guide,
+    parse_report,
+)
 from syrion_runtime.tools.paths import FileRefused
+from syrion_runtime.tools.untrusted import clean_text
 
 TOOL = "jobfinder.read"
 SOURCE = "jobs"
@@ -69,8 +80,6 @@ _GIT_FLAGS = (
     "-c",
     "submodule.recurse=false",
 )
-# Same characters as the approval card refuses, plus every other format character (category Cf).
-_DECEPTIVE = re.compile("[؜​‌‎‏‪-‮⁠⁦-⁩﻿]")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 _SHA1 = re.compile(r"^[0-9a-f]{40}$")
 
@@ -240,22 +249,6 @@ class JobFinderStore:
 
 
 # -- cleaning untrusted text ------------------------------------------------------------------
-
-
-def clean_text(value: object, limit: int, *, lines: bool = False) -> str:
-    """Plain text from untrusted data: no invisible, bidi or control characters, at most limit."""
-    if not isinstance(value, str):
-        return ""
-    text = value.encode("utf-8", "replace").decode("utf-8")  # lone surrogates become "?"
-    text = _DECEPTIVE.sub("", text)
-    keep = "\n" if lines else ""
-    text = "".join(
-        c
-        for c in text
-        if c in keep or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn")
-    )
-    text = text.strip()
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 def _texts(value: object, count: int, limit: int) -> list[str]:
@@ -446,7 +439,57 @@ class JobFinderReader:
             "matches": matches,
             "skipped": skipped,
             "brief": brief(matches),
+            "report": self._report(repo, sha),
+            "guides": self._guides(repo, sha),
         }
+
+    def _listing(self, repo: str, sha: str, folder: str) -> list[tuple[str, int]]:
+        """The files directly in ``folder`` at the commit, with their sizes; empty if none."""
+        try:
+            out = self.git(repo, ["ls-tree", "-l", "-z", sha, f"{folder}/"], GIT_TIMEOUT_S)
+        except GitError:
+            return []
+        files = []
+        for entry in out.decode("utf-8", "replace").split("\0"):
+            info, _, path = entry.partition("\t")
+            parts = info.split()
+            if len(parts) == 4 and parts[1] == "blob" and parts[3].isdigit():
+                files.append((path, int(parts[3])))
+        return files
+
+    def _blob(self, repo: str, sha: str, path: str) -> bytes | None:
+        try:
+            return self.git(repo, ["cat-file", "blob", f"{sha}:{path}"], GIT_TIMEOUT_S)
+        except GitError:
+            return None
+
+    def _report(self, repo: str, sha: str) -> dict[str, Any] | None:
+        """The newest daily report's lesson and search summary; None without one."""
+        reports = sorted(
+            (found.group(1), path, size)
+            for path, size in self._listing(repo, sha, REPORTS_DIR)
+            if (found := REPORT_NAME.match(path))
+        )
+        if not reports:
+            return None
+        date, path, size = reports[-1]
+        data = self._blob(repo, sha, path) if size <= MAX_DOC_BYTES else None
+        return parse_report(data, date) if data is not None else None
+
+    def _guides(self, repo: str, sha: str) -> list[dict[str, Any]]:
+        """Each project's study guide, by name. README.md is the folder's own note."""
+        guides: list[dict[str, Any]] = []
+        for path, size in sorted(self._listing(repo, sha, GUIDES_DIR)):
+            if len(guides) == MAX_GUIDES:
+                break
+            found = GUIDE_NAME.match(path)
+            if found is None or found.group(1).casefold() == "readme" or size > MAX_DOC_BYTES:
+                continue
+            data = self._blob(repo, sha, path)
+            guide = parse_guide(data, found.group(1)) if data is not None else None
+            if guide is not None:
+                guides.append(guide)
+        return guides
 
 
 def job_finder_tools(

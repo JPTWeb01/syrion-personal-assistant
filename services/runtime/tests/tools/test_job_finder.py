@@ -27,10 +27,10 @@ from syrion_runtime.tools.job_finder import (
     JobRefused,
     brief,
     clean_match,
-    clean_text,
     job_finder_tools,
     parse_matches,
 )
+from syrion_runtime.tools.untrusted import clean_text
 from tests.gateway.support import FakeClock, FakeVerifier, evidence_for
 
 from .jobfinder_support import JobFinderRepo, git, jobrepo, local_git, match
@@ -197,7 +197,9 @@ def test_profile_and_seen_are_never_read(clone: Path) -> None:
     text = json.dumps(calls)
     assert "profile.json" not in text
     assert "seen.json" not in text
-    assert {args[0] for args in calls} == {"fetch", "rev-parse", "show", "cat-file"}
+    assert {args[0] for args in calls} == {"fetch", "rev-parse", "show", "cat-file", "ls-tree"}
+    # Only reports/ and guides/ are listed, and only from the fetched commit.
+    assert [args[-1] for args in calls if args[0] == "ls-tree"] == ["reports/", "guides/"]
 
 
 def test_git_problems_become_short_codes() -> None:

@@ -5,13 +5,14 @@
  * `read` asks the PC for a card; the phone approves it with its own passkey like any other card.
  * The PC runs the read on its own once approved, and this socket asks how it is going every two
  * seconds. When it is ready the matches arrive in pages that each fit one sealed message, are put
- * back together here, and the PC is told to forget them. Nothing is saved in the browser.
+ * back together here, followed by the study guides' pages (8a-2a), and the PC is told to forget
+ * them. Nothing is saved in the browser.
  *
  * Meanwhile it sends the page `progress` frames, which the PC's own socket never sends: the PC
  * reads in a second or two, but the phone's pages take a round trip each through the relay.
  */
 import { ApiError } from "@/lib/errors";
-import type { JobsResult, Match } from "@/lib/jobs";
+import type { Guide, JobsResult, Match } from "@/lib/jobs";
 import type { RelayLink } from "@/lib/relay/link";
 
 const WATCH_MS = 2_000;
@@ -21,7 +22,10 @@ type State =
   | { state: "none" }
   | { state: "waiting" | "loading"; approval_id: string }
   | { state: "ended" | "refused"; code: string }
-  | ({ state: "ready"; pages: number; total: number } & Omit<JobsResult, "matches">);
+  | ({ state: "ready"; pages: number; guide_pages?: number; total: number } & Omit<
+      JobsResult,
+      "matches" | "guides"
+    >);
 
 export class RelayJobsSocket {
   static readonly OPEN = 1;
@@ -142,26 +146,36 @@ export class RelayJobsSocket {
     mine: number,
   ) {
     const { pages, total } = ready;
+    const guidePages = ready.guide_pages ?? 0; // an older PC sends no guides
+    const all = pages + guidePages;
     const parts: Match[][] = new Array<Match[]>(pages);
+    const guideParts: Guide[][] = new Array<Guide[]>(guidePages);
     let next = 0;
     let loaded = 0;
     const progress = () => {
-      if (mine === this.watching) this.emit({ type: "progress", loaded, pages });
+      if (mine === this.watching) this.emit({ type: "progress", loaded, pages: all });
     };
     progress();
     const worker = async () => {
-      while (next < pages) {
+      while (next < all) {
         const number = next++;
-        const page = await this.link.request<{ page: number; matches: Match[] }>("jobs.page", {
-          page: number,
-        });
-        parts[number] = page.matches;
+        if (number < pages) {
+          const page = await this.link.request<{ page: number; matches: Match[] }>("jobs.page", {
+            page: number,
+          });
+          parts[number] = page.matches;
+        } else {
+          const page = await this.link.request<{ page: number; guides: Guide[] }>("jobs.guide", {
+            page: number - pages,
+          });
+          guideParts[number - pages] = page.guides;
+        }
         loaded += 1;
         progress();
       }
     };
     try {
-      await Promise.all(Array.from({ length: Math.min(PAGES_AT_ONCE, pages) }, worker));
+      await Promise.all(Array.from({ length: Math.min(PAGES_AT_ONCE, all) }, worker));
     } catch (error) {
       if (mine === this.watching) this.refused(error);
       return;
@@ -180,6 +194,8 @@ export class RelayJobsSocket {
       committed: ready.committed,
       skipped: ready.skipped,
       brief: ready.brief,
+      report: ready.report ?? null,
+      guides: guideParts.flat(),
       matches,
     };
     this.emit({ type: "result", approval_id: approvalId, tool: "jobfinder.read", result });

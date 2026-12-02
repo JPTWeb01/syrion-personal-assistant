@@ -49,6 +49,8 @@ export type FakeJobs = {
   enabled: boolean;
   header: Record<string, unknown>;
   pages: Record<string, unknown>[][];
+  /** The study guides' pages (8a-2a); absent, as from a PC that predates them. */
+  guides?: Record<string, unknown>[][];
 };
 
 export class FakeRelay {
@@ -451,7 +453,8 @@ export class FakeRelay {
         }
         if (state === "ready") {
           const total = jobs.pages.reduce((sum, page) => sum + page.length, 0);
-          return ok({ state, ...jobs.header, total, pages: jobs.pages.length });
+          const guides = jobs.guides ? { guide_pages: jobs.guides.length } : {};
+          return ok({ state, ...jobs.header, total, pages: jobs.pages.length, ...guides });
         }
         return ok({ state: "none" });
       }
@@ -459,6 +462,11 @@ export class FakeRelay {
         const page = jobs.pages[Number(message.page)];
         if (this.jobsState !== "ready") return refuse("not_ready");
         return page ? ok({ page: message.page, matches: page }) : refuse("bad_page");
+      }
+      case "jobs.guide": {
+        const page = jobs.guides?.[Number(message.page)];
+        if (this.jobsState !== "ready") return refuse("not_ready");
+        return page ? ok({ page: message.page, guides: page }) : refuse("bad_page");
       }
       case "jobs.done":
         this.jobsState = "none";

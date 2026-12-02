@@ -14,8 +14,10 @@ import {
   rememberJobs,
   topMatches,
   useLastJobs,
+  type Guide,
   type JobsResult,
   type Match,
+  type Report,
 } from "@/lib/jobs";
 import { ApiError } from "@/lib/errors";
 import {
@@ -311,6 +313,7 @@ function Results({ result, readAt }: { result: JobsResult; readAt: number }) {
   return (
     <div className="space-y-6">
       <BriefCard result={result} readAt={readAt} />
+      {result.report && <ReportCard report={result.report} />}
 
       <section aria-labelledby="all-matches" className="space-y-3">
         <h2 id="all-matches" className="text-lg font-semibold">
@@ -396,6 +399,8 @@ function Results({ result, readAt }: { result: JobsResult; readAt: number }) {
           </Button>
         )}
       </section>
+
+      {result.guides && result.guides.length > 0 && <Guides guides={result.guides} />}
     </div>
   );
 }
@@ -437,6 +442,73 @@ function BriefCard({ result, readAt }: { result: JobsResult; readAt: number }) {
         {result.skipped > 0 && ` ${result.skipped} unreadable entries were skipped.`}
       </CardDescription>
     </Card>
+  );
+}
+
+const AI_WROTE =
+  "Written by Job Finder's AI from your code and job postings. It can be wrong: check it before you rely on it.";
+
+/** The newest daily report's lesson and how the search went (8a-2a). Plain text only. */
+function ReportCard({ report }: { report: Report }) {
+  return (
+    <Card role="region" className="space-y-3" aria-labelledby="jobs-lesson">
+      <CardTitle id="jobs-lesson">
+        {report.lesson ? "Today's lesson" : "How the search went"}
+        {report.lesson?.topic && (
+          <span className="font-normal text-muted-foreground">: {report.lesson.topic}</span>
+        )}
+      </CardTitle>
+      {report.lesson && <p className="text-sm whitespace-pre-line">{report.lesson.text}</p>}
+      {report.search &&
+        (report.lesson ? (
+          <details className="space-y-2">
+            <summary className="cursor-pointer text-sm font-medium">How the search went</summary>
+            <p className="text-sm whitespace-pre-line">{report.search}</p>
+          </details>
+        ) : (
+          <p className="text-sm whitespace-pre-line">{report.search}</p>
+        ))}
+      {report.trimmed && (
+        <p className="text-sm text-muted-foreground">
+          Part of this report was too long to send to the phone. The whole report is on your PC.
+        </p>
+      )}
+      <CardDescription>
+        From Job Finder&apos;s report of {report.date}. {AI_WROTE}
+      </CardDescription>
+    </Card>
+  );
+}
+
+/** Job Finder's study guides on the owner's projects (8a-2a). Plain text only. */
+function Guides({ guides }: { guides: Guide[] }) {
+  return (
+    <section aria-labelledby="study-guides" className="space-y-3">
+      <h2 id="study-guides" className="text-lg font-semibold">
+        Study guides
+      </h2>
+      <p className="text-sm text-muted-foreground">{AI_WROTE}</p>
+      {guides.map((guide) => (
+        <Card key={guide.project} className="space-y-2">
+          <details className="space-y-3">
+            <summary className="cursor-pointer font-medium break-words">{guide.project}</summary>
+            {guide.note && <p className="text-sm text-muted-foreground">{guide.note}</p>}
+            {guide.sections.map((section, index) => (
+              <div key={`${index}-${section.title}`} className="space-y-1">
+                <h3 className="text-sm font-semibold">{section.title}</h3>
+                <p className="text-sm whitespace-pre-line">{section.text}</p>
+              </div>
+            ))}
+            {guide.trimmed && (
+              <p className="text-sm text-muted-foreground">
+                The rest of this guide was too long to send to the phone. The whole guide is on your
+                PC.
+              </p>
+            )}
+          </details>
+        </Card>
+      ))}
+    </section>
   );
 }
 

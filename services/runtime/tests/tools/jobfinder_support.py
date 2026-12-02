@@ -63,9 +63,15 @@ class JobFinderRepo:
         (self.writer / "data").mkdir()
         (self.writer / "data" / "profile.json").write_text('{"name": "private"}', "utf-8")
 
-    def push(self, matches: Any, message: str = "daily run") -> str:
+    def push(
+        self, matches: Any, message: str = "daily run", files: dict[str, bytes] | None = None
+    ) -> str:
         data = matches if isinstance(matches, bytes) else json.dumps(matches).encode()
         (self.writer / "data" / "matches.json").write_bytes(data)
+        for name, content in (files or {}).items():  # reports/ and guides/, as Job Finder writes
+            path = self.writer / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
         git(self.writer, "add", "-A")
         git(self.writer, "commit", "--quiet", "--allow-empty", "-m", message)
         git(self.writer, "push", "--quiet", "origin", "HEAD:main")
