@@ -25,10 +25,10 @@ message and given to the model fenced as data, not instructions. With one, a clo
 always PRIVATE.
 
 Chat search (ADR-0033): unless the owner unticks "Search my data", a send first searches the
-sources Settings allows (the vault, past chats; from a phone only with the phone switch) and
-gives the model what it found, fenced as data. ``started`` says where the passages came from, or
-why nothing was searched, and the answer is stored with those citations, never the passages'
-text. With passages, a cloud request is always PRIVATE.
+sources Settings allows (the vault, past chats, Job Finder; from a phone only with the phone
+switch) and gives the model what it found, fenced as data. ``started`` says where the passages
+came from, or why nothing was searched, and the answer is stored with those citations, never the
+passages' text. With passages, a cloud request is always PRIVATE.
 
 Protocol, one JSON object per text frame:
   client  {"type": "send", "content": str, "model": str | null, "conversation_id": str | null,
@@ -118,7 +118,7 @@ class AttachmentResponse(BaseModel):
 
 class CitationResponse(BaseModel):
     n: int
-    source: Literal["vault", "chats"]
+    source: Literal["vault", "chats", "jobs"]
     path: str
     heading: str
 
@@ -175,7 +175,7 @@ def _message(m: Message) -> MessageResponse:
         error_code=m.error_code,
         created_at=m.created_at,
         attachment=_attachment(m.attachment),
-        sources=[_source(c) for c in m.sources if c.source in ("vault", "chats")],
+        sources=[_source(c) for c in m.sources if c.source in ("vault", "chats", "jobs")],
     )
 
 

@@ -881,7 +881,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "vault" | "chats";
+            source: "vault" | "chats" | "jobs";
         };
         /** CloudLimits */
         CloudLimits: {
@@ -1143,6 +1143,8 @@ export interface components {
             error: string | null;
             /** Full */
             full: boolean;
+            /** Jobs */
+            jobs: number;
             /** Last Pass */
             last_pass: number | null;
             /** Notes */
@@ -1436,7 +1438,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "vault" | "chats" | "phone";
+            name: "vault" | "chats" | "jobs" | "phone";
             /** On */
             on: boolean;
             /** Until */

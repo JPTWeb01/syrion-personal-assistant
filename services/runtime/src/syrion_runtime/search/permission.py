@@ -1,16 +1,16 @@
 """The standing permission for Chat search (ADR-0033): which sources Chat may search, for 90 days.
 
 Each switch is one ``runtime_meta`` row, ``chatsearch.<name>``, holding ``on:<id>:<until>`` or
-``off:<id>``; no row means off. ``vault`` and ``chats`` say which index Chat may search; ``phone``
-whether it may also search when the owner asks from a paired phone.
+``off:<id>``; no row means off. ``vault``, ``chats`` and ``jobs`` say which index Chat may search;
+``phone`` whether it may also search when the owner asks from a paired phone.
 
 Turning one on needs a fresh passkey assertion on the PC over a challenge naming the switch and its
 current state, like a source switch (ADR-0029), so an old assertion can't turn it on again. The
 dashboard's Settings is on the PC only; ``syrion search on`` at the PC's command line may do it
 too. It lasts 90 days. Turning it off is always allowed. Every change is audited.
 
-The vault's switch also needs the vault source to be on: switching the source off stops Chat from
-searching the vault at once, and the index forgets it.
+The vault's and Job Finder's switches also need their source to be on: switching the source off
+stops Chat from searching it at once, and the index forgets it.
 """
 
 from __future__ import annotations
@@ -29,8 +29,9 @@ from syrion_runtime.gateway.errors import ApprovalError
 from syrion_runtime.sources import OWNER, AssertionVerifier, SourceError, Sources
 from syrion_runtime.storage.models import RuntimeMeta
 
-SearchName = Literal["vault", "chats", "phone"]
-INDEXED: tuple[str, ...] = ("vault", "chats")  # what goes in the index
+SearchName = Literal["vault", "chats", "jobs", "phone"]
+INDEXED: tuple[str, ...] = ("vault", "chats", "jobs")  # what goes in the index
+NEEDS_SOURCE = ("vault", "jobs")  # switches that need the source of the same name on
 ENABLE_TYPE = "syrion.chatsearch.enable"
 LASTS = timedelta(days=90)
 
@@ -47,6 +48,11 @@ SWITCHES: dict[str, SearchSwitch] = {
     for s in (
         SearchSwitch("vault", "Vault notes", "Chat may search your notes to answer you"),
         SearchSwitch("chats", "Past chats", "Chat may search your earlier conversations"),
+        SearchSwitch(
+            "jobs",
+            "Job Finder",
+            "Chat may search Job Finder's matches, newest lesson and study guides",
+        ),
         SearchSwitch(
             "phone",
             "Also from my phone",
@@ -115,7 +121,7 @@ class ChatSearchPermission:
     def _state(self, connection: Connection, name: str) -> SwitchState:
         until = _until(self._read(connection, name))
         live = until is not None and until > self._ts()
-        if live and name == "vault" and not self._sources.enabled_in(connection, "vault"):
+        if live and name in NEEDS_SOURCE and not self._sources.enabled_in(connection, name):
             live = False
         expired = until is not None and until <= self._ts()
         return SwitchState(SWITCHES[name], live, until if live else None, expired)
@@ -175,8 +181,8 @@ class ChatSearchPermission:
     def _check_can_enable(self, connection: Connection, name: str) -> str:
         if self._state(connection, name).on:
             raise SourceError("already_on", "this switch is already on")
-        if name == "vault" and not self._sources.enabled_in(connection, "vault"):
-            raise SourceError("source_off", "switch the vault source on first")
+        if name in NEEDS_SOURCE and not self._sources.enabled_in(connection, name):
+            raise SourceError("source_off", f"switch the {name} source on first")
         return self._read(connection, name) or "none"
 
     def enable_options(self, name: str) -> str:

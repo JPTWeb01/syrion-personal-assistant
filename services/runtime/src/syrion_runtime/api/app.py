@@ -158,6 +158,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             stops=app.state.stops,
             provider=app.state.local_ai.ollama,
             embed_model=settings.search_embed_model,
+            jobfinder=jobfinder,
         )
         app.state.search = search
         app.state.retriever = search.retriever

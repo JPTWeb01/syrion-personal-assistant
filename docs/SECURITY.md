@@ -518,6 +518,9 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   `chat.searched` audit event records the paths and hashes used, never the question or the text.
   The index lives in `syrion.db`, is capped at 20,000 passages and 200 MB, and is deleted under
   `secure_delete` when its switch goes off.
+- Job Finder in Chat search (6d-2) is read from the clone's last fetched commit with the same
+  reader and field cleaning as the Jobs page, never fetched by the indexer, never `profile.json`
+  or `seen.json`, and used only while the `jobs` source is on. It is PRIVATE like every passage.
 
 ## 14. Supply chain and development
 
