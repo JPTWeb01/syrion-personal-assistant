@@ -364,14 +364,17 @@ def test_closing_the_chat_stops_the_reply(signed_in: TestClient, ollama: FakeOll
         _send(ws, "Hello")
         started = ws.receive_json()
         assert ws.receive_json()["content"] == "Half"
+        # Close from inside the block: leaving it cancels the server task right after the close,
+        # which on a slow runner can come before the stopped reply is saved.
+        ws.close()
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            _, messages = _store(signed_in).get(started["conversation_id"])
+            if len(messages) == 2:
+                break
+            time.sleep(0.05)
     pause.set()
     assert ollama.finished.wait(5)
-    deadline = time.monotonic() + 10  # slow CI runners take longer to save the stopped reply
-    while time.monotonic() < deadline:
-        _, messages = _store(signed_in).get(started["conversation_id"])
-        if len(messages) == 2:
-            break
-        time.sleep(0.05)
     assert (messages[-1].content, messages[-1].status) == ("Half", "stopped")
 
 
