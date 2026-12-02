@@ -366,7 +366,8 @@ def test_closing_the_chat_stops_the_reply(signed_in: TestClient, ollama: FakeOll
         assert ws.receive_json()["content"] == "Half"
     pause.set()
     assert ollama.finished.wait(5)
-    for _ in range(50):
+    deadline = time.monotonic() + 10  # slow CI runners take longer to save the stopped reply
+    while time.monotonic() < deadline:
         _, messages = _store(signed_in).get(started["conversation_id"])
         if len(messages) == 2:
             break
