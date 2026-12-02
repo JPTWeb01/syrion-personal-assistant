@@ -34,3 +34,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0027](0027-relay-deploy-and-site-integrity.md) | Deploy the relay by hand from main, check the served site against the GitHub release, and keep high-risk approvals on the PC | Accepted |
 | [0028](0028-no-packaged-client-for-remote-approvals.md) | Keep the browser-served remote dashboard; no packaged client for remote high-risk approvals yet | Accepted |
 | [0029](0029-obsidian-vault-and-note-tools.md) | The Obsidian vault is the source of truth, read through a notes agent, with switches for each source | Accepted |
+| [0030](0030-note-writes-backups-and-pc-only-approval.md) | Notes are created, edited and moved by approved exact text, backed up outside the vault, and approved only on the PC | Accepted |

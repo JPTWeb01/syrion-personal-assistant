@@ -172,6 +172,16 @@ memory or results unless that transfer is itself an approved operation.
   switched-off source with `source_off`. Links and embeds inside a note are never followed. The
   notes agent (`agent_id: notes`) proposes them in-process for the dashboard's Notes page over a
   same-origin, session-checked WebSocket, and sends each result only to the page that asked.
+- **Note writes (Phase 6b, ADR-0030):** `obsidian.create_note`, `obsidian.edit_note` and
+  `obsidian.move_note` are R1, reversible and `local_only`: the relay refuses to approve them from a
+  phone, even with remote high-risk approvals on. The approved params are the exact text, or the
+  old and new pieces plus the SHA-256 of the note as read; an edit whose note changed meanwhile is
+  refused (`changed`). None of them overwrites a file, writes into a hidden or RESTRICTED folder,
+  touches a RESTRICTED note, or writes text that would make a note RESTRICTED (a secret or a
+  `classification: restricted` line). An edit first copies the note to `<data dir>
+ote-backups`,
+  outside the vault, kept 30 days; `syrion notes restore` works at the PC only, checks the backup's
+  hash, backs up what it replaces and is audited as `note.restored`.
 - **Source switches (ADR-0029):** Settings → Sources and `syrion sources` turn the vault, Groq or
   Gemini off at once. Turning one on from the dashboard needs a fresh PC passkey assertion over a
   challenge naming the source and its state, and is refused during an emergency stop. A switch

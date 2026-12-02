@@ -38,6 +38,8 @@ FileCode = Literal[
     "not_a_directory",
     "too_large",
     "not_text",
+    "exists",
+    "changed",
     "io_error",
 ]
 

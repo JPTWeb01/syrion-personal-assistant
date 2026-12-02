@@ -98,6 +98,80 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function textParam(params: Approval["params"], key: string): string | null {
+  const value = (params as Record<string, unknown>)[key];
+  return typeof value === "string" ? value : null;
+}
+
+function editsParam(params: Approval["params"]): { old: string; new: string }[] {
+  const value = (params as Record<string, unknown>).edits;
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (edit): edit is { old: string; new: string } =>
+      typeof edit === "object" &&
+      edit !== null &&
+      typeof (edit as Record<string, unknown>).old === "string" &&
+      typeof (edit as Record<string, unknown>).new === "string",
+  );
+}
+
+const PREVIEW_TEXT =
+  "max-h-64 overflow-auto rounded-sm bg-muted p-2 font-mono text-xs break-words whitespace-pre-wrap";
+
+/**
+ * What a note write puts in the vault, shown from the hashed parameters before anyone approves
+ * (ADR-0030). Plain text only: a note's words are data, never markup (S-10).
+ */
+export function NoteWritePreview({ approval }: { approval: Approval }) {
+  const { tool, params } = approval;
+  if (tool === "obsidian.create_note") {
+    const text = textParam(params, "text");
+    if (text === null) return null;
+    return (
+      <div className="space-y-1 text-sm">
+        <p className="font-medium">The new note will contain:</p>
+        <pre className={PREVIEW_TEXT}>{text || "(empty)"}</pre>
+      </div>
+    );
+  }
+  if (tool === "obsidian.move_note") {
+    const to = textParam(params, "to");
+    if (to === null) return null;
+    return (
+      <p className="text-sm">
+        Moves to <code className="font-mono break-all">{to}</code>
+      </p>
+    );
+  }
+  if (tool !== "obsidian.edit_note") return null;
+  const edits = editsParam(params);
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="font-medium">
+        {edits.length === 1 ? "1 change" : `${edits.length} changes`}, applied together:
+      </p>
+      <ol className="space-y-2">
+        {edits.map((edit, index) => (
+          <li key={index} className="space-y-1">
+            {edit.old && (
+              <div className="border-l-4 border-danger pl-2">
+                <span className="text-xs font-medium text-muted-foreground">Remove</span>
+                <pre className={PREVIEW_TEXT}>{edit.old}</pre>
+              </div>
+            )}
+            <div className="border-l-4 border-success pl-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                {edit.old ? "Put instead" : "Add"}
+              </span>
+              <pre className={PREVIEW_TEXT}>{edit.new || "(nothing)"}</pre>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 /** Every field the runtime hashed, so what is approved is what was read (SECURITY §3.2). */
 export function ApprovalDetails({ approval }: { approval: Approval }) {
   return (
@@ -317,6 +391,7 @@ function ApprovalCard({
                   <p className="text-sm text-muted-foreground">{approval.expected_result}</p>
                 </div>
               </div>
+              <NoteWritePreview approval={approval} />
               <ApprovalDetails approval={approval} />
               {denying === approval.approval_id ? (
                 <DenyForm approval={approval} onDone={onDone} onCancel={() => setDenying(null)} />

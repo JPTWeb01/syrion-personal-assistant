@@ -160,8 +160,13 @@ source has its own switch.
   frontmatter, secret patterns), the R0 tools `obsidian.search` and `obsidian.read_note`, the notes
   agent and the dashboard's Notes page, Settings → Sources and `syrion sources` (vault, Groq,
   Gemini), S-10 and S-14 tests on vault content
-- [ ] Part 6b: create and edit notes (R1, full content or diff, backup, hash check against
-  Syncthing changes), the project template, refreshing a project note from its repository
+- [ ] Part 6b-1: create, edit and move notes (R1, approved on the PC only, exact text or pieces
+  against the note's hash so a Syncthing change is never overwritten), backups in the data folder
+  kept 30 days with `syrion notes backups/restore`, New note, Edit and Move buttons on the Notes
+  page ([ADR-0030](decisions/0030-note-writes-backups-and-pc-only-approval.md))
+- [ ] Part 6b-2: refresh a project note from its repository (README, roadmap and the last 20
+  commit messages, read-only, behind an approval card) and fill new project notes from the
+  template
 - [ ] Part 6c: `syrion import chats` for ChatGPT and Claude exports into `05_Archive\AI Chats`,
   with their switches off by default
 - [ ] Part 6d: local index and embeddings over the sources that are on, answers with citations,

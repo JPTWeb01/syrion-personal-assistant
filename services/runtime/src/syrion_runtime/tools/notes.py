@@ -1,4 +1,4 @@
-"""obsidian.read_note and obsidian.search: reading the vault through the gateway (ADR-0029).
+"""The note tools: reading the vault (ADR-0029) and changing it (ADR-0030), through the gateway.
 
 Both are R0. Every check that needs only the path runs when the operation is proposed and again on
 the frozen operation before it runs: the vault is set, the vault source is on, the target is inside
@@ -8,16 +8,28 @@ is consumed; a RESTRICTED note is refused there and nothing of it is returned (S
 
 Notes are text shown to the owner. Links inside them are never followed, embedded files are never
 read, and in this part nothing a note says reaches a model (S-10).
+
+obsidian.create_note, obsidian.edit_note and obsidian.move_note are R1 and approved only on the PC.
+Their parameters are exactly what is written: the whole text of a new note, or for an edit the
+pieces to replace and the SHA-256 of the note they were taken from. An edit is refused with
+``changed`` if the note no longer has that hash (Syncthing brought a change from the phone, say),
+and the note's bytes are backed up outside the vault before it is replaced. A move never replaces
+a note. Nothing writes into a RESTRICTED or hidden folder, changes a RESTRICTED note, or writes text
+that would make a note RESTRICTED (a secret, or ``classification: restricted``).
 """
 
 from __future__ import annotations
 
+import itertools
+import os
+import re
 from typing import Any
 
 from syrion_runtime.canonical import sha256_hex
 from syrion_runtime.gateway import OperationFields, OperationRequest, RiskTier, ToolSpec
 from syrion_runtime.sources import Sources
 from syrion_runtime.tools import fs
+from syrion_runtime.tools.note_backups import Backup, NoteBackups
 from syrion_runtime.tools.paths import FileRefused, PathPolicy
 from syrion_runtime.tools.vault import (
     NoteClass,
@@ -30,6 +42,10 @@ from syrion_runtime.tools.vault import (
 
 READ_TOOL = "obsidian.read_note"
 SEARCH_TOOL = "obsidian.search"
+CREATE_TOOL = "obsidian.create_note"
+EDIT_TOOL = "obsidian.edit_note"
+MOVE_TOOL = "obsidian.move_note"
+WRITE_TOOLS = frozenset({CREATE_TOOL, EDIT_TOOL, MOVE_TOOL})
 SOURCE = "vault"
 
 READ_LIMIT = 1024 * 1024  # bytes per note
@@ -41,6 +57,9 @@ MAX_RESULTS = 50
 LINES_PER_NOTE = 3
 LINE_CHARS = 200
 NOTE_SUFFIX = ".md"
+WRITE_CHARS = 40_000  # characters a create or an edit may carry in all (the card's limit is 64 KiB)
+MAX_EDITS = 50
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 class NoteRefused(ValueError):  # noqa: N818 - a refusal, like FileRefused
@@ -63,6 +82,96 @@ def check_query(params: dict[str, Any]) -> str:
     return query
 
 
+def _text_param(value: object, name: str) -> str:
+    if not isinstance(value, str):
+        raise NoteRefused("invalid_params", f"{name} is text")
+    if "\r" in value:
+        raise NoteRefused("invalid_params", f"{name} uses \\n line breaks only")
+    return value
+
+
+def check_create(params: dict[str, Any]) -> str:
+    if set(params) != {"text"}:
+        raise NoteRefused("invalid_params", "this tool takes one parameter, text")
+    text = _text_param(params["text"], "text")
+    if len(text) > WRITE_CHARS:
+        raise NoteRefused("too_large", f"a new note is at most {WRITE_CHARS} characters")
+    if content_class(text) is NoteClass.RESTRICTED:
+        raise NoteRefused("restricted", "the text would make the note RESTRICTED")
+    return text
+
+
+def check_edit(params: dict[str, Any]) -> tuple[str, list[tuple[str, str]]]:
+    if set(params) != {"sha256", "edits"}:
+        raise NoteRefused("invalid_params", "this tool takes sha256 and edits")
+    sha = params["sha256"]
+    if not isinstance(sha, str) or not SHA256.match(sha):
+        raise NoteRefused("invalid_params", "sha256 is 64 lowercase hex digits")
+    raw = params["edits"]
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_EDITS:
+        raise NoteRefused("invalid_params", f"edits is a list of 1 to {MAX_EDITS} changes")
+    edits: list[tuple[str, str]] = []
+    for item in raw:
+        if not isinstance(item, dict) or set(item) != {"old", "new"}:
+            raise NoteRefused("invalid_params", "each change has old and new")
+        old = _text_param(item["old"], "old")
+        new = _text_param(item["new"], "new")
+        if old == new:
+            raise NoteRefused("invalid_params", "a change must change something")
+        if not old and len(raw) > 1:
+            raise NoteRefused("invalid_params", "an empty old fills an empty note, on its own")
+        edits.append((old, new))
+    if sum(len(old) + len(new) for old, new in edits) > WRITE_CHARS:
+        raise NoteRefused("too_large", f"the changes are at most {WRITE_CHARS} characters")
+    if any(content_class(new) is NoteClass.RESTRICTED for _, new in edits if new):
+        raise NoteRefused("restricted", "the text would make the note RESTRICTED")
+    return sha, edits
+
+
+def apply_edits(text: str, edits: list[tuple[str, str]]) -> str:
+    """Each old must appear exactly once in text; all are replaced at once. Order doesn't matter."""
+    if len(edits) == 1 and not edits[0][0]:
+        if text:
+            raise NoteRefused("edit_mismatch", "the note is no longer empty")
+        return edits[0][1]
+    spans: list[tuple[int, int, str]] = []
+    for old, new in edits:
+        start = text.find(old)
+        if start < 0:
+            raise NoteRefused("edit_mismatch", "a part to change is no longer in the note")
+        if text.find(old, start + 1) >= 0:
+            raise NoteRefused("edit_ambiguous", "a part to change appears more than once")
+        spans.append((start, start + len(old), new))
+    spans.sort()
+    for before, after in itertools.pairwise(spans):
+        if before[1] > after[0]:
+            raise NoteRefused("edit_overlap", "two changes overlap")
+    parts: list[str] = []
+    position = 0
+    for start, end, new in spans:
+        parts += [text[position:start], new]
+        position = end
+    parts.append(text[position:])
+    return "".join(parts)
+
+
+def decode_note(data: bytes) -> tuple[str, bool, bool]:
+    """The text with "\\n" line breaks, and whether the file had a BOM and "\\r\\n" breaks."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise NoteRefused("not_text", "the note is not UTF-8 text") from None
+    crlf = "\r\n" in text
+    return text.replace("\r\n", "\n"), data.startswith(b"\xef\xbb\xbf"), crlf
+
+
+def encode_note(text: str, *, bom: bool, crlf: bool) -> bytes:
+    """Back to the file's own form, so an edit doesn't change every line ending."""
+    if crlf:
+        text = text.replace("\n", "\r\n")
+    return (b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8")
+
+
 def _relative(names: tuple[str, ...]) -> str:
     return "/".join(names)
 
@@ -72,7 +181,13 @@ def _clip(line: str) -> str:
     return line if len(line) <= LINE_CHARS else line[: LINE_CHARS - 1] + "…"
 
 
-def note_tools(policy: PathPolicy, vaults: VaultStore, sources: Sources) -> list[ToolSpec]:
+def note_tools(
+    policy: PathPolicy,
+    vaults: VaultStore,
+    sources: Sources,
+    backups: NoteBackups | None = None,
+) -> list[ToolSpec]:
+    """The read tools, and the write tools when there is somewhere to keep backups."""
     flavour = policy.flavour
 
     def common(target: str, *, folder: bool) -> tuple[Vault, tuple[str, ...]]:
@@ -206,7 +321,85 @@ def note_tools(policy: PathPolicy, vaults: VaultStore, sources: Sources) -> list
             "truncated": truncated,
         }
 
-    return [
+    # -- write (ADR-0030) -----------------------------------------------------------------------
+
+    def note_target(target: str) -> tuple[str, ...]:
+        _, names = common(target, folder=False)
+        if not names or not names[-1].casefold().endswith(NOTE_SUFFIX):
+            raise NoteRefused("not_a_note", "a .md note")
+        return names
+
+    def validate_create(operation: OperationFields) -> None:
+        check_create(operation.params)
+        note_target(operation.target)
+        if os.path.lexists(operation.target):
+            raise NoteRefused("exists", "a note with that name exists")
+
+    def execute_create(operation: OperationRequest) -> dict[str, Any]:
+        text = check_create(operation.params)
+        names = note_target(operation.target)
+        data = text.encode("utf-8")
+        fs.write_new_file(operation.target, data)
+        return {"path": _relative(names), "bytes": len(data), "sha256": sha256_hex(data)}
+
+    def validate_edit(operation: OperationFields) -> None:
+        check_edit(operation.params)
+        note_target(operation.target)
+        fs.check_file(operation.target)
+
+    def execute_edit(operation: OperationRequest) -> dict[str, Any]:
+        if backups is None:  # never registered without them
+            raise NoteRefused("no_backups", "the runtime has nowhere to keep backups")
+        sha, edits = check_edit(operation.params)
+        names = note_target(operation.target)
+        data = fs.read_file(operation.target, READ_LIMIT)
+        if sha256_hex(data) != sha:
+            raise NoteRefused("changed", "the note changed since it was read; open it again")
+        text, bom, crlf = decode_note(data)
+        if content_class(text) is NoteClass.RESTRICTED:
+            raise NoteRefused("restricted", "the note is RESTRICTED")
+        changed = apply_edits(text, edits)
+        if content_class(changed) is NoteClass.RESTRICTED:
+            raise NoteRefused("restricted", "the change would make the note RESTRICTED")
+        new = encode_note(changed, bom=bom, crlf=crlf)
+        if len(new) > READ_LIMIT:
+            raise NoteRefused("too_large", f"a note is at most {READ_LIMIT} bytes")
+        backup = backups.save(_relative(names), data)
+        fs.replace_file(operation.target, new, sha, READ_LIMIT)
+        return {
+            "path": _relative(names),
+            "bytes": len(new),
+            "sha256": sha256_hex(new),
+            "backup": backup.id,
+        }
+
+    def check_move(params: dict[str, Any]) -> str:
+        if set(params) != {"to"} or not isinstance(params["to"], str):
+            raise NoteRefused("invalid_params", "this tool takes one parameter, to")
+        return params["to"]
+
+    def validate_move(operation: OperationFields) -> None:
+        destination = check_move(operation.params)
+        note_target(operation.target)
+        note_target(destination)
+        if destination == operation.target:
+            raise NoteRefused("invalid_params", "the note is already there")
+        fs.check_file(operation.target)
+        same = flavour.key(destination) == flavour.key(operation.target)  # a change of case
+        if not same and os.path.lexists(destination):
+            raise NoteRefused("exists", "a note with that name exists")
+
+    def execute_move(operation: OperationRequest) -> dict[str, Any]:
+        destination = check_move(operation.params)
+        names = note_target(operation.target)
+        to = note_target(destination)
+        text, _, _ = decode_note(fs.read_file(operation.target, READ_LIMIT))
+        if content_class(text) is NoteClass.RESTRICTED:
+            raise NoteRefused("restricted", "the note is RESTRICTED")
+        fs.move_file(operation.target, destination)
+        return {"from": _relative(names), "to": _relative(to)}
+
+    tools = [
         ToolSpec(
             READ_TOOL,
             RiskTier.R0,
@@ -222,3 +415,60 @@ def note_tools(policy: PathPolicy, vaults: VaultStore, sources: Sources) -> list
             execute=execute_search,
         ),
     ]
+    if backups is None:
+        return tools
+    return [
+        *tools,
+        *(
+            ToolSpec(
+                name,
+                RiskTier.R1,
+                reversible=True,
+                validate=validate,
+                execute=execute,
+                local_only=True,
+            )
+            for name, validate, execute in (
+                (CREATE_TOOL, validate_create, execute_create),
+                (EDIT_TOOL, validate_edit, execute_edit),
+                (MOVE_TOOL, validate_move, execute_move),
+            )
+        ),
+    ]
+
+
+def restore_target(vaults: VaultStore, policy: PathPolicy, relative: str) -> str:
+    """Where a backup goes back to, checked like a write: inside the vault, no hidden or
+    RESTRICTED folder, allowed by the path policy. Used only by ``syrion notes restore``."""
+    vault = vaults.get()
+    if vault is None:
+        raise NoteRefused("no_vault", "run `syrion vault set PATH` first")
+    path = vault.path
+    for name in relative.split("/"):
+        path = vaults.flavour.join(path, name)
+    names = vaults.relative(vault, path)
+    if not names or any(hidden_name(n) for n in names):
+        raise NoteRefused("invalid_path", "the backup's path is not a note in the vault")
+    if vaults.folder_restricted(vault, path, folder=False):
+        raise NoteRefused("restricted", "inside a RESTRICTED folder")
+    policy.check(path)
+    return path
+
+
+def restore_backup(
+    vaults: VaultStore, policy: PathPolicy, backups: NoteBackups, backup_id: str
+) -> tuple[Backup, Backup | None]:
+    """Put a backup back where it came from. The note there now is backed up first, so a restore
+    can be undone too. Returns the backup restored and the new backup (None if nothing was there,
+    or it already had that content)."""
+    backup, data = backups.get(backup_id)
+    target = restore_target(vaults, policy, backup.path)
+    if not os.path.lexists(target):
+        fs.write_new_file(target, data)
+        return backup, None
+    current = fs.read_file(target, READ_LIMIT)
+    if current == data:
+        return backup, None
+    saved = backups.save(backup.path, current)
+    fs.replace_file(target, data, sha256_hex(current), READ_LIMIT)
+    return backup, saved

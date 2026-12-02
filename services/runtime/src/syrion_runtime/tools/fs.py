@@ -11,11 +11,20 @@ Every operation goes through one handle:
 
 A file with more than one hard link is refused too: another name for it could sit outside the
 allowed folders.
+
+Writing (ADR-0030) follows the same rule from the other side. A new file is created only if nothing
+has that name (never following a link there), and the created handle must report the requested
+path, or the file is removed and refused. A replacement is written to a new hidden file beside the
+original and renamed over it, after checking the original still has the content that was approved.
+A move never replaces an existing file.
 """
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import os
+import secrets
 import stat
 import sys
 from collections.abc import Iterator
@@ -160,14 +169,7 @@ if sys.platform == "win32":
             )
 
         def final_path(self) -> str:
-            buffer = ctypes.create_unicode_buffer(32768)
-            length = _GetFinalPathNameByHandleW(self._handle, buffer, len(buffer), 0)
-            if not 0 < length < len(buffer):
-                raise _refuse_last_error("locate")
-            final = buffer.value
-            if final.startswith("\\\\?\\UNC\\"):
-                raise FileRefused("moved", "the path leads to a network share")
-            return final.removeprefix("\\\\?\\")
+            return _final_path_of_handle(self._handle)
 
         def read(self, limit: int) -> bytes:
             fd = msvcrt.open_osfhandle(self._handle, os.O_RDONLY | os.O_BINARY)
@@ -201,6 +203,19 @@ if sys.platform == "win32":
                         break
                     offset += step
 
+    def _final_path_of_handle(handle: int) -> str:
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = _GetFinalPathNameByHandleW(handle, buffer, len(buffer), 0)
+        if not 0 < length < len(buffer):
+            raise _refuse_last_error("locate")
+        final = buffer.value
+        if final.startswith("\\\\?\\UNC\\"):
+            raise FileRefused("moved", "the path leads to a network share")
+        return final.removeprefix("\\\\?\\")
+
+    def _final_path_of_fd(fd: int) -> str:
+        return _final_path_of_handle(msvcrt.get_osfhandle(fd))
+
     def _parse_entry(raw: memoryview, offset: int) -> Entry | None:
         """One FILE_FULL_DIR_INFO record."""
         size = int.from_bytes(raw[offset + 40 : offset + 48], "little", signed=True)
@@ -224,6 +239,8 @@ else:
             raw = fcntl.fcntl(fd, 50, bytes(1024))  # F_GETPATH
             return raw.split(b"\0", 1)[0].decode()
         return os.readlink(f"/proc/self/fd/{fd}")
+
+    _final_path_of_fd = _final_path_of
 
     class _Handle:
         def __init__(self, path: str, directory: bool) -> None:
@@ -360,3 +377,105 @@ def real_directory(path: str) -> str:
         raise FileRefused("not_found", error.strerror or "") from None
     check_directory(real)
     return real
+
+
+# -- writing (ADR-0030) ---------------------------------------------------------------------------
+
+_CREATE_FLAGS = (
+    os.O_WRONLY
+    | os.O_CREAT
+    | os.O_EXCL  # never an existing name, and never through a link at the last name
+    | getattr(os, "O_BINARY", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_CLOEXEC", 0)
+)
+
+
+def _write_error(error: OSError) -> FileRefused:
+    if isinstance(error, FileExistsError):
+        return FileRefused("exists", "something already has that name")
+    if isinstance(error, FileNotFoundError):
+        return FileRefused("not_found", "the folder does not exist")
+    if isinstance(error, PermissionError):
+        return FileRefused("access_denied", error.strerror or "")
+    return FileRefused("io_error", error.strerror or "")
+
+
+def _split(path: str) -> tuple[str, str]:
+    folder, _, name = path.rpartition(NATIVE.sep)
+    if not folder or not name:
+        raise FileRefused("invalid_path", "a file inside a folder")
+    if folder.endswith(":"):  # C: -> C:\
+        folder += NATIVE.sep
+    return folder, name
+
+
+def write_new_file(path: str, data: bytes) -> None:
+    """Create path with data. Refuses ``exists`` when anything has that name already."""
+    check_directory(_split(path)[0])
+    try:
+        fd = os.open(path, _CREATE_FLAGS, 0o644)
+    except OSError as error:
+        if isinstance(error, PermissionError) and os.path.lexists(path):
+            raise FileRefused("exists", "something already has that name") from None  # a folder
+        raise _write_error(error) from None
+    written = False
+    try:
+        final = _final_path_of_fd(fd)
+        if NATIVE.key(final) != NATIVE.key(path):
+            os.close(fd)
+            fd = -1
+            with contextlib.suppress(OSError, FileRefused):
+                os.unlink(final)  # created a moment ago by this call, through a link
+            raise FileRefused("moved", "the path leads somewhere else (a link, junction or alias)")
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view) :]
+        os.fsync(fd)
+        written = True
+    except OSError as error:
+        raise _write_error(error) from None
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        if not written and fd >= 0:
+            with contextlib.suppress(OSError, FileRefused):
+                os.unlink(path)
+
+
+def replace_file(path: str, data: bytes, expected_sha256: str, limit: int) -> None:
+    """Replace path's content with data, if it still has the content hashed as expected_sha256.
+
+    The new content goes to a hidden file in the same folder first, then is renamed over path, so
+    the note is never half written. ``changed`` means someone else changed it in between.
+    """
+    if hashlib.sha256(read_file(path, limit)).hexdigest() != expected_sha256:
+        raise FileRefused("changed", "the file changed since it was read")
+    folder, name = _split(path)
+    temp = NATIVE.join(folder, f".{name}.syrion-{secrets.token_hex(4)}.tmp")
+    write_new_file(temp, data)
+    try:
+        # Checked again just before the rename, so a sync that landed meanwhile is not lost.
+        if hashlib.sha256(read_file(path, limit)).hexdigest() != expected_sha256:
+            raise FileRefused("changed", "the file changed since it was read")
+        os.replace(temp, path)
+    except OSError as error:
+        raise _write_error(error) from None
+    finally:
+        with contextlib.suppress(OSError, FileRefused):
+            os.unlink(temp)  # gone after a successful rename
+
+
+def move_file(source: str, destination: str) -> None:
+    """Move a file to a name nothing has yet, in a folder that exists. Never replaces."""
+    check_file(source)
+    check_directory(_split(destination)[0])
+    try:
+        if sys.platform == "win32":
+            os.rename(source, destination)  # refuses an existing destination
+        else:
+            os.link(source, destination)  # refuses an existing destination
+            os.unlink(source)
+    except OSError as error:
+        raise _write_error(error) from None
+    check_file(destination)

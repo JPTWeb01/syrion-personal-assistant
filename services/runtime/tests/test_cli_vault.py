@@ -73,3 +73,43 @@ def test_sources_list_and_switch(data_dir: Path, capsys: pytest.CaptureFixture[s
     assert "groq switched on" in capsys.readouterr().out
     assert main(["sources", "off", "chatgpt"]) == EXIT_BROKEN
     assert "unknown_source" in capsys.readouterr().err
+
+
+def test_notes_backups_and_restore(
+    data_dir: Path, vault: Path, capsys: pytest.CaptureFixture[str]
+) -> None:  # ADR-0030
+    from syrion_runtime.tools.note_backups import NoteBackups
+
+    note = vault / "03_Projects" / "Syrion.md"
+    note.parent.mkdir()
+    note.write_text("# Before\n", encoding="utf-8")
+    assert main(["vault", "set", str(vault)]) == EXIT_OK
+    assert main(["notes", "backups"]) == EXIT_OK
+    assert "No note backups" in capsys.readouterr().out
+
+    backup = NoteBackups(data_dir).save("03_Projects/Syrion.md", note.read_bytes())
+    note.write_text("# After\n", encoding="utf-8")
+    assert main(["notes", "backups"]) == EXIT_OK
+    assert backup.id in capsys.readouterr().out
+
+    assert main(["notes", "restore", backup.id]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "Restored 03_Projects/Syrion.md" in out
+    assert note.read_text(encoding="utf-8") == "# Before\n"
+    # The version it replaced was itself backed up.
+    assert len(NoteBackups(data_dir).list()) == 2
+
+    assert main(["notes", "restore", "../../nope"]) == EXIT_BROKEN
+    assert "Not restored (not_found)" in capsys.readouterr().err
+
+
+def test_notes_restore_refuses_a_restricted_note(
+    data_dir: Path, vault: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from syrion_runtime.tools.note_backups import NoteBackups
+
+    assert main(["vault", "set", str(vault)]) == EXIT_OK
+    backup = NoteBackups(data_dir).save("99_Restricted/bank.md", b"payments")
+    assert main(["notes", "restore", backup.id]) == EXIT_BROKEN
+    assert "Not restored (restricted)" in capsys.readouterr().err
+    assert not (vault / "99_Restricted" / "bank.md").exists()

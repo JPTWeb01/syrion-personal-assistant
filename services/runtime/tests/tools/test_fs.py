@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from syrion_runtime.canonical import sha256_hex
 from syrion_runtime.tools import fs
 from syrion_runtime.tools.paths import FileRefused
 from tests.tools.conftest import IS_WINDOWS, windows_only
@@ -167,3 +168,81 @@ def test_real_directory_resolves_to_the_canonical_path(tmp_path: Path, base: Pat
     if IS_WINDOWS:  # the stored root keeps the folder's real case and long names
         assert fs.real_directory(str(tmp_path / "vault")) == str(base / "Vault")
     assert _code(fs.real_directory, str(tmp_path / "missing")) == "not_found"
+
+
+# -- writing (ADR-0030) ------------------------------------------------------------------------
+
+
+def test_creates_a_new_file(vault: Path) -> None:
+    fs.write_new_file(str(vault / "new.md"), b"# New\n")
+    assert (vault / "new.md").read_bytes() == b"# New\n"
+
+
+def test_create_never_replaces_anything(vault: Path) -> None:
+    assert _code(fs.write_new_file, str(vault / "note.md"), b"x") == "exists"
+    assert (vault / "note.md").read_text(encoding="utf-8").startswith("# Roadmap")
+    assert _code(fs.write_new_file, str(vault / "projects"), b"x") == "exists"
+
+
+def test_create_needs_an_existing_folder(vault: Path) -> None:
+    assert _code(fs.write_new_file, str(vault / "nowhere" / "new.md"), b"x") == "not_found"
+
+
+def test_create_through_a_symlinked_name_is_refused(vault: Path, outside: Path) -> None:
+    _symlink(vault / "link.md", outside / "target.md", directory=False)
+    assert _code(fs.write_new_file, str(vault / "link.md"), b"x") == "exists"
+    assert not (outside / "target.md").exists()
+
+
+@windows_only
+def test_create_through_a_junction_is_refused(vault: Path, outside: Path) -> None:  # S-03
+    _junction(vault / "junction", outside)
+    assert _code(fs.write_new_file, str(vault / "junction" / "new.md"), b"x") == "link"
+    assert not (outside / "new.md").exists()
+
+
+def test_replaces_a_file_whose_content_is_as_expected(vault: Path) -> None:
+    path = vault / "note.md"
+    old = path.read_bytes()
+    fs.replace_file(str(path), b"new text", sha256_hex(old), 1024)
+    assert path.read_bytes() == b"new text"
+    assert sorted(p.name for p in vault.iterdir()) == ["note.md", "private", "projects"]
+
+
+def test_replace_refuses_a_changed_file(vault: Path) -> None:  # a Syncthing change in between
+    path = vault / "note.md"
+    expected = sha256_hex(path.read_bytes())
+    path.write_text("edited on the phone", encoding="utf-8")
+    assert _code(fs.replace_file, str(path), b"mine", expected, 1024) == "changed"
+    assert path.read_text(encoding="utf-8") == "edited on the phone"
+    assert sorted(p.name for p in vault.iterdir()) == ["note.md", "private", "projects"]
+
+
+def test_replace_refuses_a_hard_linked_file(vault: Path, outside: Path) -> None:  # S-03
+    os.link(outside / "secret.txt", vault / "twin.md")
+    data = (vault / "twin.md").read_bytes()
+    assert _code(fs.replace_file, str(vault / "twin.md"), b"x", sha256_hex(data), 1024) == (
+        "hard_link"
+    )
+    assert (outside / "secret.txt").read_bytes() == data
+
+
+def test_moves_a_file_to_a_new_name(vault: Path) -> None:
+    fs.move_file(str(vault / "note.md"), str(vault / "projects" / "roadmap.md"))
+    assert not (vault / "note.md").exists()
+    assert (vault / "projects" / "roadmap.md").read_text(encoding="utf-8").startswith("# Roadmap")
+
+
+def test_move_never_replaces_a_file(vault: Path) -> None:
+    source, taken = vault / "note.md", vault / "projects" / "syrion.md"
+    assert _code(fs.move_file, str(source), str(taken)) == "exists"
+    assert source.exists()
+    assert taken.read_text(encoding="utf-8") == "Syrion notes"
+
+
+@windows_only
+def test_move_into_a_junction_is_refused(vault: Path, outside: Path) -> None:  # S-03
+    _junction(vault / "junction", outside)
+    assert _code(fs.move_file, str(vault / "note.md"), str(vault / "junction" / "n.md")) == ("link")
+    assert (vault / "note.md").exists()
+    assert not (outside / "n.md").exists()

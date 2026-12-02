@@ -245,6 +245,23 @@ def test_the_owner_can_allow_high_risk_approvals_from_the_phone(
     assert world.gateway.list_pending() == []
 
 
+def test_pc_only_writes_are_never_approved_from_the_phone(  # ADR-0030
+    world: World, phone: SimPhone
+) -> None:
+    world.policy.r2 = True  # even with high-risk approvals allowed from the phone
+    pending = world.gateway.propose(make_proposal(tool="test.local_write"))
+    items = [{"approval_id": pending.approval_id, "operation_hash": pending.operation_hash}]
+    assert _ask(world, phone, "approvals.options", items=items)["error"] == "local_only"
+    answer = _ask(world, phone, "approvals.approve", items=items, credential={"id": "x"})
+    assert answer["error"] == "local_only"
+    # Mixed with an ordinary read, the whole bundle is refused.
+    mixed = [*_propose(world, 1), *items]
+    assert _ask(world, phone, "approvals.options", items=mixed)["error"] == "local_only"
+    # The phone can still deny it.
+    assert _ask(world, phone, "approvals.deny", **items[0])["ok"] is True
+    assert pending.approval_id not in {p.approval_id for p in world.gateway.list_pending()}
+
+
 def test_the_status_says_what_the_phone_may_do(world: World, phone: SimPhone) -> None:
     world.policy.site = False
     _ask(world, phone, "status.get")

@@ -649,6 +649,11 @@ class PermissionGateway:
             pending.append(PendingApproval(approval_id, operation_hash, operation))
         return pending
 
+    def local_only(self, tool: str) -> bool:
+        """Whether the tool's cards may be approved only on the PC (an unknown tool: yes)."""
+        spec = self._registry.get(tool)
+        return spec is None or spec.local_only
+
     def get(self, approval_id: str) -> ApprovalRecord | None:
         table = Approval.__table__
         with self._engine.begin() as connection:

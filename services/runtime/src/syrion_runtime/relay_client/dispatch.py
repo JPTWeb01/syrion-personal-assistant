@@ -18,7 +18,8 @@ A device only ever acts as the owner it is: approving still needs a passkey asse
 
 Two more checks apply to approving and resuming, never to stopping or denying (ADR-0027): the
 relay's site must have passed its last integrity check (``site_unverified``), and a high-risk (R2)
-approval is refused unless the owner allowed that from the PC's command line (``local_only``).
+approval is refused unless the owner allowed that from the PC's command line, and so is any card
+whose tool is approved only on the PC, such as a note write (``local_only``, ADR-0030).
 """
 
 from __future__ import annotations
@@ -260,9 +261,12 @@ class Dispatcher:
         code = None
         if not self._policy.site_verified():
             code = "site_unverified"
-        elif not self._policy.remote_r2():
-            tiers = {p.approval_id: p.operation.risk_tier for p in self._gateway.list_pending()}
-            if any(tiers.get(item.approval_id) == RiskTier.R2 for item in items):
+        else:
+            pending = {p.approval_id: p.operation for p in self._gateway.list_pending()}
+            chosen = [pending[item.approval_id] for item in items if item.approval_id in pending]
+            if any(self._gateway.local_only(op.tool) for op in chosen) or (
+                not self._policy.remote_r2() and any(op.risk_tier == RiskTier.R2 for op in chosen)
+            ):
                 code = "local_only"
         if code is not None:
             self._policy.refused(device, code, [item.approval_id for item in items])

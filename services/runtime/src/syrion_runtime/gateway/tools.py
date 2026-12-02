@@ -43,6 +43,8 @@ class ToolSpec:
     # For an operation that produces its result over time (a cloud reply, ADR-0022). Run only by
     # PermissionGateway.execute_stream, after consuming the approval.
     stream: StreamExecutor | None = None
+    # Approved only on the PC's own dashboard, never from a paired phone (ADR-0030).
+    local_only: bool = False
 
 
 class ToolRegistry:
