@@ -73,6 +73,7 @@ from syrion_runtime.tools.job_finder import JobFinderStore, JobRefused
 from syrion_runtime.tools.note_backups import BackupError, NoteBackups
 from syrion_runtime.tools.notes import NoteRefused, restore_backup
 from syrion_runtime.tools.paths import FileRefused, PathPolicy
+from syrion_runtime.tools.project_repo import ProjectRefused, ProjectsStore
 from syrion_runtime.tools.roots import Classification, RootError, RootStore
 from syrion_runtime.tools.vault import VaultError, VaultStore
 
@@ -319,6 +320,51 @@ def jobs_clear(settings: Settings) -> int:
         print("Job Finder wasn't set.")
         return EXIT_OK
     print("Job Finder cleared. The Jobs page refuses until it is set again.")
+    return EXIT_OK
+
+
+@contextmanager
+def _project_stores(settings: Settings) -> Iterator[tuple[ProjectsStore, Sources]]:
+    with _engine(settings) as engine:
+        yield ProjectsStore(engine, protected=(str(settings.data_dir),)), Sources(engine)
+
+
+def projects_set(settings: Settings, path: str) -> int:
+    """At the PC: the folder whose repositories may refresh project notes (ADR-0035)."""
+    with _project_stores(settings) as (store, _):
+        try:
+            folder = store.set(path)
+        except ProjectRefused as error:
+            print(f"Projects folder not set ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    print("Projects folder set:")
+    print(f"  {folder}")
+    print("A project note names its repository with a frontmatter line such as `repo: DevQuiz`.")
+    print("Syrion reads only the README, the roadmap and recent commit messages from the last")
+    print("commit, through git, and only after you approve each read on the Notes page.")
+    return EXIT_OK
+
+
+def projects_show(settings: Settings) -> int:
+    with _project_stores(settings) as (store, sources):
+        folder = store.get()
+        on = sources.enabled("code")
+    if folder is None:
+        print("No projects folder is set. Run `syrion projects set PATH` with the folder that")
+        print("holds your code projects.")
+        return EXIT_OK
+    print(f"Projects folder: {folder}")
+    print(f"Code projects source: {'on' if on else 'off'}")
+    return EXIT_OK
+
+
+def projects_clear(settings: Settings) -> int:
+    with _project_stores(settings) as (store, _):
+        cleared = store.clear()
+    if not cleared:
+        print("No projects folder was set.")
+        return EXIT_OK
+    print("Projects folder cleared. Refreshing a project note refuses until it is set again.")
     return EXIT_OK
 
 
@@ -1171,6 +1217,18 @@ def build_parser() -> argparse.ArgumentParser:
     jobs_set_command.add_argument("path", help=r"the clone's folder, such as C:\job-finder")
     jobs_commands.add_parser("show", help="show the clone and whether its source is on")
     jobs_commands.add_parser("clear", help="forget the clone (its files stay)")
+    projects = commands.add_parser(
+        "projects", help="the folder of code projects that refresh project notes"
+    )
+    projects_commands = projects.add_subparsers(dest="projects_command", required=True)
+    projects_set_command = projects_commands.add_parser(
+        "set", help="use this folder of code projects"
+    )
+    projects_set_command.add_argument(
+        "path", help=r"the folder, such as C:\Users\you\Documents\git-project"
+    )
+    projects_commands.add_parser("show", help="show the folder and whether its source is on")
+    projects_commands.add_parser("clear", help="forget the folder (its files stay)")
     imports = commands.add_parser("import", help="bring outside data into the vault")
     import_commands = imports.add_subparsers(dest="import_command", required=True)
     import_chats_command = import_commands.add_parser(
@@ -1301,6 +1359,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.jobs_command == "show":
             return jobs_show(settings)
         return jobs_clear(settings)
+    if args.command == "projects":
+        settings = get_settings()
+        if args.projects_command == "set":
+            return projects_set(settings, args.path)
+        if args.projects_command == "show":
+            return projects_show(settings)
+        return projects_clear(settings)
     if args.command == "import":
         return import_chats(get_settings(), args.path, dry_run=args.dry_run)
     if args.command == "notes":

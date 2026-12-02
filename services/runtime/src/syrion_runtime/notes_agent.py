@@ -8,7 +8,8 @@ the source switch, the path policy and the note's classification, at proposal an
 
 from __future__ import annotations
 
-from datetime import datetime
+from collections.abc import Callable
+from datetime import date, datetime
 from typing import Any
 
 from syrion_runtime.gateway import (
@@ -16,6 +17,14 @@ from syrion_runtime.gateway import (
     OperationProposal,
     PendingApproval,
     PermissionGateway,
+)
+from syrion_runtime.project_refresh import (
+    DRAFT_MODEL,
+    Draft,
+    DraftRefused,
+    DraftRouter,
+    check_local,
+    draft_refresh,
 )
 from syrion_runtime.tools.note_backups import KEEP, NoteBackups
 from syrion_runtime.tools.notes import (
@@ -32,6 +41,14 @@ from syrion_runtime.tools.notes import (
     check_query,
 )
 from syrion_runtime.tools.paths import FileRefused, components
+from syrion_runtime.tools.project_repo import (
+    COMMITS,
+    ProjectRefused,
+    ProjectsStore,
+    RepoReader,
+    repo_line,
+)
+from syrion_runtime.tools.project_repo import TOOL as REPO_TOOL
 from syrion_runtime.tools.vault import Vault, VaultStore
 
 AGENT_ID = "notes"
@@ -50,10 +67,21 @@ class NotesAgent:
         gateway: PermissionGateway,
         vaults: VaultStore,
         backups: NoteBackups | None = None,
+        projects: ProjectsStore | None = None,
+        reader: RepoReader | None = None,
+        today: Callable[[], date] = date.today,
     ) -> None:
         self._gateway = gateway
         self._vaults = vaults
         self._backups = backups
+        self._projects = projects
+        self._reader = reader or RepoReader()
+        self._today = today
+        self._router: DraftRouter | None = None
+
+    def attach_router(self, router: DraftRouter) -> None:
+        """The local AI's router, which starts after the gateway; drafting needs it."""
+        self._router = router
 
     def _vault(self) -> Vault:
         vault = self._vaults.get()
@@ -208,6 +236,59 @@ class NotesAgent:
                 ),
             )
         )
+
+    def propose_repo_read(self, path: str, text: str) -> PendingApproval:
+        """The first card of a project refresh (ADR-0035): read the repository the note's
+        ``repo:`` line names. The draft and the edit card come after it is approved."""
+        _, names = self._note(path)
+        value = repo_line(text)
+        if value is None:
+            raise ProjectRefused("no_repo_line", "add a repo: line to the note's frontmatter")
+        root = self._projects.get() if self._projects is not None else None
+        if root is None:
+            raise ProjectRefused("no_projects", "run `syrion projects set PATH` at the PC")
+        repo = self._reader.resolve(root, value)
+        return self._gateway.propose(
+            OperationProposal(
+                agent_id=AGENT_ID,
+                tool=REPO_TOOL,
+                target=repo,
+                params={"repo": value},
+                scope=(
+                    f"Read the repository {value} to refresh the note {_card_path(names)}: its "
+                    f"README, its roadmap and the last {COMMITS} commit messages"
+                ),
+                data_read=(
+                    "From the repository's last commit, through git: the README, ROADMAP.md and "
+                    f"the last {COMMITS} commit subjects. Never the working folder, uncommitted or "
+                    "ignored files (.env, private/), or anything that looks like a key."
+                ),
+                data_written_or_sent=(
+                    f"Nothing is written. Your local model ({DRAFT_MODEL}) then drafts new Stack, "
+                    "Now and Next sections; nothing leaves the PC"
+                ),
+                destination="The local model on this PC, then the Notes page that asked",
+                expected_result=(
+                    "A second card with the exact changes to the note, for you to approve"
+                ),
+                risks=(
+                    "The repository's text is treated as data; the draft can still be wrong, "
+                    "so read the second card before you approve it"
+                ),
+            )
+        )
+
+    def draft_refresh(
+        self, path: str, sha256: str, text: str, facts: dict[str, Any]
+    ) -> tuple[Draft, PendingApproval]:
+        """The second card of a project refresh: the local model's new Stack, Now and Next, as
+        an ordinary edit card against the version of the note the page opened."""
+        self._note(path)
+        if self._router is None:
+            raise DraftRefused("no_model", "the local AI isn't running")
+        check_local(self._router)
+        draft = draft_refresh(self._router, text, facts, self._today())
+        return draft, self.propose_edit(path, sha256, draft.edits)
 
     def status(self, pending: PendingApproval) -> tuple[ApprovalStatus, datetime] | None:
         record = self._gateway.get(pending.approval_id)

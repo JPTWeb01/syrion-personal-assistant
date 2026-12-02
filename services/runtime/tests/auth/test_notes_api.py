@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -88,7 +90,12 @@ def test_notes_status_needs_a_session(api: TestClient) -> None:
 
 
 def test_notes_status(api: TestClient, device: SoftAuthenticator, vault: Path) -> None:
-    assert api.get("/api/notes").json() == {"vault": str(vault), "enabled": True}
+    assert api.get("/api/notes").json() == {
+        "vault": str(vault),
+        "enabled": True,
+        "projects": None,
+        "code_enabled": True,
+    }
 
 
 # -- the socket -------------------------------------------------------------------------------
@@ -293,6 +300,7 @@ def test_switch_a_cloud_provider_off_and_back_on_with_a_passkey(
         "gemini": True,
         "chatgpt": False,
         "claude": False,
+        "code": True,
     }
     assert _post(api, "/api/sources/groq/disable").status_code == 204
     assert _sources(api)["groq"] is False
@@ -337,3 +345,115 @@ def test_no_switch_turns_on_during_an_emergency_stop(
     assert api.post("/api/stop", json={}, headers=JSON_ORIGIN).status_code in (200, 201, 204)
     refused = _post(api, "/api/sources/gemini/enable/options")
     assert (refused.status_code, refused.json()) == (423, {"error": "stopped"})
+
+
+# -- refreshing a project note from its repository (ADR-0035) ---------------------------------
+
+PROJECT_NOTE = (
+    "---\nstatus: active\nupdated: 2026-11-01\nrepo: DevQuiz\n---\n# DevQuiz\n\n"
+    "## Stack\n- Next.js\n\n## Now\n- Quizzes\n\n## Next\n- Leaderboard\n"
+)
+
+
+@dataclass
+class _FakeRouter:
+    registry: Any
+    content: str
+    calls: int = 0
+
+    def chat(self, request: Any, *, approval: str | None = None) -> Any:
+        from syrion_runtime.llm.types import ChatResult
+
+        self.calls += 1
+        return ChatResult(model=request.model, provider="ollama", content=self.content)
+
+
+@pytest.fixture
+def project(api: TestClient, vault: Path, tmp_path: Path) -> Path:
+    from tests.tools.jobfinder_support import git
+
+    root = Path(os.path.realpath(tmp_path)) / "git-project"
+    repo = root / "DevQuiz"
+    repo.mkdir(parents=True)
+    git(repo, "init", "--quiet")
+    (repo / "README.md").write_text("# DevQuiz\nNext.js and Supabase.\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "--quiet", "-m", "feat: quiz timer")
+    api.app.state.projects.set(root)  # type: ignore[attr-defined]
+    (vault / "03_Projects" / "DevQuiz.md").write_text(PROJECT_NOTE, encoding="utf-8")
+    return vault / "03_Projects" / "DevQuiz.md"
+
+
+def _router(api: TestClient, sections: dict[str, list[str]]) -> _FakeRouter:
+    state = api.app.state  # type: ignore[attr-defined]
+    content = json.dumps({"stack": [], "now": [], "next": [], **sections})
+    router = _FakeRouter(state.local_ai.router.registry, content)
+    state.notes_agent.attach_router(router)
+    return router
+
+
+def _refresh(note: Path) -> dict[str, Any]:
+    text = note.read_text(encoding="utf-8")
+    return {"type": "refresh", "path": "03_Projects/DevQuiz.md", "sha256": _sha(note), "text": text}
+
+
+def test_refresh_a_project_note_with_two_cards(
+    api: TestClient, device: SoftAuthenticator, project: Path
+) -> None:
+    router = _router(api, {"stack": ["Next.js", "Supabase"], "now": ["Quiz timer"]})
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        read = _card(ws, _refresh(project))
+        assert read["approval"]["tool"] == "projects.read_repo"
+        assert read["approval"]["params"] == {"repo": "DevQuiz"}
+        assert router.calls == 0  # nothing is drafted before the read is approved
+        _approve(api, device, read)
+        result = ws.receive_json()
+        assert result["tool"] == "projects.read_repo"
+        assert "Supabase" in result["result"]["readme"]["text"]
+        assert ws.receive_json() == {"type": "drafting", "path": "03_Projects/DevQuiz.md"}
+        draft = ws.receive_json()
+        assert draft["type"] == "draft"
+        assert "- Supabase" in draft["text"]
+        edit = ws.receive_json()
+        assert edit["type"] == "approval_needed"
+        assert edit["approval"]["tool"] == "obsidian.edit_note"
+        assert project.read_text(encoding="utf-8") == PROJECT_NOTE  # nothing written yet
+        _approve(api, device, edit)
+        written = ws.receive_json()
+    assert written["type"] == "result", written
+    assert project.read_text(encoding="utf-8") == draft["text"]
+    assert "updated: " in draft["text"]
+    assert "updated: 2026-11-01" not in draft["text"]
+
+
+def test_refresh_refusals(api: TestClient, device: SoftAuthenticator, project: Path) -> None:
+    _router(api, {"stack": ["x"]})
+    frame = _refresh(project)
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        ws.send_json({**frame, "text": "# no frontmatter\n"})
+        assert ws.receive_json()["code"] == "no_repo_line"
+        ws.send_json({**frame, "text": PROJECT_NOTE.replace("DevQuiz\n---", "../x\n---")})
+        assert ws.receive_json()["code"] == "invalid_repo"
+        assert _post(api, "/api/sources/code/disable").status_code == 204
+        ws.send_json(frame)
+        assert ws.receive_json()["code"] == "code_off"
+    assert _gateway(api).list_pending() == []
+
+
+def test_a_failed_draft_is_refused_and_nothing_is_written(
+    api: TestClient, device: SoftAuthenticator, project: Path
+) -> None:
+    router = _router(api, {})
+    router.content = "not json"
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        read = _card(ws, _refresh(project))
+        _approve(api, device, read)
+        assert ws.receive_json()["type"] == "result"
+        assert ws.receive_json()["type"] == "drafting"
+        assert ws.receive_json() == {
+            "type": "refused",
+            "code": "draft_failed",
+            "detail": "the model's answer wasn't the expected form",
+        }
+    assert project.read_text(encoding="utf-8") == PROJECT_NOTE
+    assert _gateway(api).list_pending() == []

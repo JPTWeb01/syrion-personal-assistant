@@ -1,7 +1,19 @@
 "use client";
 
 import { startAuthentication } from "@simplewebauthn/browser";
-import { FilePlus, FileText, FolderInput, KeyRound, Pencil, Save, Search, X } from "lucide-react";
+import {
+  FilePlus,
+  FileText,
+  FolderGit2,
+  FolderInput,
+  KeyRound,
+  LayoutTemplate,
+  Pencil,
+  RefreshCw,
+  Save,
+  Search,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { ApprovalDetails, Countdown, NoteWritePreview, useNow } from "@/components/approvals";
@@ -22,6 +34,13 @@ import {
 } from "@/lib/runtime";
 import { noteAttachment } from "@/lib/attachment";
 import { noteEdits } from "@/lib/note-edits";
+import {
+  projectTemplate,
+  repoLine,
+  suggestRepo,
+  validRepo,
+  withRepoLine,
+} from "@/lib/project-note";
 
 type Hit = { path: string; name_match: boolean; lines: { line: number; text: string }[] };
 type SearchResult = {
@@ -41,6 +60,15 @@ type NoteResult = {
 type CreateResult = { path: string; bytes: number; sha256: string };
 type EditResult = CreateResult & { backup: string };
 type MoveResult = { from: string; to: string };
+type RepoDoc = { name: string; found: boolean; text: string; left_out: string | null };
+type RepoResult = {
+  repo: string;
+  commit: string;
+  readme: RepoDoc;
+  roadmap: RepoDoc;
+  commits: { commit: string; date: string; subject: string }[];
+  commits_left_out: number;
+};
 
 /** What the runtime sends on the notes socket (see api/notes.py). */
 type ServerFrame =
@@ -50,6 +78,9 @@ type ServerFrame =
   | { type: "result"; approval_id: string; tool: "obsidian.create_note"; result: CreateResult }
   | { type: "result"; approval_id: string; tool: "obsidian.edit_note"; result: EditResult }
   | { type: "result"; approval_id: string; tool: "obsidian.move_note"; result: MoveResult }
+  | { type: "result"; approval_id: string; tool: "projects.read_repo"; result: RepoResult }
+  | { type: "drafting"; path: string }
+  | { type: "draft"; path: string; text: string }
   | { type: "ended"; approval_id: string; status: string }
   | { type: "refused"; code: string; detail: string }
   | { type: "error"; code: string };
@@ -82,6 +113,28 @@ const REFUSALS: Record<string, string> = {
   invalid_frame: "The runtime didn't understand that request.",
   frame_too_large: "That request is too long.",
   unauthenticated: "Your session ended. Sign in again.",
+  // Refreshing a project note from its repository (ADR-0035).
+  no_projects:
+    "No projects folder is set. On this PC run `uv run syrion projects set C:\\Users\\you\\Documents\\git-project`, then restart.",
+  code_off: "Code projects are switched off in Settings → Sources.",
+  no_repo_line: "This note has no repo: line yet. Add one first.",
+  invalid_repo:
+    "That repo: value isn't a folder inside your projects folder. Use its name, like DevQuiz or Syrion-Ecosystem/Syrion-Personal-Assistant.",
+  repo_not_found: "There's no such folder in your projects folder. Check the repo: line.",
+  repo_link: "That repository folder goes through a link or junction, so Syrion won't read it.",
+  outside_projects: "That folder isn't inside your projects folder.",
+  not_a_repo:
+    "That folder isn't the top of a git repository. Name the folder that holds its .git folder.",
+  repo_moved: "The repository's folder changed since the card was made. Try the refresh again.",
+  no_commits: "That repository has no commits yet, so there's nothing to read.",
+  nothing_read: "The repository has no README, roadmap or commits to draft from.",
+  draft_failed:
+    "The local model's draft wasn't usable. Nothing was changed. Try again, or edit the note yourself.",
+  no_change: "The repository doesn't change anything in this note. Nothing was changed.",
+  no_anchor: "Add Stack, Now and Next headings to the note, then refresh again.",
+  no_model: "The local AI isn't running, so nothing could be drafted.",
+  no_draft_model: "The drafting model (gemma3:4b) isn't set up in Syrion.",
+  cloud_model: "Project notes are drafted only by a local model. Nothing was sent.",
 };
 
 const ENDED: Record<string, string> = {
@@ -105,11 +158,34 @@ const CARD_HEADINGS: Record<string, string> = {
   "obsidian.create_note": "Create this note?",
   "obsidian.edit_note": "Change this note?",
   "obsidian.move_note": "Move this note?",
+  "projects.read_repo": "Read this repository?",
 };
 
 /** The text as the runtime edits it: "\n" line breaks (it keeps the file's own endings itself). */
 function editable(text: string): string {
   return text.replaceAll("\r\n", "\n");
+}
+
+/** Today in the PC's own time zone, as YYYY-MM-DD. */
+function today(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+/** What was read from the repository, in one line for the page. */
+function readSummary(result: RepoResult): string {
+  const parts = [
+    result.readme.found ? result.readme.name : "no README",
+    result.roadmap.found ? result.roadmap.name : "no roadmap",
+    `${result.commits.length} commit messages`,
+  ];
+  const left = [result.readme, result.roadmap].filter((doc) => doc.left_out).map((d) => d.name);
+  const note = left.length ? ` Left out (too large or looked like a key): ${left.join(", ")}.` : "";
+  const commits = result.commits_left_out
+    ? ` ${result.commits_left_out} commit message(s) left out because they looked like a key.`
+    : "";
+  return `Read ${result.repo} at ${result.commit.slice(0, 7)}: ${parts.join(", ")}.${note}${commits}`;
 }
 
 /**
@@ -130,6 +206,7 @@ export function Notes() {
   const [newText, setNewText] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
   const [moveTo, setMoveTo] = useState<string | null>(null);
+  const [repoDraft, setRepoDraft] = useState<string | null>(null);
   const socket = useRef<WebSocket | null>(null);
   // The edited text waiting on a card, so the open note can show it once the edit is written.
   const pendingText = useRef<string | null>(null);
@@ -153,6 +230,7 @@ export function Notes() {
             setNote(frame.result);
             setDraft(null);
             setMoveTo(null);
+            setRepoDraft(null);
             return;
           case "obsidian.search":
             setSearch(frame.result);
@@ -173,6 +251,7 @@ export function Notes() {
                 : open,
             );
             setDraft(null);
+            setRepoDraft(null);
             setNotice(
               `Saved ${result.path}. The version before is backup ${result.backup}, kept 30 days; on this PC run \`uv run syrion notes restore ${result.backup}\` to put it back.`,
             );
@@ -188,7 +267,20 @@ export function Notes() {
             setNotice(`Moved to ${result.to}. Links to it in other notes weren't changed.`);
             return;
           }
+          case "projects.read_repo":
+            setNotice(readSummary(frame.result));
+            return;
         }
+        return;
+      case "drafting":
+        setNotice(
+          "Your local model is drafting the new Stack, Now and Next. This can take a minute…",
+        );
+        return;
+      case "draft":
+        // The edit card follows; once it is written, the open note shows this text.
+        pendingText.current = frame.text;
+        setNotice("Draft ready. Read every change on the card below before you approve it.");
         return;
       case "ended":
         setCard(null);
@@ -264,6 +356,32 @@ export function Notes() {
     }
     pendingText.current = after;
     void send({ type: "edit", path: note.path, sha256: note.sha256, edits });
+  }
+
+  function onRefresh() {
+    if (!note) return;
+    void send({ type: "refresh", path: note.path, sha256: note.sha256, text: editable(note.text) });
+  }
+
+  function onAddRepo(event: FormEvent) {
+    event.preventDefault();
+    if (!note || repoDraft === null || !validRepo(repoDraft)) return;
+    const before = editable(note.text);
+    const after = withRepoLine(before, repoDraft);
+    const edits = noteEdits(before, after);
+    if (edits.length === 0) {
+      setNotice("Nothing changed.");
+      return;
+    }
+    pendingText.current = after;
+    void send({ type: "edit", path: note.path, sha256: note.sha256, edits });
+  }
+
+  function onTemplate() {
+    const file = newPath.trim().split("/").pop() ?? "";
+    const name = file.replace(/\.md$/i, "");
+    if (!newPath.trim()) setNewPath("03_Projects/");
+    setNewText(projectTemplate(name, name, today()));
   }
 
   function onMove(event: FormEvent) {
@@ -376,10 +494,16 @@ export function Notes() {
               You approve the exact text with your passkey, on this PC. Syrion never overwrites an
               existing note.
             </CardDescription>
-            <Button type="submit" disabled={busy || !status.enabled || !newPath.trim()}>
-              <FilePlus aria-hidden="true" />
-              Create
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={busy || !status.enabled || !newPath.trim()}>
+                <FilePlus aria-hidden="true" />
+                Create
+              </Button>
+              <Button type="button" variant="outline" onClick={onTemplate} disabled={busy}>
+                <LayoutTemplate aria-hidden="true" />
+                Use project template
+              </Button>
+            </div>
           </form>
         </details>
       </Card>
@@ -415,12 +539,13 @@ export function Notes() {
                 setNote(null);
                 setDraft(null);
                 setMoveTo(null);
+                setRepoDraft(null);
               }}
             >
               <X aria-hidden="true" />
             </Button>
           </div>
-          {draft === null && moveTo === null && (
+          {draft === null && moveTo === null && repoDraft === null && (
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
@@ -438,8 +563,56 @@ export function Notes() {
                 <FolderInput aria-hidden="true" />
                 Move or rename
               </Button>
+              {status.projects &&
+                (repoLine(note.text) ? (
+                  <Button
+                    variant="outline"
+                    disabled={busy || !status.enabled || !status.code_enabled}
+                    onClick={onRefresh}
+                  >
+                    <RefreshCw aria-hidden="true" />
+                    Refresh from repository
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    disabled={busy || !status.enabled}
+                    onClick={() => setRepoDraft(suggestRepo(note.text, status.projects ?? null))}
+                  >
+                    <FolderGit2 aria-hidden="true" />
+                    Link a repository
+                  </Button>
+                ))}
               <AskInChat attachment={() => noteAttachment(note.path, note.text)} />
             </div>
+          )}
+          {repoDraft !== null && (
+            <form onSubmit={onAddRepo} className="space-y-3" aria-label="Link a repository">
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium">Repository folder inside {status.projects}</span>
+                <input
+                  value={repoDraft}
+                  onChange={(event) => setRepoDraft(event.target.value)}
+                  placeholder="DevQuiz"
+                  required
+                  className="min-h-10 w-full rounded-md border bg-background px-2 font-mono"
+                />
+              </label>
+              <CardDescription>
+                This adds a <code>repo:</code> line to the note&apos;s frontmatter, shown on a card
+                for you to approve. Then &quot;Refresh from repository&quot; can read its README,
+                roadmap and recent commits, each read on its own card.
+              </CardDescription>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" disabled={busy || !validRepo(repoDraft)}>
+                  <Save aria-hidden="true" />
+                  Add repo line
+                </Button>
+                <Button variant="outline" onClick={() => setRepoDraft(null)} disabled={busy}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
           )}
           {moveTo !== null && (
             <form onSubmit={onMove} className="space-y-3" aria-label="Move or rename the note">

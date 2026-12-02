@@ -61,6 +61,7 @@ from syrion_runtime.tools.job_finder import JobFinderStore, job_finder_tools
 from syrion_runtime.tools.note_backups import NoteBackups
 from syrion_runtime.tools.notes import note_tools
 from syrion_runtime.tools.paths import PathPolicy
+from syrion_runtime.tools.project_repo import ProjectsStore, project_tools
 from syrion_runtime.tools.roots import RootStore
 from syrion_runtime.tools.vault import VaultStore
 
@@ -112,6 +113,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Job Finder's clone, read through git and never changed (ADR-0031).
         jobfinder = JobFinderStore(engine, protected=(str(settings.data_dir),))
         app.state.jobfinder = jobfinder
+        # The folder of code projects whose repositories refresh project notes (ADR-0035).
+        projects = ProjectsStore(engine, protected=(str(settings.data_dir),))
+        app.state.projects = projects
 
         def provider_on(provider: str) -> bool:
             return provider in SOURCES and sources.enabled(provider)
@@ -127,15 +131,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     *cloud_tools(cloud),
                     *note_tools(policy, vaults, sources, backups),
                     *job_finder_tools(jobfinder, sources),
+                    *project_tools(projects, sources),
                 ]
             ),
             verifier=verifier,
         )
-        app.state.notes_agent = NotesAgent(app.state.gateway, vaults, backups)
+        app.state.notes_agent = NotesAgent(app.state.gateway, vaults, backups, projects)
         app.state.jobs_agent = JobsAgent(app.state.gateway, jobfinder)
         # The hardware monitor, the resource guard and the router (ADR-0019). The router sends to
         # the cloud only what the gateway has just consumed for cloud.chat.
         app.state.local_ai = create_local_ai(settings, engine, cloud_gate=cloud.gate)
+        # Project notes are drafted by the local model only (ADR-0035).
+        app.state.notes_agent.attach_router(app.state.local_ai.router)
         # Every cloud send is counted against the model's limits first (ADR-0023).
         app.state.cloud_usage = CloudUsageLedger(engine, app.state.local_ai.router.registry)
         cloud.attach(

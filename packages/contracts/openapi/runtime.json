@@ -1505,9 +1505,25 @@
       },
       "NotesStatusResponse": {
         "properties": {
+          "code_enabled": {
+            "default": false,
+            "title": "Code Enabled",
+            "type": "boolean"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
+          },
+          "projects": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projects"
           },
           "vault": {
             "anyOf": [

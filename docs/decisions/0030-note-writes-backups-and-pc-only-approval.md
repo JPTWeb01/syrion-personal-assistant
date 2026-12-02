@@ -72,4 +72,5 @@ edit the page shows the backup id and the restore command.
 ## Not done here
 - 6b-2: refreshing a project note from its repository (README, roadmap and the last 20 commit
   messages, read-only, behind an approval card), and filling a new project note from the template.
+  Built in [ADR-0035](0035-project-note-refresh-from-the-repository.md).
 - Agents other than the notes agent proposing writes (Phase 7).

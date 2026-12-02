@@ -39,3 +39,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0032](0032-chat-attachments.md) | Chat attachments are fenced as untrusted data and always PRIVATE | Accepted |
 | [0033](0033-chat-search-standing-permission.md) | Chat searches the owner's data under a standing permission per source | Accepted |
 | [0034](0034-importing-chatgpt-and-claude-chats.md) | ChatGPT and Claude exports are imported at the PC as inert, secret-free notes behind switches that start off | Accepted |
+| [0035](0035-project-note-refresh-from-the-repository.md) | A project note is refreshed from its repository's committed README, roadmap and commits, drafted by a local model, in two approved cards | Accepted |
