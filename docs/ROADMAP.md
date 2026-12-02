@@ -171,8 +171,9 @@ source has its own switch.
 - [ ] Part 6b-2: refresh a project note from its repository (README, roadmap and the last 20
   commit messages, read-only, behind an approval card) and fill new project notes from the
   template
-- [ ] Part 6c: `syrion import chats` for ChatGPT and Claude exports into `05_Archive\AI Chats`,
-  with their switches off by default
+- [x] Part 6c ([ADR-0034](decisions/0034-importing-chatgpt-and-claude-chats.md)): `syrion import
+  chats` for ChatGPT and Claude exports into `05_Archive\AI Chats`, with their switches off by
+  default
 - [ ] Part 6d ([ADR-0033](decisions/0033-chat-search-standing-permission.md)): Chat searches the
   owner's data under a standing permission per source ("Chat may search this", passkey on the PC,
   90 days), local index and embeddings, answers with sources, local model first

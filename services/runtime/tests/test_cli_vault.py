@@ -71,7 +71,7 @@ def test_sources_list_and_switch(data_dir: Path, capsys: pytest.CaptureFixture[s
     assert "off  groq" in capsys.readouterr().out
     assert main(["sources", "on", "groq"]) == EXIT_OK
     assert "groq switched on" in capsys.readouterr().out
-    assert main(["sources", "off", "chatgpt"]) == EXIT_BROKEN
+    assert main(["sources", "off", "notion"]) == EXIT_BROKEN
     assert "unknown_source" in capsys.readouterr().err
 
 

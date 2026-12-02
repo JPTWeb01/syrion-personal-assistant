@@ -12,12 +12,16 @@ A note's classification, most restrictive wins:
    read by a line parser, never a YAML library. A block that never closes counts as PRIVATE.
 3. Secret patterns: the cloud tools' detector -> RESTRICTED.
 4. Otherwise PRIVATE. PUBLIC only when the frontmatter says so and nothing above applies.
+
+Imported chats (6c, ADR-0034) live in ``05_Archive/AI Chats/ChatGPT`` and ``.../Claude``. Each of
+those folders belongs to its own source switch as well as the vault's, and both start off: while
+one is off, every note tool and the search index act as if the folder weren't there.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -33,6 +37,8 @@ from syrion_runtime.tools.roots import Classification, Root, RootError, RootStor
 
 VAULT_KEY = "vault_path"
 RESTRICTED_FOLDER = "99_Restricted"
+CHATS_FOLDER = ("05_Archive", "AI Chats")
+ARCHIVE_SOURCES = {"chatgpt": "ChatGPT", "claude": "Claude"}  # source -> folder in CHATS_FOLDER
 FRONTMATTER_LINES = 200
 OWNER = "owner"
 
@@ -61,6 +67,19 @@ def restricted_name(name: str) -> bool:
     """A folder name that marks everything under it RESTRICTED."""
     folded = name.casefold()
     return folded == "restricted" or folded.endswith("_restricted")
+
+
+def archive_source(names: Sequence[str]) -> str | None:
+    """The imported-chats source a path below the vault belongs to (any case), or None."""
+    if len(names) < 3:
+        return None
+    folded = [n.casefold() for n in names[:3]]
+    if folded[:2] != [n.casefold() for n in CHATS_FOLDER]:
+        return None
+    for source, folder in ARCHIVE_SOURCES.items():
+        if folded[2] == folder.casefold():
+            return source
+    return None
 
 
 def hidden_name(name: str) -> bool:

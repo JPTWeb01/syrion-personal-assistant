@@ -179,6 +179,8 @@ def test_sources_start_on_and_switch_off_with_an_audit(engine: Engine) -> None:
         ("jobs", True),
         ("groq", True),
         ("gemini", True),
+        ("chatgpt", False),  # the imported chats start off (6c)
+        ("claude", False),
     ]
     assert sources.disable("groq", actor="owner") is True
     assert sources.disable("groq", actor="owner") is False  # already off: nothing recorded
@@ -191,7 +193,7 @@ def test_sources_start_on_and_switch_off_with_an_audit(engine: Engine) -> None:
 
 def test_an_unknown_source_is_refused(engine: Engine) -> None:
     with pytest.raises(SourceError) as refused:
-        Sources(engine).disable("chatgpt", actor="owner")
+        Sources(engine).disable("notion", actor="owner")
     assert refused.value.code == "unknown_source"
 
 

@@ -22,7 +22,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -42,6 +42,7 @@ from syrion_runtime.tools.vault import (
     NoteClass,
     Vault,
     VaultStore,
+    archive_source,
     content_class,
     hidden_name,
     restricted_name,
@@ -127,7 +128,15 @@ class VaultReader:
             self._policy.check(path)
         except FileRefused:
             return True
-        return self._vaults.relative(vault, path) is None
+        names = self._vaults.relative(vault, path)
+        if names is None:
+            return True
+        return self._archive_off(names)
+
+    def _archive_off(self, names: Sequence[str]) -> bool:
+        """Inside an imported-chats folder whose source is off (ADR-0034)."""
+        archive = archive_source(names)
+        return archive is not None and not self._sources.enabled(archive)
 
     def notes(self, vault: Vault) -> Iterator[tuple[str, str]]:
         """(relative path with "/", absolute path) of every note, depth first, in name order."""
@@ -182,6 +191,8 @@ class VaultReader:
             return None
         names = relative.split("/")
         if any(hidden_name(n) for n in names) or any(restricted_name(n) for n in names[:-1]):
+            return None
+        if self._archive_off(names):
             return None
         if not names[-1].casefold().endswith(NOTE_SUFFIX):
             return None

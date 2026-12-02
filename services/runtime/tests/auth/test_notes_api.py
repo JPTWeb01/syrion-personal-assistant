@@ -286,7 +286,14 @@ def test_sources_need_a_session_and_the_origin(api: TestClient, device: SoftAuth
 def test_switch_a_cloud_provider_off_and_back_on_with_a_passkey(
     api: TestClient, device: SoftAuthenticator
 ) -> None:
-    assert _sources(api) == {"vault": True, "jobs": True, "groq": True, "gemini": True}
+    assert _sources(api) == {
+        "vault": True,
+        "jobs": True,
+        "groq": True,
+        "gemini": True,
+        "chatgpt": False,
+        "claude": False,
+    }
     assert _post(api, "/api/sources/groq/disable").status_code == 204
     assert _sources(api)["groq"] is False
     models = api.get("/api/system/status").json()["models"]
@@ -304,8 +311,21 @@ def test_switch_a_cloud_provider_off_and_back_on_with_a_passkey(
     assert _sources(api)["groq"] is False
 
 
+def test_imported_chats_start_off_and_turn_on_with_a_passkey(
+    api: TestClient, device: SoftAuthenticator
+) -> None:
+    options = _post(api, "/api/sources/claude/enable/options").json()
+    credential = device.login(options["options"])
+    assert _post(api, "/api/sources/claude/enable", {"credential": credential}).status_code == 204
+    assert _sources(api)["claude"] is True
+    assert _sources(api)["chatgpt"] is False
+    assert _post(api, "/api/sources/claude/disable").status_code == 204
+    replay = _post(api, "/api/sources/claude/enable", {"credential": credential})
+    assert replay.status_code == 403
+
+
 def test_source_errors(api: TestClient, device: SoftAuthenticator) -> None:
-    assert _post(api, "/api/sources/chatgpt/disable").json() == {"error": "unknown_source"}
+    assert _post(api, "/api/sources/notion/disable").json() == {"error": "unknown_source"}
     already = _post(api, "/api/sources/vault/enable/options")
     assert (already.status_code, already.json()) == (409, {"error": "already_on"})
 

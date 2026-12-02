@@ -521,6 +521,13 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
 - Job Finder in Chat search (6d-2) is read from the clone's last fetched commit with the same
   reader and field cleaning as the Jobs page, never fetched by the indexer, never `profile.json`
   or `seen.json`, and used only while the `jobs` source is on. It is PRIVATE like every passage.
+- Imported ChatGPT and Claude chats (ADR-0034) are untrusted data. The importer reads only
+  `conversations.json` from the export, capped at 512 MiB however the ZIP describes it, never
+  images or attachments. Each message is written inside a fenced `~~~text` block longer than any
+  tilde run in it, so Obsidian renders nothing (no remote images, embeds or links). A conversation
+  the secret scan flags is not written at all, existing notes are never overwritten, and
+  `chats.imported` records counts only. The `chatgpt` and `claude` sources start off; while off,
+  their archive folders are hidden from the note tools, the index and retrieval.
 
 ## 14. Supply chain and development
 
