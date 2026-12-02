@@ -1,4 +1,4 @@
-"""The Notes page's link to the notes agent (ADR-0029), and the vault's status.
+"""The Notes page's link to the notes agent (ADR-0029, ADR-0030), and the vault's status.
 
 The WebSocket at /api/notes/ws carries requests to the in-process notes agent, as the chat's
 carries messages; it never proposes or executes by itself. It needs a dashboard session and an
@@ -12,6 +12,10 @@ card sends ``ended`` and nothing else. Closing the page cancels a card still wai
 Protocol, one JSON object per text frame:
   client  {"type": "search", "query": str, "folder": str}   folder relative to the vault, "" = all
           {"type": "open", "path": str}                      a note relative to the vault
+          {"type": "create", "path": str, "text": str}       a new note
+          {"type": "edit", "path": str, "sha256": str,       changes to a note, against the
+           "edits": [{"old": str, "new": str}, ...]}          hash its read returned
+          {"type": "move", "path": str, "to": str}           a new name or folder for a note
           {"type": "cancel"}                                 the card waiting, if any
   server  {"type": "approval_needed", "approval": {...}}
           {"type": "result", "approval_id", "tool", "result": {...}}
@@ -37,12 +41,12 @@ from syrion_runtime.api.chat import ChatSocket, SessionCheck
 from syrion_runtime.gateway import ApprovalStatus, GatewayError, PendingApproval
 from syrion_runtime.notes_agent import NotesAgent
 from syrion_runtime.sources import Sources
-from syrion_runtime.tools.notes import QUERY_MAX, NoteRefused
+from syrion_runtime.tools.notes import MAX_EDITS, QUERY_MAX, WRITE_CHARS, NoteRefused
 from syrion_runtime.tools.paths import FileRefused
 from syrion_runtime.tools.vault import VaultStore
 
 POLL_S = 0.5
-MAX_FRAME_CHARS = 4096
+MAX_FRAME_CHARS = 4 * WRITE_CHARS  # a write's text, with room for JSON escapes
 ENDED = frozenset({ApprovalStatus.DENIED, ApprovalStatus.EXPIRED, ApprovalStatus.CANCELLED})
 
 router = APIRouter(prefix="/api/notes", responses=ERRORS)
@@ -75,11 +79,38 @@ class OpenFrame(BaseModel):
     path: str = Field(min_length=1, max_length=512)
 
 
+class CreateFrame(BaseModel):
+    type: Literal["create"]
+    path: str = Field(min_length=1, max_length=512)
+    text: str = Field(max_length=WRITE_CHARS)
+
+
+class Change(BaseModel):
+    old: str = Field(max_length=WRITE_CHARS)
+    new: str = Field(max_length=WRITE_CHARS)
+
+
+class EditFrame(BaseModel):
+    type: Literal["edit"]
+    path: str = Field(min_length=1, max_length=512)
+    sha256: str = Field(min_length=64, max_length=64)
+    edits: list[Change] = Field(min_length=1, max_length=MAX_EDITS)
+
+
+class MoveFrame(BaseModel):
+    type: Literal["move"]
+    path: str = Field(min_length=1, max_length=512)
+    to: str = Field(min_length=1, max_length=512)
+
+
 class CancelFrame(BaseModel):
     type: Literal["cancel"]
 
 
-Frame = Annotated[SearchFrame | OpenFrame | CancelFrame, Field(discriminator="type")]
+Frame = Annotated[
+    SearchFrame | OpenFrame | CreateFrame | EditFrame | MoveFrame | CancelFrame,
+    Field(discriminator="type"),
+]
 
 
 class _Frame(BaseModel):
@@ -166,12 +197,7 @@ class NotesConnection:
             await self._send({"type": "error", "code": "busy"})  # decide the card first
             return True
         try:
-            if isinstance(frame, SearchFrame):
-                card = await asyncio.to_thread(
-                    self._agent.propose_search, frame.query, frame.folder
-                )
-            else:
-                card = await asyncio.to_thread(self._agent.propose_open, frame.path)
+            card = await asyncio.to_thread(self._propose, frame)
         except (NoteRefused, FileRefused) as error:
             await self._send({"type": "refused", "code": error.code, "detail": error.detail})
             return True
@@ -193,6 +219,21 @@ class NotesConnection:
             {"type": "approval_needed", "approval": approval_response(card).model_dump(mode="json")}
         )
         return True
+
+    def _propose(
+        self, frame: SearchFrame | OpenFrame | CreateFrame | EditFrame | MoveFrame
+    ) -> PendingApproval:
+        agent = self._agent
+        if isinstance(frame, SearchFrame):
+            return agent.propose_search(frame.query, frame.folder)
+        if isinstance(frame, OpenFrame):
+            return agent.propose_open(frame.path)
+        if isinstance(frame, CreateFrame):
+            return agent.propose_create(frame.path, frame.text)
+        if isinstance(frame, EditFrame):
+            edits = [{"old": c.old, "new": c.new} for c in frame.edits]
+            return agent.propose_edit(frame.path, frame.sha256, edits)
+        return agent.propose_move(frame.path, frame.to)
 
     async def _watch(self) -> bool:
         """Look at the waiting card: run it once approved, report it once it can't be."""

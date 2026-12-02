@@ -199,6 +199,76 @@ def test_switched_off_nothing_is_proposed(
         assert ws.receive_json()["code"] == "source_off"
 
 
+# -- writing (ADR-0030) -----------------------------------------------------------------------
+
+
+def _sha(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_create_a_note_after_approval(
+    api: TestClient, device: SoftAuthenticator, vault: Path
+) -> None:
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        card = _card(ws, {"type": "create", "path": "03_Projects/New.md", "text": "# New\n"})
+        assert card["approval"]["tool"] == "obsidian.create_note"
+        assert card["approval"]["risk_tier"] == "R1"
+        _approve(api, device, card)
+        result = ws.receive_json()
+    assert result["type"] == "result"
+    assert (vault / "03_Projects" / "New.md").read_text(encoding="utf-8") == "# New\n"
+
+
+def test_edit_a_note_after_approval_with_a_backup(
+    api: TestClient, device: SoftAuthenticator, vault: Path, settings: Settings
+) -> None:
+    note = vault / "03_Projects" / "Syrion.md"
+    frame = {
+        "type": "edit",
+        "path": "03_Projects/Syrion.md",
+        "sha256": _sha(note),
+        "edits": [{"old": "Phase 6a", "new": "Phase 6b"}],
+    }
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        card = _card(ws, frame)
+        assert card["approval"]["params"]["edits"] == frame["edits"]
+        _approve(api, device, card)
+        result = ws.receive_json()
+    assert result["type"] == "result", result
+    assert note.read_text(encoding="utf-8") == "# Syrion\nPhase 6b\n"
+    backup = settings.data_dir / "note-backups" / f"{result['result']['backup']}.md"
+    assert backup.read_text(encoding="utf-8") == "# Syrion\nPhase 6a\n"
+
+
+def test_move_a_note_after_approval(
+    api: TestClient, device: SoftAuthenticator, vault: Path
+) -> None:
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        frame = {"type": "move", "path": "03_Projects/Syrion.md", "to": "03_Projects/S.md"}
+        card = _card(ws, frame)
+        _approve(api, device, card)
+        result = ws.receive_json()
+    assert result["type"] == "result"
+    assert (vault / "03_Projects" / "S.md").exists()
+    assert not (vault / "03_Projects" / "Syrion.md").exists()
+
+
+def test_write_refusals_before_a_card(
+    api: TestClient, device: SoftAuthenticator, vault: Path
+) -> None:
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        ws.send_json({"type": "create", "path": "03_Projects/Syrion.md", "text": "x"})
+        assert ws.receive_json()["code"] == "exists"
+        ws.send_json({"type": "create", "path": "99_Restricted/a.md", "text": "x"})
+        assert ws.receive_json()["code"] == "restricted"
+        bad_hash = {"type": "edit", "path": "03_Projects/Syrion.md", "sha256": "x", "edits": []}
+        ws.send_json(bad_hash)
+        assert ws.receive_json() == {"type": "error", "code": "invalid_frame"}
+    assert _gateway(api).list_pending() == []
+
+
 # -- sources ----------------------------------------------------------------------------------
 
 

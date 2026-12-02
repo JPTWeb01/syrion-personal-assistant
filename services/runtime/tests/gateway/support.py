@@ -63,6 +63,10 @@ def _small_reads_only(proposal: OperationFields) -> None:
 
 READ_TOOL = ToolSpec("test.read", RiskTier.R0, reversible=True, validate=_small_reads_only)
 DELETE_TOOL = ToolSpec("test.delete", RiskTier.R2, reversible=False, validate=_accept)
+# An R1 write that is approved only on the PC, like the note writes (ADR-0030).
+LOCAL_WRITE_TOOL = ToolSpec(
+    "test.local_write", RiskTier.R1, reversible=True, validate=_accept, local_only=True
+)
 
 PROPOSAL_FIELDS: dict[str, Any] = {
     "agent_id": "research",

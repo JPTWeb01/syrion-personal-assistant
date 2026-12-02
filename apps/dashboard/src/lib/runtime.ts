@@ -222,7 +222,8 @@ const MESSAGES: Record<string, string> = {
     "Your PC didn't answer in time. If it comes back within 5 minutes it will still act on this.",
   site_unverified:
     "Your PC hasn't confirmed this site is the version you deployed, so it won't take approvals or resume from a phone. Deny and stop still work.",
-  local_only: "High-risk requests are approved on your PC. Open the dashboard there.",
+  local_only:
+    "This is approved only on your PC: note changes always, and high-risk requests unless you allowed them from the phone. Open the dashboard there.",
   not_paired: "This phone isn't paired. Pair it from your PC's dashboard first.",
   unknown_device: "The relay doesn't know this phone any more. Pair it again from your PC.",
   not_found: "That passkey no longer exists or is already revoked.",

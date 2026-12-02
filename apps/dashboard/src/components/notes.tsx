@@ -1,10 +1,10 @@
 "use client";
 
 import { startAuthentication } from "@simplewebauthn/browser";
-import { FileText, KeyRound, Search, X } from "lucide-react";
+import { FilePlus, FileText, FolderInput, KeyRound, Pencil, Save, Search, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
-import { ApprovalDetails, Countdown, useNow } from "@/components/approvals";
+import { ApprovalDetails, Countdown, NoteWritePreview, useNow } from "@/components/approvals";
 import { usePasskeyReady } from "@/components/passkey-forms";
 import { useSession } from "@/components/session";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +19,7 @@ import {
   type Approval,
   type NotesStatus,
 } from "@/lib/runtime";
+import { noteEdits } from "@/lib/note-edits";
 
 type Hit = { path: string; name_match: boolean; lines: { line: number; text: string }[] };
 type SearchResult = {
@@ -35,10 +36,18 @@ type NoteResult = {
   text: string;
 };
 
+type CreateResult = { path: string; bytes: number; sha256: string };
+type EditResult = CreateResult & { backup: string };
+type MoveResult = { from: string; to: string };
+
 /** What the runtime sends on the notes socket (see api/notes.py). */
 type ServerFrame =
   | { type: "approval_needed"; approval: Approval }
-  | { type: "result"; approval_id: string; tool: string; result: SearchResult | NoteResult }
+  | { type: "result"; approval_id: string; tool: "obsidian.search"; result: SearchResult }
+  | { type: "result"; approval_id: string; tool: "obsidian.read_note"; result: NoteResult }
+  | { type: "result"; approval_id: string; tool: "obsidian.create_note"; result: CreateResult }
+  | { type: "result"; approval_id: string; tool: "obsidian.edit_note"; result: EditResult }
+  | { type: "result"; approval_id: string; tool: "obsidian.move_note"; result: MoveResult }
   | { type: "ended"; approval_id: string; status: string }
   | { type: "refused"; code: string; detail: string }
   | { type: "error"; code: string };
@@ -50,9 +59,22 @@ const REFUSALS: Record<string, string> = {
   invalid_path:
     "That isn't a path inside the vault. Use forward slashes, like 03_Projects/Syrion.md.",
   hidden: "Hidden folders such as .obsidian aren't read.",
-  restricted: "That note is RESTRICTED, so Syrion never reads or shows it.",
+  restricted:
+    "That's RESTRICTED (a restricted folder, a note marked restricted, or text that looks like a password or key), so Syrion won't read, show or write it.",
   not_found: "No such note.",
-  not_a_note: "Only .md notes can be opened.",
+  not_a_note: "Only .md notes can be opened or written.",
+  not_text: "That note isn't UTF-8 text, so it can't be edited here.",
+  exists: "Something already has that name. Pick another; Syrion never overwrites a note.",
+  changed:
+    "The note changed since you opened it (perhaps a sync from your phone). Nothing was written. Open it again and redo the change.",
+  edit_mismatch: "The note changed since you opened it. Nothing was written. Open it again.",
+  edit_ambiguous: "The note changed since you opened it. Nothing was written. Open it again.",
+  edit_overlap: "Those changes overlap. Nothing was written. Open the note again and retry.",
+  too_large: "That's too long for one change (40,000 characters at most).",
+  link: "That path goes through a link or junction, so Syrion won't write there.",
+  moved: "That path goes through a link or junction, so Syrion won't write there.",
+  hard_link: "That note is hard-linked elsewhere, so Syrion won't change it.",
+  access_denied: "Windows refused access to that file. Is it open in another program?",
   invalid_query: "Type a search of 1 to 200 characters on one line.",
   busy: "Decide the card first, or discard it.",
   invalid_frame: "The runtime didn't understand that request.",
@@ -61,9 +83,9 @@ const REFUSALS: Record<string, string> = {
 };
 
 const ENDED: Record<string, string> = {
-  denied: "The request was denied. Nothing was read.",
-  expired: "The request expired. Nothing was read.",
-  cancelled: "The request was discarded. Nothing was read.",
+  denied: "The request was denied. Nothing was read or changed.",
+  expired: "The request expired. Nothing was read or changed.",
+  cancelled: "The request was discarded. Nothing was read or changed.",
 };
 
 function refusal(code: string, detail: string): string {
@@ -75,13 +97,23 @@ function countNotes(count: number, adjective = ""): string {
   return `${count} ${adjective}${count === 1 ? "note" : "notes"}`;
 }
 
-function isNote(result: SearchResult | NoteResult): result is NoteResult {
-  return "text" in result;
+const CARD_HEADINGS: Record<string, string> = {
+  "obsidian.search": "Search the vault?",
+  "obsidian.read_note": "Read this note?",
+  "obsidian.create_note": "Create this note?",
+  "obsidian.edit_note": "Change this note?",
+  "obsidian.move_note": "Move this note?",
+};
+
+/** The text as the runtime edits it: "\n" line breaks (it keeps the file's own endings itself). */
+function editable(text: string): string {
+  return text.replaceAll("\r\n", "\n");
 }
 
 /**
- * Search and read the Obsidian vault (ADR-0029). Each search or open is a card the owner approves
- * with a passkey; RESTRICTED notes are never shown, and a note's text is only ever shown as text.
+ * Search, read and change the Obsidian vault (ADR-0029, ADR-0030). Each search, open, create, edit
+ * or move is a card the owner approves with a passkey, on this PC for changes; RESTRICTED notes are
+ * never shown or written, and a note's text is only ever shown as text.
  */
 export function Notes() {
   const [status, setStatus] = useState<NotesStatus | null>(null);
@@ -92,7 +124,13 @@ export function Notes() {
   const [card, setCard] = useState<Approval | null>(null);
   const [search, setSearch] = useState<SearchResult | null>(null);
   const [note, setNote] = useState<NoteResult | null>(null);
+  const [newPath, setNewPath] = useState("");
+  const [newText, setNewText] = useState("");
+  const [draft, setDraft] = useState<string | null>(null);
+  const [moveTo, setMoveTo] = useState<string | null>(null);
   const socket = useRef<WebSocket | null>(null);
+  // The edited text waiting on a card, so the open note can show it once the edit is written.
+  const pendingText = useRef<string | null>(null);
 
   useEffect(() => {
     api
@@ -108,10 +146,46 @@ export function Notes() {
         return;
       case "result":
         setCard(null);
-        if (isNote(frame.result)) setNote(frame.result);
-        else {
-          setSearch(frame.result);
-          setNote(null);
+        switch (frame.tool) {
+          case "obsidian.read_note":
+            setNote(frame.result);
+            setDraft(null);
+            setMoveTo(null);
+            return;
+          case "obsidian.search":
+            setSearch(frame.result);
+            setNote(null);
+            return;
+          case "obsidian.create_note":
+            setNewPath("");
+            setNewText("");
+            setNotice(`Created ${frame.result.path}.`);
+            return;
+          case "obsidian.edit_note": {
+            const { result } = frame;
+            const text = pendingText.current;
+            pendingText.current = null;
+            setNote((open) =>
+              open && open.path === result.path && text !== null
+                ? { ...open, text, bytes: result.bytes, sha256: result.sha256 }
+                : open,
+            );
+            setDraft(null);
+            setNotice(
+              `Saved ${result.path}. The version before is backup ${result.backup}, kept 30 days; on this PC run \`uv run syrion notes restore ${result.backup}\` to put it back.`,
+            );
+            return;
+          }
+          case "obsidian.move_note": {
+            const { result } = frame;
+            setNote((open) =>
+              open && open.path === result.from ? { ...open, path: result.to } : open,
+            );
+            setPath(result.to);
+            setMoveTo(null);
+            setNotice(`Moved to ${result.to}. Links to it in other notes weren't changed.`);
+            return;
+          }
         }
         return;
       case "ended":
@@ -153,7 +227,7 @@ export function Notes() {
 
   useEffect(() => () => socket.current?.close(), []);
 
-  async function send(frame: Record<string, string>) {
+  async function send(frame: Record<string, unknown>) {
     setNotice(null);
     try {
       (await connect()).send(JSON.stringify(frame));
@@ -170,6 +244,30 @@ export function Notes() {
   function onOpen(event: FormEvent) {
     event.preventDefault();
     void send({ type: "open", path: path.trim() });
+  }
+
+  function onCreate(event: FormEvent) {
+    event.preventDefault();
+    void send({ type: "create", path: newPath.trim(), text: editable(newText) });
+  }
+
+  function onSave(event: FormEvent) {
+    event.preventDefault();
+    if (!note || draft === null) return;
+    const after = editable(draft);
+    const edits = noteEdits(editable(note.text), after);
+    if (edits.length === 0) {
+      setNotice("Nothing changed.");
+      return;
+    }
+    pendingText.current = after;
+    void send({ type: "edit", path: note.path, sha256: note.sha256, edits });
+  }
+
+  function onMove(event: FormEvent) {
+    event.preventDefault();
+    if (!note || moveTo === null) return;
+    void send({ type: "move", path: note.path, to: moveTo.trim() });
   }
 
   if (status === null)
@@ -248,6 +346,42 @@ export function Notes() {
         </Card>
       </div>
 
+      <Card>
+        <details>
+          <summary className="cursor-pointer font-semibold">New note</summary>
+          <form onSubmit={onCreate} className="mt-3 space-y-3" aria-label="Create a note">
+            <label className="block space-y-1 text-sm">
+              <span className="font-medium">Path inside the vault</span>
+              <input
+                value={newPath}
+                onChange={(event) => setNewPath(event.target.value)}
+                placeholder="00_Inbox/idea.md"
+                required
+                className="min-h-10 w-full rounded-md border bg-background px-2 font-mono"
+              />
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span className="font-medium">Text</span>
+              <textarea
+                value={newText}
+                onChange={(event) => setNewText(event.target.value)}
+                rows={8}
+                maxLength={40000}
+                className="w-full rounded-md border bg-background p-2 font-mono text-sm"
+              />
+            </label>
+            <CardDescription>
+              You approve the exact text with your passkey, on this PC. Syrion never overwrites an
+              existing note.
+            </CardDescription>
+            <Button type="submit" disabled={busy || !status.enabled || !newPath.trim()}>
+              <FilePlus aria-hidden="true" />
+              Create
+            </Button>
+          </form>
+        </details>
+      </Card>
+
       {notice && (
         <p role="status" className="text-sm text-muted-foreground">
           {notice}
@@ -275,15 +409,94 @@ export function Notes() {
               variant="ghost"
               size="icon"
               aria-label="Close the note"
-              onClick={() => setNote(null)}
+              onClick={() => {
+                setNote(null);
+                setDraft(null);
+                setMoveTo(null);
+              }}
             >
               <X aria-hidden="true" />
             </Button>
           </div>
-          {/* Plain text only: a note is data, never markup or instructions (S-10). */}
-          <pre className="max-h-[32rem] overflow-auto rounded-md bg-muted p-3 font-mono text-sm break-words whitespace-pre-wrap">
-            {note.text}
-          </pre>
+          {draft === null && moveTo === null && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                disabled={busy || !status.enabled}
+                onClick={() => setDraft(editable(note.text))}
+              >
+                <Pencil aria-hidden="true" />
+                Edit
+              </Button>
+              <Button
+                variant="outline"
+                disabled={busy || !status.enabled}
+                onClick={() => setMoveTo(note.path)}
+              >
+                <FolderInput aria-hidden="true" />
+                Move or rename
+              </Button>
+            </div>
+          )}
+          {moveTo !== null && (
+            <form onSubmit={onMove} className="space-y-3" aria-label="Move or rename the note">
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium">New path inside the vault</span>
+                <input
+                  value={moveTo}
+                  onChange={(event) => setMoveTo(event.target.value)}
+                  required
+                  className="min-h-10 w-full rounded-md border bg-background px-2 font-mono"
+                />
+              </label>
+              <CardDescription>
+                Links to this note in other notes aren&apos;t updated. Nothing is overwritten.
+              </CardDescription>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="submit"
+                  disabled={busy || !moveTo.trim() || moveTo.trim() === note.path}
+                >
+                  <FolderInput aria-hidden="true" />
+                  Move
+                </Button>
+                <Button variant="outline" onClick={() => setMoveTo(null)} disabled={busy}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
+          {draft !== null ? (
+            <form onSubmit={onSave} className="space-y-3" aria-label="Edit the note">
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium">Text</span>
+                <textarea
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  rows={18}
+                  className="w-full rounded-md border bg-background p-2 font-mono text-sm"
+                />
+              </label>
+              <CardDescription>
+                Saving shows a card with each change. The note is backed up first, outside the
+                vault, and the save is refused if the note changed meanwhile.
+              </CardDescription>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" disabled={busy}>
+                  <Save aria-hidden="true" />
+                  Save
+                </Button>
+                <Button variant="outline" onClick={() => setDraft(null)} disabled={busy}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          ) : (
+            /* Plain text only: a note is data, never markup or instructions (S-10). */
+            <pre className="max-h-[32rem] overflow-auto rounded-md bg-muted p-3 font-mono text-sm break-words whitespace-pre-wrap">
+              {note.text}
+            </pre>
+          )}
         </Card>
       )}
 
@@ -333,7 +546,7 @@ export function Notes() {
   );
 }
 
-/** A search or open waiting for the owner: approve it here with a passkey, or discard it. */
+/** A search, open or note change waiting for the owner: approve it here with a passkey, or discard it. */
 function NoteCard({
   approval,
   onDiscard,
@@ -370,13 +583,14 @@ function NoteCard({
     <Card aria-labelledby="note-card-heading" className="space-y-3 border-2">
       <div className="flex flex-wrap items-center gap-2">
         <h3 id="note-card-heading" className="text-base font-semibold">
-          {approval.tool === "obsidian.search" ? "Search the vault?" : "Read this note?"}
+          {CARD_HEADINGS[approval.tool] ?? "Approve this?"}
         </h3>
         <Badge>{approval.risk_tier}</Badge>
         <Countdown expiresAt={approval.expires_at} now={now} />
       </div>
       <p className="font-mono text-sm break-all">{approval.target}</p>
       <CardDescription>{approval.data_read}</CardDescription>
+      <NoteWritePreview approval={approval} />
       <ApprovalDetails approval={approval} />
       {problem && <CardDescription>{problem}</CardDescription>}
       <div className="flex flex-wrap gap-2">

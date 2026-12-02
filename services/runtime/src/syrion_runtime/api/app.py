@@ -52,6 +52,7 @@ from syrion_runtime.storage.database import (
 from syrion_runtime.tools.cloud import CloudLink, cloud_tools
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger
 from syrion_runtime.tools.files import file_tools
+from syrion_runtime.tools.note_backups import NoteBackups
 from syrion_runtime.tools.notes import note_tools
 from syrion_runtime.tools.paths import PathPolicy
 from syrion_runtime.tools.roots import RootStore
@@ -99,6 +100,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.sources = sources
         vaults = VaultStore(engine, roots)
         app.state.vaults = vaults
+        # Copies of notes before Syrion changes them, outside the vault (ADR-0030).
+        backups = NoteBackups(settings.data_dir)
+        backups.prune()
 
         def provider_on(provider: str) -> bool:
             return provider in SOURCES and sources.enabled(provider)
@@ -112,12 +116,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 [
                     *file_tools(policy),
                     *cloud_tools(cloud),
-                    *note_tools(policy, vaults, sources),
+                    *note_tools(policy, vaults, sources, backups),
                 ]
             ),
             verifier=verifier,
         )
-        app.state.notes_agent = NotesAgent(app.state.gateway, vaults)
+        app.state.notes_agent = NotesAgent(app.state.gateway, vaults, backups)
         # The hardware monitor, the resource guard and the router (ADR-0019). The router sends to
         # the cloud only what the gateway has just consumed for cloud.chat.
         app.state.local_ai = create_local_ai(settings, engine, cloud_gate=cloud.gate)

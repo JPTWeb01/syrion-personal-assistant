@@ -65,6 +65,9 @@ from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.sources import SourceError, Sources
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger, Limits, money
+from syrion_runtime.tools.note_backups import BackupError, NoteBackups
+from syrion_runtime.tools.notes import NoteRefused, restore_backup
+from syrion_runtime.tools.paths import FileRefused, PathPolicy
 from syrion_runtime.tools.roots import Classification, RootError, RootStore
 from syrion_runtime.tools.vault import VaultError, VaultStore
 
@@ -268,6 +271,44 @@ def vault_clear(settings: Settings) -> int:
         return EXIT_OK
     print("Vault cleared. The note tools refuse until a vault is set again.")
     print("Its roots stay; remove them with `syrion roots list` and `syrion roots remove ID`.")
+    return EXIT_OK
+
+
+def notes_backups(settings: Settings) -> int:
+    backups = NoteBackups(settings.data_dir).list()
+    if not backups:
+        print("No note backups. Syrion saves one before each note edit, kept 30 days.")
+        return EXIT_OK
+    for backup in backups:
+        when = backup.created.astimezone().strftime("%Y-%m-%d %H:%M")
+        print(f"{backup.id}  {when}  {backup.bytes:>7} bytes  {backup.path}")
+    print("Put one back with `syrion notes restore ID`.")
+    return EXIT_OK
+
+
+def notes_restore(settings: Settings, backup_id: str) -> int:
+    """At the PC, like `vault set`: whoever runs commands here already holds that authority."""
+    store = NoteBackups(settings.data_dir)
+    with _engine(settings) as engine:
+        roots = RootStore(engine, protected=[settings.data_dir])
+        vaults = VaultStore(engine, roots)
+        policy = PathPolicy(roots.views, protected=roots.protected)
+        try:
+            backup, saved = restore_backup(vaults, policy, store, backup_id)
+        except (BackupError, NoteRefused, FileRefused) as error:
+            print(f"Not restored ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+        with engine.begin() as connection:
+            append_event(
+                connection,
+                ts=int(datetime.now(UTC).timestamp()),
+                type="note.restored",
+                actor="owner",
+                data={"backup": backup.id, "saved": saved.id if saved else None},
+            )
+    print(f"Restored {backup.path} from {backup.id}.")
+    if saved is not None:
+        print(f"The version it replaced is backup {saved.id}; restore that to undo.")
     return EXIT_OK
 
 
@@ -974,6 +1015,11 @@ def build_parser() -> argparse.ArgumentParser:
     vault_set_command.add_argument("path", help=r"the vault's folder, such as C:\Vault")
     vault_commands.add_parser("show", help="show the vault and whether its source is on")
     vault_commands.add_parser("clear", help="forget the vault (its roots stay)")
+    notes = commands.add_parser("notes", help="backups of notes Syrion changed")
+    notes_commands = notes.add_subparsers(dest="notes_command", required=True)
+    notes_commands.add_parser("backups", help="list note backups, newest first (kept 30 days)")
+    restore = notes_commands.add_parser("restore", help="put a backup back in the vault")
+    restore.add_argument("backup_id", help="the id shown by `syrion notes backups`")
     sources = commands.add_parser("sources", help="switch the vault and cloud providers on or off")
     sources_commands = sources.add_subparsers(dest="sources_command")
     sources_commands.add_parser("list", help="show each source and whether it is on")
@@ -1072,6 +1118,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return vault_show(settings)
         if args.vault_command == "clear":
             return vault_clear(settings)
+    if args.command == "notes":
+        settings = get_settings()
+        if args.notes_command == "backups":
+            return notes_backups(settings)
+        return notes_restore(settings, args.backup_id)
     if args.command == "sources":
         settings = get_settings()
         if args.sources_command in (None, "list"):

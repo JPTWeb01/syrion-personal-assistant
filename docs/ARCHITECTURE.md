@@ -250,8 +250,10 @@ in `03_Projects` is the source of truth; phone notes land in `00_Inbox\Mobile`. 
 dashboard's Notes page talks over `/api/notes/ws` to an in-process notes agent, which proposes
 `obsidian.search` and `obsidian.read_note` (R0) through the gateway and returns each approved result
 only to that page. Settings → Sources switches the vault, Groq and Gemini off at once; on needs a PC
-passkey. Reads, searches and (6b) writes are tools behind the gateway. Write cards show destination, filename, full
-content, whether the file exists, and whether it would be overwritten. Indexing for RAG covers
+passkey. Since 6b-1 (ADR-0030) the same agent proposes `obsidian.create_note`, `obsidian.edit_note`
+and `obsidian.move_note` (R1, approved on the PC only). Their cards show the exact new text or each
+removed and added piece; nothing is overwritten, an edit is refused if the note changed since it
+was read, and the note is first backed up to `note-backups` in the data folder for 30 days. Indexing for RAG covers
 approved folders only, with source citations and classification filtering.
 
 **Job Finder** (Phase 8: the read-only part 8a comes after Part 6b, the rest with the Career

@@ -20,7 +20,7 @@ from syrion_runtime.relay_client.pairing import Paired, PairingService
 from syrion_runtime.storage.database import create_db_engine, upgrade_to_head
 from tests.auth.authenticator import SoftAuthenticator
 from tests.auth.test_service import _register
-from tests.gateway.support import DELETE_TOOL, READ_TOOL, FakeClock
+from tests.gateway.support import DELETE_TOOL, LOCAL_WRITE_TOOL, READ_TOOL, FakeClock
 
 from .support import RELAY, RP_ID, TOKEN, FakeRelay, SimPhone
 
@@ -168,7 +168,7 @@ def world(engine: Engine, secret_store: MemorySecretStore) -> Iterator[World]:
         pairing=pairing,
         gateway=PermissionGateway(
             engine,
-            registry=ToolRegistry([READ_TOOL, DELETE_TOOL]),
+            registry=ToolRegistry([READ_TOOL, DELETE_TOOL, LOCAL_WRITE_TOOL]),
             verifier=verifier,
             clock=clock,
         ),
