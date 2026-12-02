@@ -80,12 +80,13 @@ Risk = likelihood × impact *after* mitigation (L/M/H).
 | **T-23** | Emergency stop bypassed or silently cleared | X4, X6 | Persisted flag checked on every operation; resume needs a passkey; tested by S-09 | **L** |
 | **T-24** | Job Finder acts outside Syrion's gateway | — | Documented boundary: Job Finder runs in its own GitHub Actions with its own limits; Syrion only reads its output and triggers runs with approval | **Accepted** |
 | **T-25** | A hostile or oversized chat export (ZIP bomb, injected text, remote-image beacons, pasted secrets) is imported into the vault | X3 / TB3, TB7 | Only `conversations.json` read, byte-capped regardless of the ZIP header; messages fenced as inert text; secret-flagged conversations skipped; never overwrites; switches off until the owner turns them on with a passkey (ADR-0034) | **L** |
+| **T-26** | A project note's `repo:` line or the repository's text steers Syrion: a path outside the projects folder, an uncommitted secret, or a README written to inject instructions into the draft | X3 / TB3, TB7 | `repo:` limited to a linkless folder inside the owner-set projects folder and a git top; only committed README, roadmap and commit subjects read through hardened git; secret-flagged text left out; drafted only by a local model with fenced data; the draft can only become bullet lines in three sections, shown on a PC-only edit card (ADR-0035) | **L** |
 
 ## 5. OWASP Top 10 for LLM Applications: coverage
 
 | Risk | Covered by |
 |---|---|
-| Prompt injection | T-07, T-08, T-22 |
+| Prompt injection | T-07, T-08, T-22, T-26 |
 | Sensitive information disclosure | T-01, T-13, T-14 |
 | Supply chain | T-16 |
 | Data and model poisoning | T-16, T-17 |

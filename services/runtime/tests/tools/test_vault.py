@@ -181,6 +181,7 @@ def test_sources_start_on_and_switch_off_with_an_audit(engine: Engine) -> None:
         ("gemini", True),
         ("chatgpt", False),  # the imported chats start off (6c)
         ("claude", False),
+        ("code", True),  # project notes refresh from their repositories (6b-2)
     ]
     assert sources.disable("groq", actor="owner") is True
     assert sources.disable("groq", actor="owner") is False  # already off: nothing recorded

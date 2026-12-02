@@ -30,7 +30,9 @@ C:\Vault
 - A project note follows one template of about a screen: frontmatter `status` (active, paused,
   done) and `updated`, then Goal, Stack, Now, Next (3–5 steps), Decisions (one line each), Links.
   Syrion answers project questions from these notes first.
-- Code repositories are not indexed. When the owner asks to refresh a project note (6b/6d), Syrion
+- Code repositories are not indexed (refreshing is in
+  [ADR-0035](0035-project-note-refresh-from-the-repository.md)). When the owner asks to refresh a
+  project note (6b/6d), Syrion
   reads only that repository's `README`, roadmap and the last 20 commit messages, each read
   approved. It never reads `.env*`, `private/`, `node_modules/`, build output, `.git/` internals or
   anything matching a secret pattern.

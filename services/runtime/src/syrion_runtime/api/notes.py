@@ -16,12 +16,20 @@ Protocol, one JSON object per text frame:
           {"type": "edit", "path": str, "sha256": str,       changes to a note, against the
            "edits": [{"old": str, "new": str}, ...]}          hash its read returned
           {"type": "move", "path": str, "to": str}           a new name or folder for a note
+          {"type": "refresh", "path": str, "sha256": str,    refresh a project note from the
+           "text": str}                                       repository its repo: line names
           {"type": "cancel"}                                 the card waiting, if any
   server  {"type": "approval_needed", "approval": {...}}
           {"type": "result", "approval_id", "tool", "result": {...}}
           {"type": "ended", "approval_id", "status"}         denied, expired or cancelled
           {"type": "refused", "code", "detail"}              not proposed, or failed when run
           {"type": "error", "code"}                          a malformed or untimely frame
+          {"type": "drafting", "path"}                       the local model is drafting
+          {"type": "draft", "path", "text"}                  the note as the edit card leaves it
+
+A refresh (ADR-0035) is two cards: ``projects.read_repo`` first; once it has run and its result
+is sent, the local model drafts the note's new Stack, Now and Next, and an ordinary edit card
+against the version the page opened follows, with the ``draft`` frame before it.
 """
 
 from __future__ import annotations
@@ -39,14 +47,28 @@ from syrion_runtime.api.approvals import approval_response
 from syrion_runtime.api.auth import COOKIE, ERRORS, CurrentSession
 from syrion_runtime.api.chat import ChatSocket, SessionCheck
 from syrion_runtime.gateway import ApprovalStatus, GatewayError, PendingApproval
+from syrion_runtime.llm.errors import LLMError
 from syrion_runtime.notes_agent import NotesAgent
+from syrion_runtime.project_refresh import DraftRefused
 from syrion_runtime.sources import Sources
 from syrion_runtime.tools.job_finder import JobRefused
 from syrion_runtime.tools.notes import MAX_EDITS, QUERY_MAX, WRITE_CHARS, NoteRefused
 from syrion_runtime.tools.paths import FileRefused
+from syrion_runtime.tools.project_repo import TOOL as REPO_TOOL
+from syrion_runtime.tools.project_repo import ProjectRefused, ProjectsStore
 from syrion_runtime.tools.vault import VaultStore
 
 POLL_S = 0.5
+# What a proposal can be refused with; each carries a stable code and a detail that quotes nothing.
+REFUSALS = (
+    NoteRefused,
+    FileRefused,
+    JobRefused,
+    ProjectRefused,
+    DraftRefused,
+    LLMError,
+    GatewayError,
+)
 MAX_FRAME_CHARS = 4 * WRITE_CHARS  # a write's text, with room for JSON escapes
 ENDED = frozenset({ApprovalStatus.DENIED, ApprovalStatus.EXPIRED, ApprovalStatus.CANCELLED})
 
@@ -56,6 +78,8 @@ router = APIRouter(prefix="/api/notes", responses=ERRORS)
 class NotesStatusResponse(BaseModel):
     vault: str | None  # the folder set with `syrion vault set`, or None
     enabled: bool  # the vault source switch
+    projects: str | None = None  # the folder set with `syrion projects set`, or None
+    code_enabled: bool = False  # the "code" source switch (ADR-0035)
 
 
 @router.get("", operation_id="getNotesStatus", response_model=NotesStatusResponse)
@@ -63,9 +87,13 @@ def notes_status(request: Request, _: CurrentSession) -> NotesStatusResponse:
     # Only what the runtime has recorded; nothing on disk is read without an approval.
     vaults: VaultStore = request.app.state.vaults
     sources: Sources = request.app.state.sources
+    projects: ProjectsStore = request.app.state.projects
     vault = vaults.get()
     return NotesStatusResponse(
-        vault=vault.path if vault else None, enabled=sources.enabled("vault")
+        vault=vault.path if vault else None,
+        enabled=sources.enabled("vault"),
+        projects=projects.get(),
+        code_enabled=sources.enabled("code"),
     )
 
 
@@ -104,12 +132,19 @@ class MoveFrame(BaseModel):
     to: str = Field(min_length=1, max_length=512)
 
 
+class RefreshFrame(BaseModel):
+    type: Literal["refresh"]
+    path: str = Field(min_length=1, max_length=512)
+    sha256: str = Field(min_length=64, max_length=64)
+    text: str = Field(max_length=WRITE_CHARS)  # the note as the page opened it
+
+
 class CancelFrame(BaseModel):
     type: Literal["cancel"]
 
 
 Frame = Annotated[
-    SearchFrame | OpenFrame | CreateFrame | EditFrame | MoveFrame | CancelFrame,
+    SearchFrame | OpenFrame | CreateFrame | EditFrame | MoveFrame | RefreshFrame | CancelFrame,
     Field(discriminator="type"),
 ]
 
@@ -218,10 +253,20 @@ class CardConnection:
             return True
         try:
             card = await asyncio.to_thread(self._propose, frame)
-        except (NoteRefused, FileRefused, JobRefused) as error:
-            await self._send({"type": "refused", "code": error.code, "detail": error.detail})
+        except REFUSALS as error:
+            await self._refused(error)
             return True
-        except GatewayError as error:
+        await self._offer(card)
+        return True
+
+    async def _offer(self, card: PendingApproval) -> None:
+        self._card = card
+        await self._send(
+            {"type": "approval_needed", "approval": approval_response(card).model_dump(mode="json")}
+        )
+
+    async def _refused(self, error: Exception) -> None:
+        if isinstance(error, GatewayError):
             # A validator's refusal arrives as invalid_params with the tool's words after it;
             # they never quote a note. Pass on the tool's own code where there is one.
             code, _, detail = error.detail.partition(": ")
@@ -233,12 +278,12 @@ class CardConnection:
                     "detail": detail if known else "",
                 }
             )
-            return True
-        self._card = card
-        await self._send(
-            {"type": "approval_needed", "approval": approval_response(card).model_dump(mode="json")}
-        )
-        return True
+            return
+        code, detail = getattr(error, "code", "refused"), getattr(error, "detail", "")
+        await self._send({"type": "refused", "code": code, "detail": detail})
+
+    async def _after(self, card: PendingApproval, result: dict[str, Any]) -> None:
+        """What follows a card's result on this page, if anything."""
 
     def _parse(self, value: object) -> BaseModel:
         raise NotImplementedError
@@ -283,6 +328,7 @@ class CardConnection:
                 "result": result,
             }
         )
+        await self._after(card, result)
         return True
 
 
@@ -295,14 +341,20 @@ class NotesConnection(CardConnection):
     ) -> None:
         super().__init__(websocket, agent=agent, auth=auth, token=token)
         self._notes = agent
+        self._refresh: RefreshFrame | None = None  # the note a read card was proposed for
 
     def _parse(self, value: object) -> BaseModel:
         return _Frame.model_validate({"frame": value}).frame
 
     def _propose(
-        self, frame: SearchFrame | OpenFrame | CreateFrame | EditFrame | MoveFrame
+        self, frame: SearchFrame | OpenFrame | CreateFrame | EditFrame | MoveFrame | RefreshFrame
     ) -> PendingApproval:
         agent = self._notes
+        self._refresh = None
+        if isinstance(frame, RefreshFrame):
+            card = agent.propose_repo_read(frame.path, frame.text)
+            self._refresh = frame
+            return card
         if isinstance(frame, SearchFrame):
             return agent.propose_search(frame.query, frame.folder)
         if isinstance(frame, OpenFrame):
@@ -313,6 +365,21 @@ class NotesConnection(CardConnection):
             edits = [{"old": c.old, "new": c.new} for c in frame.edits]
             return agent.propose_edit(frame.path, frame.sha256, edits)
         return agent.propose_move(frame.path, frame.to)
+
+    async def _after(self, card: PendingApproval, result: dict[str, Any]) -> None:
+        refresh, self._refresh = self._refresh, None
+        if refresh is None or card.operation.tool != REPO_TOOL:
+            return
+        await self._send({"type": "drafting", "path": refresh.path})
+        try:
+            draft, edit = await asyncio.to_thread(
+                self._notes.draft_refresh, refresh.path, refresh.sha256, refresh.text, result
+            )
+        except REFUSALS as error:
+            await self._refused(error)
+            return
+        await self._send({"type": "draft", "path": refresh.path, "text": draft.text})
+        await self._offer(edit)
 
 
 @router.websocket("/ws")

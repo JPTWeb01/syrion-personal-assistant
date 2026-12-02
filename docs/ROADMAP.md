@@ -168,9 +168,11 @@ source has its own switch.
   against the note's hash so a Syncthing change is never overwritten), backups in the data folder
   kept 30 days with `syrion notes backups/restore`, New note, Edit and Move buttons on the Notes
   page ([ADR-0030](decisions/0030-note-writes-backups-and-pc-only-approval.md))
-- [ ] Part 6b-2: refresh a project note from its repository (README, roadmap and the last 20
-  commit messages, read-only, behind an approval card) and fill new project notes from the
-  template
+- [x] Part 6b-2 (2026-12-02): refresh a project note from its repository (README, roadmap and the
+  last 20 commit messages from `HEAD` through git, read-only, behind an approval card, drafted by
+  the local model and written through a PC-only edit card), `syrion projects set/show/clear`, the
+  `code` source, and New note's project template
+  ([ADR-0035](decisions/0035-project-note-refresh-from-the-repository.md))
 - [x] Part 6c ([ADR-0034](decisions/0034-importing-chatgpt-and-claude-chats.md)): `syrion import
   chats` for ChatGPT and Claude exports into `05_Archive\AI Chats`, with their switches off by
   default

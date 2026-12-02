@@ -528,6 +528,13 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   the secret scan flags is not written at all, existing notes are never overwritten, and
   `chats.imported` records counts only. The `chatgpt` and `claude` sources start off; while off,
   their archive folders are hidden from the note tools, the index and retrieval.
+- Refreshing a project note (ADR-0035) reads only committed files at `HEAD` through git (README,
+  roadmap, the last 20 commit subjects), never the working folder, with every git transport,
+  hook and filter off. The `repo:` value must name a real folder inside the projects folder the
+  owner set at the PC, without links, and the top of a repository. Secret-flagged files and
+  subjects are left out. The read and the resulting edit are two cards; the edit is approved on the
+  PC only. Only the local `gemma3:4b` drafts, fenced between `<<<DATA` and `DATA>>>`, and its
+  answer can only become capped bullet lines in the Stack, Now and Next sections.
 
 ## 14. Supply chain and development
 

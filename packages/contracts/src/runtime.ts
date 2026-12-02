@@ -1267,8 +1267,15 @@ export interface components {
         };
         /** NotesStatusResponse */
         NotesStatusResponse: {
+            /**
+             * Code Enabled
+             * @default false
+             */
+            code_enabled: boolean;
             /** Enabled */
             enabled: boolean;
+            /** Projects */
+            projects?: string | null;
             /** Vault */
             vault: string | null;
         };

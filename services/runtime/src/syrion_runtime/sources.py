@@ -26,7 +26,7 @@ from syrion_runtime.canonical import canonical_bytes, sha256_hex
 from syrion_runtime.gateway.errors import ApprovalError
 from syrion_runtime.storage.models import RuntimeMeta
 
-SourceName = Literal["vault", "jobs", "groq", "gemini", "chatgpt", "claude"]
+SourceName = Literal["vault", "jobs", "groq", "gemini", "chatgpt", "claude", "code"]
 ENABLE_TYPE = "syrion.source.enable"
 OWNER = "owner"
 
@@ -59,6 +59,11 @@ SOURCES: dict[str, SourceInfo] = {
             "Claude chats",
             "Use the Claude conversations imported into 05_Archive\\AI Chats\\Claude",
             default_on=False,
+        ),
+        SourceInfo(
+            "code",
+            "Code projects",
+            "Read a project's README, roadmap and recent commits to refresh its note",
         ),
     )
 }
