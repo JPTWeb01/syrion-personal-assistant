@@ -23,6 +23,24 @@ const UNAVAILABLE: Record<string, string> = {
 
 type Deadline = Brief["deadlines"]["items"][number];
 
+/** Where to sort the inbox (ADR-0038): the suggestions themselves stay on the PC's Notes page. */
+function SortLine({ suggested, remote }: { suggested: number; remote: boolean }) {
+  const lead =
+    suggested > 0 ? `${count(suggested, "note has", "notes have")} a suggested folder. ` : "";
+  if (remote)
+    return (
+      <p className="text-sm text-muted-foreground">{lead}Sort them on the PC&apos;s Notes page.</p>
+    );
+  return (
+    <p className="text-sm text-muted-foreground">
+      {lead}
+      <Link href="/notes/#inbox" className="text-primary underline underline-offset-4">
+        Sort them on the Notes page
+      </Link>
+    </p>
+  );
+}
+
 /** A PC whose runtime predates deadlines sends a brief without them: show no section. */
 function deadlinesOf(brief: Brief): Brief["deadlines"] | undefined {
   return (brief as Partial<Brief>).deadlines;
@@ -161,6 +179,7 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
                 ))}
               </ul>
             )}
+            {inbox.count > 0 && <SortLine suggested={inbox.suggested ?? 0} remote={remote} />}
           </>
         )}
       </section>

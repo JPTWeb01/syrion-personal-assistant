@@ -19,6 +19,12 @@ that would make a note RESTRICTED (a secret, or ``classification: restricted``).
 
 The imported chats' folders (ADR-0034) need their own source on too: while one is off, a note in it
 is refused with ``source_off`` and a search walks past the folder.
+
+obsidian.read_inbox (ADR-0038) is R0 and approved only on the PC: it reads the name and opening
+text of up to ``SORT_NOTES`` notes directly in ``00_Inbox/Mobile`` (RESTRICTED ones skipped) and
+lists the folders a note may be moved to, two levels deep, never a hidden, RESTRICTED, inbox,
+template, attachment or imported-chats folder. The notes agent hands that to the local model to
+suggest a folder for each; every move is still its own obsidian.move_note card.
 """
 
 from __future__ import annotations
@@ -36,6 +42,7 @@ from syrion_runtime.tools.note_backups import Backup, NoteBackups
 from syrion_runtime.tools.paths import FileRefused, PathPolicy
 from syrion_runtime.tools.vault import (
     ARCHIVE_SOURCES,
+    CHATS_FOLDER,
     NoteClass,
     Vault,
     VaultStore,
@@ -50,6 +57,7 @@ SEARCH_TOOL = "obsidian.search"
 CREATE_TOOL = "obsidian.create_note"
 EDIT_TOOL = "obsidian.edit_note"
 MOVE_TOOL = "obsidian.move_note"
+READ_INBOX_TOOL = "obsidian.read_inbox"
 WRITE_TOOLS = frozenset({CREATE_TOOL, EDIT_TOOL, MOVE_TOOL})
 SOURCE = "vault"
 
@@ -65,6 +73,12 @@ NOTE_SUFFIX = ".md"
 WRITE_CHARS = 40_000  # characters a create or an edit may carry in all (the card's limit is 64 KiB)
 MAX_EDITS = 50
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
+INBOX = ("00_Inbox", "Mobile")  # the phone inbox, below the vault
+SORT_NOTES = 15  # notes read for one sort
+SORT_CHARS = 1_000  # characters of each note's opening text
+MAX_DESTINATIONS = 60  # folders offered as destinations
+SKIPPED_LABELS = frozenset({"templates", "template", "attachments", "attachment", "assets"})
+_NUMBER = re.compile(r"^\d+[_\s.-]+")
 
 
 class NoteRefused(ValueError):  # noqa: N818 - a refusal, like FileRefused
@@ -335,6 +349,100 @@ def note_tools(
             "truncated": truncated,
         }
 
+    # -- the phone inbox, for sorting (ADR-0038) -------------------------------------------------
+
+    def inbox_target(target: str) -> tuple[Vault, tuple[str, ...]]:
+        vault, names = common(target, folder=True)
+        if tuple(n.casefold() for n in names) != tuple(n.casefold() for n in INBOX):
+            raise NoteRefused("not_the_inbox", "only " + "/".join(INBOX) + " is sorted")
+        return vault, names
+
+    def validate_read_inbox(operation: OperationFields) -> None:
+        if operation.params:
+            raise NoteRefused("invalid_params", "this tool takes no parameters")
+        inbox_target(operation.target)
+        fs.check_directory(operation.target)
+
+    def destination(vault: Vault, path: str, name: str) -> bool:
+        """Whether a folder may be offered as somewhere to move a note."""
+        if skip_folder(vault, path, name) or vaults.folder_restricted(vault, path, folder=True):
+            return False
+        names = vaults.relative(vault, path) or ()
+        if names and names[0].casefold() == INBOX[0].casefold():
+            return False
+        if len(names) >= 2 and tuple(n.casefold() for n in names[:2]) == tuple(
+            n.casefold() for n in CHATS_FOLDER
+        ):
+            return False
+        return _NUMBER.sub("", name).strip().casefold() not in SKIPPED_LABELS
+
+    def destinations(vault: Vault) -> tuple[list[str], bool]:
+        found: list[str] = []
+        cut = False
+        level = [vault.path]
+        for _ in range(2):
+            below: list[str] = []
+            for folder in level:
+                try:
+                    entries, more = fs.list_directory(folder, MAX_FOLDER_ENTRIES)
+                except FileRefused:
+                    continue
+                cut = cut or more
+                for entry in sorted(entries, key=lambda e: e.name.casefold()):
+                    if entry.kind != "directory":
+                        continue
+                    path = flavour.join(folder, entry.name)
+                    if not destination(vault, path, entry.name):
+                        continue
+                    if len(found) >= MAX_DESTINATIONS:
+                        return found, True
+                    found.append(_relative(vaults.relative(vault, path) or ()))
+                    below.append(path)
+            level = below
+        return found, cut
+
+    def execute_read_inbox(operation: OperationRequest) -> dict[str, Any]:
+        vault, names = inbox_target(operation.target)
+        entries, cut = fs.list_directory(operation.target, MAX_FOLDER_ENTRIES)
+        notes: list[dict[str, Any]] = []
+        skipped = 0
+        more = cut
+        for entry in sorted(entries, key=lambda e: e.name.casefold()):
+            if (
+                entry.kind != "file"
+                or hidden_name(entry.name)
+                or not entry.name.casefold().endswith(NOTE_SUFFIX)
+            ):
+                continue
+            if len(notes) >= SORT_NOTES:
+                more = True
+                break
+            path = flavour.join(operation.target, entry.name)
+            try:
+                text = fs.read_file(path, READ_LIMIT).decode("utf-8-sig")
+            except (FileRefused, UnicodeDecodeError):
+                skipped += 1
+                continue
+            if content_class(text) is NoteClass.RESTRICTED:
+                skipped += 1  # never shown, never given to the model
+                continue
+            notes.append(
+                {
+                    "path": _relative((*names, entry.name)),
+                    "name": entry.name[: -len(NOTE_SUFFIX)],
+                    "text": text[:SORT_CHARS],
+                }
+            )
+        folders, folders_cut = destinations(vault)
+        return {
+            "folder": _relative(names),
+            "notes": notes,
+            "skipped": skipped,
+            "more": more,
+            "folders": folders,
+            "folders_more": folders_cut,
+        }
+
     # -- write (ADR-0030) -----------------------------------------------------------------------
 
     def note_target(target: str) -> tuple[str, ...]:
@@ -433,6 +541,15 @@ def note_tools(
         return tools
     return [
         *tools,
+        # Reading the inbox only leads to moves, so it comes with the write tools (ADR-0038).
+        ToolSpec(
+            READ_INBOX_TOOL,
+            RiskTier.R0,
+            reversible=True,
+            validate=validate_read_inbox,
+            execute=execute_read_inbox,
+            local_only=True,
+        ),
         *(
             ToolSpec(
                 name,

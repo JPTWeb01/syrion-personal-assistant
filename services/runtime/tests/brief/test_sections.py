@@ -55,9 +55,19 @@ def test_inbox_lists_notes_directly_in_the_folder(reader: VaultReader) -> None:
     assert inbox_section(reader) == {
         "state": "ok",
         "count": 2,
+        "suggested": 0,
         "more": False,
         "notes": ["Call the dentist", "Recipe idea"],
     }
+
+
+def test_inbox_counts_the_notes_with_a_suggested_folder(reader: VaultReader) -> None:
+    listed = inbox_section(reader)["notes"]
+    paths = {f"00_Inbox/Mobile/{name}.md" for name in listed}
+    one = sorted(paths)[:1]
+    gone = "00_Inbox/Mobile/Moved away.md"  # suggested, then moved: no longer counted
+    section = inbox_section(reader, lambda: frozenset([*one, gone]))
+    assert section["suggested"] == 1
 
 
 def test_inbox_without_a_folder_or_vault(

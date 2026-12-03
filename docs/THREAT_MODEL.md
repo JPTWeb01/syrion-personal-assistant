@@ -83,12 +83,13 @@ Risk = likelihood × impact *after* mitigation (L/M/H).
 | **T-26** | A project note's `repo:` line or the repository's text steers Syrion: a path outside the projects folder, an uncommitted secret, or a README written to inject instructions into the draft | X3 / TB3, TB7 | `repo:` limited to a linkless folder inside the owner-set projects folder and a git top; only committed README, roadmap and commit subjects read through hardened git; secret-flagged text left out; drafted only by a local model with fenced data; the draft can only become bullet lines in three sections, shown on a PC-only edit card (ADR-0035) | **L** |
 | **T-27** | An agent (or injected text steering it) proposes a tool outside its role, a subagent reuses its parent's approval, the brief becomes a standing read the owner forgot, or the agent framework sends run data off the PC | X3, X4 / TB3, TB7 | Registry allowlist per agent checked at propose and at execute, refusals audited and shown in the Agent center; approvals bound to one `agent_id` (S-08, S-13); brief proposes nothing and reads only names, counts and next steps under passkey switches that last 90 days and need their source on; no model sees it; phone needs its own switch; LangSmith tracing forced off and keys removed (ADR-0036) | **L** |
 | **T-28** | The renewals note leaks money details (amounts, card or account numbers) to the dashboard or a phone, or a reminder becomes a background job | X4 / TB3, TB7 | Only `02_Areas/Renewals.md` read, through the vault reader that skips restricted notes; only dates and names kept, with amounts, currency and four-plus digit runs cut out on the PC; its own passkey switch for 90 days needing the vault source; the phone needs the phone switch; reminders are a banner from the brief, no timer or push (ADR-0037) | **L** |
+| **T-29** | A phone inbox note's text steers sorting: it injects instructions, gets a note moved somewhere it shouldn't go, or its text leaves the PC | X3 / TB3, TB7 | `obsidian.read_inbox` reads only `00_Inbox/Mobile`, skips RESTRICTED notes and is approved on the PC only; only the local `gemma3:4b` reads the notes, fenced as data, and its answer is held to a schema of listed folders, which never include `99_Restricted`, restricted, hidden, template or inbox folders; the page gets names, not text; every move is its own PC-only `obsidian.move_note` card that never overwrites (ADR-0038) | **L** |
 
 ## 5. OWASP Top 10 for LLM Applications: coverage
 
 | Risk | Covered by |
 |---|---|
-| Prompt injection | T-07, T-08, T-22, T-26 |
+| Prompt injection | T-07, T-08, T-22, T-26, T-29 |
 | Sensitive information disclosure | T-01, T-13, T-14 |
 | Supply chain | T-16 |
 | Data and model poisoning | T-16, T-17 |

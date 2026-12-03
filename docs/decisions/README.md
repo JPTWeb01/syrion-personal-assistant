@@ -42,3 +42,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0035](0035-project-note-refresh-from-the-repository.md) | A project note is refreshed from its repository's committed README, roadmap and commits, drafted by a local model, in two approved cards | Accepted |
 | [0036](0036-agent-framework-and-morning-brief.md) | An agent registry with a tool allowlist per agent, LangGraph under the gateway with tracing off, an Agent center, and a read-only morning brief behind standing switches | Accepted |
 | [0037](0037-deadlines-in-the-morning-brief.md) | Deadlines in the brief from one Renewals note, dates and names only, under their own switch, with a Home banner instead of a timer | Accepted |
+| [0038](0038-sorting-the-phone-inbox.md) | Sorting the phone inbox: one PC-only read card, folders suggested by the local model (word rules without it), then one move card per note | Accepted |

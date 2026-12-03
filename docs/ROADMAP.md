@@ -197,7 +197,10 @@ source has its own switch.
   brief from `02_Areas\Renewals.md` (dates and names only, amounts cut out) under their own
   switch, due within 30 days or overdue, and a red Home banner on the PC and the phone for
   anything due within 7 days; a "Use renewals template" button on the Notes page
-- [ ] Part 7c: phone inbox sorting
+- [x] Part 7c ([ADR-0038](decisions/0038-sorting-the-phone-inbox.md)): phone inbox sorting on the
+  Notes page: one PC-only card reads `00_Inbox\Mobile`, the local model suggests a folder for each
+  note (simple word rules if it isn't running), and each move is its own card, approved together
+  or one by one; the brief counts the notes with a suggested folder
 - [ ] Part 7d: website check
 - [ ] Part 7e: weekly project review, then the remaining agents below
 - Agents: Productivity, Research, Career, Developer, Business Intelligence, Learning, each with

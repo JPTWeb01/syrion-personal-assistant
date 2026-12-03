@@ -191,7 +191,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.brief = BriefService(
             engine,
             BriefPermission(engine, sources),
-            brief_readers(JobsSource(jobfinder, sources), VaultReader(policy, vaults, sources)),
+            brief_readers(
+                JobsSource(jobfinder, sources),
+                VaultReader(policy, vaults, sources),
+                app.state.notes_agent.suggested,
+            ),
             stopped=lambda: app.state.stops.status() is not None,
         )
         app.state.pairing = None

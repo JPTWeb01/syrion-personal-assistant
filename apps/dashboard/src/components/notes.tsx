@@ -19,6 +19,13 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import { ApprovalDetails, Countdown, NoteWritePreview, useNow } from "@/components/approvals";
 import { AskInChat } from "@/components/ask-in-chat";
+import {
+  fileName,
+  InboxSuggestions,
+  MoveBatch,
+  SortIcon,
+  type InboxSort,
+} from "@/components/inbox-sort";
 import { usePasskeyReady } from "@/components/passkey-forms";
 import { useSession } from "@/components/session";
 import { Badge } from "@/components/ui/badge";
@@ -62,6 +69,14 @@ type NoteResult = {
 type CreateResult = { path: string; bytes: number; sha256: string };
 type EditResult = CreateResult & { backup: string };
 type MoveResult = { from: string; to: string };
+type InboxResult = {
+  folder: string;
+  notes: { path: string; name: string }[]; // the text went to the local model, not the page
+  skipped: number;
+  more: boolean;
+  folders: string[];
+  folders_more: boolean;
+};
 type RepoDoc = { name: string; found: boolean; text: string; left_out: string | null };
 type RepoResult = {
   repo: string;
@@ -81,10 +96,14 @@ type ServerFrame =
   | { type: "result"; approval_id: string; tool: "obsidian.edit_note"; result: EditResult }
   | { type: "result"; approval_id: string; tool: "obsidian.move_note"; result: MoveResult }
   | { type: "result"; approval_id: string; tool: "projects.read_repo"; result: RepoResult }
+  | { type: "result"; approval_id: string; tool: "obsidian.read_inbox"; result: InboxResult }
   | { type: "drafting"; path: string }
   | { type: "draft"; path: string; text: string }
+  | { type: "sorting" }
+  | { type: "suggestions"; sort: InboxSort }
+  | { type: "batch"; approvals: Approval[]; refused: { path: string; code: string }[] }
   | { type: "ended"; approval_id: string; status: string }
-  | { type: "refused"; code: string; detail: string }
+  | { type: "refused"; code: string; detail: string; approval_id?: string }
   | { type: "error"; code: string };
 
 const REFUSALS: Record<string, string> = {
@@ -137,6 +156,11 @@ const REFUSALS: Record<string, string> = {
   no_model: "The local AI isn't running, so nothing could be drafted.",
   no_draft_model: "The drafting model (gemma3:4b) isn't set up in Syrion.",
   cloud_model: "Project notes are drafted only by a local model. Nothing was sent.",
+  // Sorting the phone inbox (ADR-0038).
+  not_the_inbox: "Only 00_Inbox/Mobile is read for sorting.",
+  sort_failed: "The local model's suggestions weren't usable.",
+  no_folders: "Your vault has no folders to suggest.",
+  duplicate: "That note was listed twice.",
 };
 
 const ENDED: Record<string, string> = {
@@ -160,6 +184,7 @@ const CARD_HEADINGS: Record<string, string> = {
   "obsidian.create_note": "Create this note?",
   "obsidian.edit_note": "Change this note?",
   "obsidian.move_note": "Move this note?",
+  "obsidian.read_inbox": "Read the phone inbox?",
   "projects.read_repo": "Read this repository?",
 };
 
@@ -173,6 +198,11 @@ function today(): string {
   const now = new Date();
   const month = String(now.getMonth() + 1).padStart(2, "0");
   return `${now.getFullYear()}-${month}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+/** The folder picked for each suggestion, "" to leave it in the inbox. */
+function picksOf(sort: InboxSort | null): Record<string, string> {
+  return Object.fromEntries((sort?.suggestions ?? []).map((s) => [s.path, s.folder ?? ""]));
 }
 
 /** What was read from the repository, in one line for the page. */
@@ -209,6 +239,11 @@ export function Notes() {
   const [draft, setDraft] = useState<string | null>(null);
   const [moveTo, setMoveTo] = useState<string | null>(null);
   const [repoDraft, setRepoDraft] = useState<string | null>(null);
+  // Sorting the phone inbox (ADR-0038): today's suggestions, the folder picked for each, and
+  // the move cards sent at once.
+  const [sort, setSort] = useState<InboxSort | null>(null);
+  const [picks, setPicks] = useState<Record<string, string>>({});
+  const [batch, setBatch] = useState<Approval[]>([]);
   const socket = useRef<WebSocket | null>(null);
   // The edited text waiting on a card, so the open note can show it once the edit is written.
   const pendingText = useRef<string | null>(null);
@@ -216,17 +251,26 @@ export function Notes() {
   useEffect(() => {
     api
       .notesStatus()
-      .then(setStatus)
+      .then((loaded) => {
+        setStatus(loaded);
+        setSort(loaded.sort ?? null);
+        setPicks(picksOf(loaded.sort ?? null));
+      })
       .catch((error: unknown) => setNotice(describeError(error)));
   }, []);
 
   const onFrame = useCallback((frame: ServerFrame) => {
+    /** The card or batch card with that id is decided: stop showing it. */
+    const settled = (id: string) => {
+      setCard((open) => (open && open.approval_id === id ? null : open));
+      setBatch((cards) => cards.filter((c) => c.approval_id !== id));
+    };
     switch (frame.type) {
       case "approval_needed":
         setCard(frame.approval);
         return;
       case "result":
-        setCard(null);
+        settled(frame.approval_id);
         switch (frame.tool) {
           case "obsidian.read_note":
             setNote(frame.result);
@@ -266,7 +310,20 @@ export function Notes() {
             );
             setPath(result.to);
             setMoveTo(null);
+            setSort((open) =>
+              open
+                ? { ...open, suggestions: open.suggestions.filter((s) => s.path !== result.from) }
+                : open,
+            );
             setNotice(`Moved to ${result.to}. Links to it in other notes weren't changed.`);
+            return;
+          }
+          case "obsidian.read_inbox": {
+            const { result } = frame;
+            const parts = [`Read ${countNotes(result.notes.length)} from ${result.folder}.`];
+            if (result.skipped) parts.push(`${countNotes(result.skipped)} skipped (RESTRICTED).`);
+            if (result.more) parts.push("More are waiting: sort these first, then sort again.");
+            setNotice(parts.join(" "));
             return;
           }
           case "projects.read_repo":
@@ -284,12 +341,35 @@ export function Notes() {
         pendingText.current = frame.text;
         setNotice("Draft ready. Read every change on the card below before you approve it.");
         return;
+      case "sorting":
+        setNotice("Suggesting a folder for each note. This can take a minute…");
+        return;
+      case "suggestions":
+        setSort(frame.sort);
+        setPicks(picksOf(frame.sort));
+        setNotice(
+          frame.sort.suggestions.length === 0
+            ? "Nothing is waiting in the phone inbox."
+            : "Suggestions ready. Change any folder, then send the move cards.",
+        );
+        return;
+      case "batch": {
+        setBatch(frame.approvals);
+        const refused = frame.refused.map((r) => `${fileName(r.path)}: ${refusal(r.code, "")}`);
+        setNotice(
+          refused.length
+            ? `Not sent: ${refused.join(" ")}`
+            : "Approve the move cards below, together or one by one.",
+        );
+        return;
+      }
       case "ended":
-        setCard(null);
+        settled(frame.approval_id);
         setNotice(ENDED[frame.status] ?? `The request ended (${frame.status}).`);
         return;
       case "refused":
-        setCard(null);
+        if (frame.approval_id) settled(frame.approval_id);
+        else setCard(null);
         setNotice(refusal(frame.code, frame.detail));
         return;
       case "error":
@@ -314,8 +394,9 @@ export function Notes() {
       };
       ws.onclose = () => {
         if (socket.current === ws) socket.current = null;
-        // The runtime cancels a waiting card when the socket closes.
+        // The runtime cancels every waiting card when the socket closes.
         setCard(null);
+        setBatch([]);
         reject(new Error("closed"));
       };
     });
@@ -391,6 +472,18 @@ export function Notes() {
     setNewText(renewalsTemplate(today()));
   }
 
+  function onSort() {
+    void send({ type: "sort" });
+  }
+
+  function onSendMoves() {
+    if (!sort) return;
+    const moves = sort.suggestions
+      .filter((s) => picks[s.path])
+      .map((s) => ({ path: s.path, to: `${picks[s.path]}/${fileName(s.path)}` }));
+    if (moves.length > 0) void send({ type: "moves", moves });
+  }
+
   function onMove(event: FormEvent) {
     event.preventDefault();
     if (!note || moveTo === null) return;
@@ -411,7 +504,7 @@ export function Notes() {
       </Card>
     );
 
-  const busy = card !== null;
+  const busy = card !== null || batch.length > 0;
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
@@ -519,10 +612,42 @@ export function Notes() {
         </details>
       </Card>
 
+      <Card id="inbox" className="space-y-3" aria-labelledby="inbox-heading">
+        <CardTitle id="inbox-heading">Phone inbox</CardTitle>
+        <CardDescription>
+          Your local model suggests a folder for each note in 00_Inbox/Mobile (simple word rules do,
+          if it isn&apos;t running). Nothing moves until you approve each move, on this PC.
+        </CardDescription>
+        <Button variant="outline" onClick={onSort} disabled={busy || !status.enabled}>
+          <SortIcon aria-hidden="true" />
+          Sort phone inbox
+        </Button>
+        {sort && (
+          <InboxSuggestions
+            sort={sort}
+            picks={picks}
+            onPick={(path, folder) => setPicks((current) => ({ ...current, [path]: folder }))}
+            onSend={onSendMoves}
+            disabled={busy || !status.enabled}
+          />
+        )}
+      </Card>
+
       {notice && (
         <p role="status" className="text-sm text-muted-foreground">
           {notice}
         </p>
+      )}
+
+      {batch.length > 0 && (
+        <MoveBatch
+          approvals={batch}
+          vault={status.vault}
+          onCancel={(id) =>
+            void send(id === null ? { type: "cancel" } : { type: "cancel", approval_id: id })
+          }
+          onError={setNotice}
+        />
       )}
 
       {card && (
