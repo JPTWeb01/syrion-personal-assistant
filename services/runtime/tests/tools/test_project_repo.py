@@ -121,7 +121,12 @@ def test_set_refuses_the_data_folder_and_what_holds_it(
 def test_resolve_a_repository_inside_the_folder(projects: Path) -> None:
     reader = RepoReader()
     assert reader.resolve(str(projects), "DevQuiz") == str(projects / "DevQuiz")
-    assert reader.resolve(str(projects), "devquiz").lower() == str(projects / "DevQuiz").lower()
+    if (projects / "devquiz").exists():  # the file system ignores case (Windows, macOS)
+        resolved = reader.resolve(str(projects), "devquiz")
+        assert resolved.lower() == str(projects / "DevQuiz").lower()
+    else:  # Linux: names are case-sensitive, so a differently cased name isn't the folder
+        with pytest.raises(ProjectRefused, match="repo_not_found"):
+            reader.resolve(str(projects), "devquiz")
 
 
 def test_resolve_refuses_what_isnt_a_repository_top(projects: Path) -> None:
