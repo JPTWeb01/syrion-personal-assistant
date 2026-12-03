@@ -41,3 +41,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0034](0034-importing-chatgpt-and-claude-chats.md) | ChatGPT and Claude exports are imported at the PC as inert, secret-free notes behind switches that start off | Accepted |
 | [0035](0035-project-note-refresh-from-the-repository.md) | A project note is refreshed from its repository's committed README, roadmap and commits, drafted by a local model, in two approved cards | Accepted |
 | [0036](0036-agent-framework-and-morning-brief.md) | An agent registry with a tool allowlist per agent, LangGraph under the gateway with tracing off, an Agent center, and a read-only morning brief behind standing switches | Accepted |
+| [0037](0037-deadlines-in-the-morning-brief.md) | Deadlines in the brief from one Renewals note, dates and names only, under their own switch, with a Home banner instead of a timer | Accepted |

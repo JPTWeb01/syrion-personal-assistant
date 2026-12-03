@@ -85,9 +85,30 @@ def test_built_once_a_day_until_refresh(
     assert service.get()["day"] == "2026-12-03"
     assert counting.builds == 3
     assert _built(engine) == [
-        {"by": "pc", "refresh": False, "jobs": "ok", "inbox": "off", "projects": "off"},
-        {"by": "pc", "refresh": True, "jobs": "ok", "inbox": "off", "projects": "off"},
-        {"by": "pc", "refresh": False, "jobs": "ok", "inbox": "off", "projects": "off"},
+        {
+            "by": "pc",
+            "refresh": False,
+            "jobs": "ok",
+            "inbox": "off",
+            "projects": "off",
+            "deadlines": "off",
+        },
+        {
+            "by": "pc",
+            "refresh": True,
+            "jobs": "ok",
+            "inbox": "off",
+            "projects": "off",
+            "deadlines": "off",
+        },
+        {
+            "by": "pc",
+            "refresh": False,
+            "jobs": "ok",
+            "inbox": "off",
+            "projects": "off",
+            "deadlines": "off",
+        },
     ]
 
 

@@ -2,6 +2,7 @@
 
 import { startAuthentication } from "@simplewebauthn/browser";
 import {
+  CalendarClock,
   FilePlus,
   FileText,
   FolderGit2,
@@ -41,6 +42,7 @@ import {
   validRepo,
   withRepoLine,
 } from "@/lib/project-note";
+import { RENEWALS_PATH, renewalsTemplate } from "@/lib/renewals";
 
 type Hit = { path: string; name_match: boolean; lines: { line: number; text: string }[] };
 type SearchResult = {
@@ -384,6 +386,11 @@ export function Notes() {
     setNewText(projectTemplate(name, name, today()));
   }
 
+  function onRenewals() {
+    setNewPath(RENEWALS_PATH);
+    setNewText(renewalsTemplate(today()));
+  }
+
   function onMove(event: FormEvent) {
     event.preventDefault();
     if (!note || moveTo === null) return;
@@ -502,6 +509,10 @@ export function Notes() {
               <Button type="button" variant="outline" onClick={onTemplate} disabled={busy}>
                 <LayoutTemplate aria-hidden="true" />
                 Use project template
+              </Button>
+              <Button type="button" variant="outline" onClick={onRenewals} disabled={busy}>
+                <CalendarClock aria-hidden="true" />
+                Use renewals template
               </Button>
             </div>
           </form>

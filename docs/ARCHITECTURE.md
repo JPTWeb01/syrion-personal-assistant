@@ -99,7 +99,7 @@ introduced only where isolation is needed (risky tools, voice).
 | `llm` | LLM Router, provider adapters (Ollama, Groq, Gemini), model registry, health, circuit breakers, usage/cost tracking. Each cloud request needs a consumed `cloud.chat` approval (ADR-0021, ADR-0022) and is counted against its model's daily limits before it goes (ADR-0023). |
 | `credentials` | API keys in Windows Credential Manager, never shown in logs or output (ADR-0021). |
 | `agents` | Agent registry (each agent's tool allowlist, enforced by the gateway), LangGraph orchestration with tracing off, and the Agent center's activity (ADR-0036). Agents call `llm` and `tools` only through public interfaces. |
-| `brief` | The morning brief: a LangGraph graph that reads Job Finder's last results, the phone inbox and project notes under standing switches, built on the first open each day and kept until midnight (ADR-0036). |
+| `brief` | The morning brief: a LangGraph graph that reads Job Finder's last results, the phone inbox, project notes and the dates and names in `02_Areas/Renewals.md` under standing switches, built on the first open each day and kept until midnight, with a Home banner for deadlines due within 7 days (ADR-0036, ADR-0037). |
 | `tools` | Allowlisted tool registry. Each tool declares a parameter schema, risk tier, data classes, reversibility, and an executor that runs only with a consumed approval. |
 | `integrations` | `obsidian`, `files`, `job_finder` adapters, each exposed as tools. |
 | `hardware` | CPU/RAM/GPU/VRAM/disk monitoring (NVML, `psutil`). The resource guard that uses it sits in `llm` (ADR-0019). |

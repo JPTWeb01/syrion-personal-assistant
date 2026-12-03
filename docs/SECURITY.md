@@ -152,7 +152,10 @@ The gateway refuses a proposal from an unknown agent, or for a tool outside its 
 subagent is unknown until it is registered with its own allowlist. The morning brief's allowlist is
 empty: it proposes nothing and only reads, under standing switches like Chat search's (passkey at
 the PC, 90 days, off at once), Job Finder's last fetched results, the names in `00_Inbox/Mobile`
-and each project note's next step. LangGraph runs agent workflows under the gateway, with
+and each project note's next step. Since Part 7b (ADR-0037) a Deadlines switch also lets it read
+the dates and names in `02_Areas/Renewals.md`: amounts, currency and runs of four or more digits
+are cut out on the PC before a line is shown or sent to a phone, and reminders are a Home banner
+from the same brief, with no timer or push. LangGraph runs agent workflows under the gateway, with
 LangSmith tracing forced off and its keys removed from the process.
 
 ## 4. Tool registry

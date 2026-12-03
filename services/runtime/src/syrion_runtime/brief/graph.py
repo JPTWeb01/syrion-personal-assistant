@@ -1,6 +1,6 @@
 """The morning brief as a LangGraph graph (ADR-0036).
 
-Three read nodes run side by side, one per section, then ``compose`` puts the brief together. A
+Four read nodes run side by side, one per section, then ``compose`` puts the brief together. A
 node whose switch is off returns ``{"state": "off"}`` without reading anything, and a node that
 fails returns ``{"state": "error"}``, so one broken source never stops the rest of the brief.
 
@@ -12,6 +12,7 @@ checked readers Chat search uses. No model sees the brief.
 from __future__ import annotations
 
 import logging
+from datetime import date
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -28,18 +29,20 @@ BriefGraph = CompiledStateGraph[Any, Any, Any, Any]
 
 class BriefState(TypedDict, total=False):
     allowed: dict[str, bool]
+    today: date
     jobs: Section
     inbox: Section
     projects: Section
+    deadlines: Section
     brief: dict[str, Any]
 
 
-def _node(name: str, read: Any) -> Any:
+def _node(name: str, read: Any, *, dated: bool = False) -> Any:
     def run(state: BriefState) -> dict[str, Section]:
         if not state["allowed"].get(name):
             return {name: {"state": "off"}}
         try:
-            return {name: read()}
+            return {name: read(state["today"]) if dated else read()}
         except Exception as error:  # noqa: BLE001 - one failing section leaves the others
             logger.warning("brief: the %s section failed (%s)", name, type(error).__name__)
             return {name: {"state": "error"}}
@@ -57,6 +60,7 @@ def build_graph(readers: BriefReaders) -> BriefGraph:
     graph.add_node("jobs", _node("jobs", readers.jobs))
     graph.add_node("inbox", _node("inbox", readers.inbox))
     graph.add_node("projects", _node("projects", readers.projects))
+    graph.add_node("deadlines", _node("deadlines", readers.deadlines, dated=True))
     graph.add_node("compose", _compose)
     for name in SECTIONS:
         graph.add_edge(START, name)
@@ -65,7 +69,9 @@ def build_graph(readers: BriefReaders) -> BriefGraph:
     return graph.compile()
 
 
-def run_graph(graph: BriefGraph, allowed: dict[str, bool]) -> dict[str, Any]:
-    out = graph.invoke({"allowed": allowed})
+def run_graph(
+    graph: BriefGraph, allowed: dict[str, bool], today: date | None = None
+) -> dict[str, Any]:
+    out = graph.invoke({"allowed": allowed, "today": today or date.today()})
     brief: dict[str, Any] = out["brief"]
     return brief

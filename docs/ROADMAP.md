@@ -193,7 +193,13 @@ source has its own switch.
   gateway, tracing off; the Agent center (status, allowed tools, tasks, history, errors); the
   morning brief (new job matches, `00_Inbox\Mobile`, each project's top "Next" item) on Home and
   the phone, behind standing switches
-- [ ] Part 7b: deadlines in the brief and reminders, then the remaining routines and agents below
+- [x] Part 7b ([ADR-0037](decisions/0037-deadlines-in-the-morning-brief.md)): deadlines in the
+  brief from `02_Areas\Renewals.md` (dates and names only, amounts cut out) under their own
+  switch, due within 30 days or overdue, and a red Home banner on the PC and the phone for
+  anything due within 7 days; a "Use renewals template" button on the Notes page
+- [ ] Part 7c: phone inbox sorting
+- [ ] Part 7d: website check
+- [ ] Part 7e: weekly project review, then the remaining agents below
 - Agents: Productivity, Research, Career, Developer, Business Intelligence, Learning, each with
   its own tool allowlist
 - Agent center UI: status, tasks, history, errors

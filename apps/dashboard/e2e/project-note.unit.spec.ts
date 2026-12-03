@@ -13,6 +13,7 @@ import {
   validRepo,
   withRepoLine,
 } from "../src/lib/project-note";
+import { RENEWALS_PATH, renewalsTemplate } from "../src/lib/renewals";
 
 const NOTE =
   "---\nstatus: active\nupdated: 2026-11-01\n---\n# DevQuiz\n\n## Links\n- Local folder: Documents\\git-project\\DevQuiz\n";
@@ -59,4 +60,12 @@ test("the project template has the sections a refresh fills", () => {
   for (const heading of ["## Goal", "## Stack", "## Now", "## Next", "## Decisions", "## Links"])
     expect(text.split(`${heading}\n`)).toHaveLength(2);
   expect(repoLine(projectTemplate("", "", "2026-12-02"))).toBeNull();
+});
+
+test("the renewals template starts with an example a year out", () => {
+  expect(RENEWALS_PATH).toBe("02_Areas/Renewals.md");
+  const text = renewalsTemplate("2026-12-03");
+  expect(text.startsWith("# Renewals\n")).toBe(true);
+  expect(text).toContain("\n- 2027-12-03 Example renewal\n");
+  expect(text).toContain("amounts and long numbers are left out");
 });

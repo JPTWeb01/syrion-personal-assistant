@@ -79,12 +79,12 @@ def test_the_brief_starts_with_every_section_off(
         ("jobs", False),
         ("inbox", False),
         ("projects", False),
+        ("deadlines", False),
         ("phone", False),
     ]
     brief = _brief(api)
-    assert {k: brief[k]["state"] for k in ("jobs", "inbox", "projects")} == dict.fromkeys(
-        ("jobs", "inbox", "projects"), "off"
-    )
+    sections = ("jobs", "inbox", "projects", "deadlines")
+    assert {k: brief[k]["state"] for k in sections} == dict.fromkeys(sections, "off")
 
 
 def test_a_switch_on_shows_its_section(

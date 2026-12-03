@@ -8,6 +8,9 @@
   are left out.
 - ``projects``: the first open item under the "Next" heading of each note directly in
   ``03_Projects``, skipping notes marked ``status: done`` or ``archived``.
+- ``deadlines``: the open dated lines of ``02_Areas/Renewals.md`` (``- 2027-01-14 Hostinger``),
+  due within 30 days or overdue. Only the date and a short name are kept: amounts, currency and
+  any run of four or more digits (a card or account number) are cut out first (ADR-0037).
 
 Everything here is untrusted text (X3): cleaned and capped, shown as plain text and never given
 to a model.
@@ -18,6 +21,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from syrion_runtime.search.indexer import VaultReader
@@ -33,10 +37,31 @@ MAX_INBOX_READ = 100  # notes looked at to count what's waiting
 MAX_PROJECTS = 20
 MAX_TEXT = 200
 FINISHED = frozenset({"done", "archived", "dropped", "finished"})
+RENEWALS = "02_Areas/Renewals.md"
+AHEAD_DAYS = 30  # shown this many days ahead
+SOON_DAYS = 7  # "in 7 days or less": also a banner on Home
+MAX_DEADLINES = 20
+MAX_LINES = 500  # dated lines looked at
 
 _HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 _ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s+(?:\[( |x|X)\]\s+)?(.*\S)\s*$")
 _FIELD = re.compile(r"^([A-Za-z_][\w-]*)\s*:\s*(.*?)\s*$")
+
+_DATED = re.compile(
+    r"^\s*(?:[-*+]|\d{1,3}[.)])\s+(?:\[( |x|X)\]\s+)?(\d{4})-(\d{2})-(\d{2})\b[\s:,-]*(.*?)\s*$"
+)
+_CURRENCY = "$€£¥₱"
+_MONEY = re.compile(
+    r"(?:[" + _CURRENCY + r"]\s?\d[\d,. ]*\d|[" + _CURRENCY + r"]\s?\d"
+    r"|\b\d[\d,]*(?:\.\d+)?\s?(?:CAD|USD|EUR|GBP|PHP|dollars?|pesos?)\b"
+    r"|\b(?:CAD|USD|EUR|GBP|PHP)\s?\d[\d,]*(?:\.\d+)?|(?<!\d)\d+[.,]\d{2}(?!\d))"
+    r"(?:\s?(?:/|per\s+)(?:yr|year|mo|month|wk|week|annum)\b)?",
+    re.IGNORECASE,
+)
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_LONG_NUMBER = re.compile(r"\d(?:[\s-]?\d){3,}")
+_DASHES = "\u2013\u2014"  # en and em dash
+_LEFTOVER = re.compile(r"[\s\-" + _DASHES + r":,;/|()\[\]]+$|^[\s\-" + _DASHES + r":,;/|]+")
 
 Section = dict[str, Any]
 
@@ -84,9 +109,62 @@ def next_item(text: str) -> str | None:
     return None
 
 
+def deadline_name(text: str) -> str | None:
+    """A dated line's name with amounts, currency and long numbers cut out (ADR-0037)."""
+    words = _CONTROL.sub(" ", text.replace("**", "").replace("__", ""))
+    words = _LONG_NUMBER.sub(" ", _MONEY.sub(" ", words))
+    words = re.sub(r"[" + _CURRENCY + r"]", " ", words)
+    words = re.sub(r"\(\s*\)|\[\s*\]", " ", words)
+    words = re.sub(r"\s+([,;:])", r"\1", re.sub(r"\s+", " ", words))
+    words = _LEFTOVER.sub("", words).strip()
+    return clean_text(words, 120) or None
+
+
+def deadlines(text: str, today: date) -> Section:
+    """The open dated lines due within ``AHEAD_DAYS`` or overdue, soonest first."""
+    due: list[dict[str, Any]] = []
+    later = 0
+    seen = 0
+    for line in text.splitlines():
+        found = _DATED.match(line)
+        if not found or found[1] in ("x", "X"):
+            continue
+        seen += 1
+        if seen > MAX_LINES:
+            break
+        try:
+            when = date(int(found[2]), int(found[3]), int(found[4]))
+        except ValueError:
+            continue
+        days = (when - today).days
+        if days > AHEAD_DAYS:
+            later += 1
+            continue
+        level = "overdue" if days < 0 else "soon" if days <= SOON_DAYS else "ahead"
+        due.append(
+            {
+                "date": when.isoformat(),
+                "name": deadline_name(found[5]) or "(no name)",
+                "days": days,
+                "level": level,
+            }
+        )
+    due.sort(key=lambda item: (item["date"], item["name"]))
+    return {
+        "state": "ok",
+        "items": due[:MAX_DEADLINES],
+        "more": len(due) > MAX_DEADLINES,
+        "later": later,
+    }
+
+
 def _stem(relative: str) -> str:
     name = relative.rsplit("/", 1)[-1]
     return name[:-3] if name.casefold().endswith(".md") else name
+
+
+def _deadlines_off(_: date) -> Section:
+    return {"state": "off"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +172,7 @@ class BriefReaders:
     jobs: Callable[[], Section]
     inbox: Callable[[], Section]
     projects: Callable[[], Section]
+    deadlines: Callable[[date], Section] = _deadlines_off
 
 
 def jobs_section(source: JobsSource) -> Section:
@@ -172,9 +251,20 @@ def projects_section(reader: VaultReader) -> Section:
     return {"state": "ok", "items": items, "more": more}
 
 
+def deadlines_section(reader: VaultReader, today: date) -> Section:
+    vault = reader.vault()
+    if vault is None:
+        return {"state": "unavailable", "code": "no_vault"}
+    note = reader.read(vault, RENEWALS)
+    if note is None:
+        return {"state": "unavailable", "code": "no_note"}
+    return deadlines(note.text, today)
+
+
 def readers(jobs: JobsSource, vault: VaultReader) -> BriefReaders:
     return BriefReaders(
         jobs=lambda: jobs_section(jobs),
         inbox=lambda: inbox_section(vault),
         projects=lambda: projects_section(vault),
+        deadlines=lambda today: deadlines_section(vault, today),
     )

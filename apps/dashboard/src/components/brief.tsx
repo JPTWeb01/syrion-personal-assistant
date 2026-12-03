@@ -1,7 +1,7 @@
 "use client";
 
 import { startAuthentication } from "@simplewebauthn/browser";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -18,7 +18,23 @@ const UNAVAILABLE: Record<string, string> = {
   source_off: "The Job Finder source is off.",
   no_vault: "No vault is set, or the vault source is off.",
   no_folder: "The folder isn't in your vault.",
+  no_note: "There's no 02_Areas/Renewals.md in your vault yet.",
 };
+
+type Deadline = Brief["deadlines"]["items"][number];
+
+/** A PC whose runtime predates deadlines sends a brief without them: show no section. */
+function deadlinesOf(brief: Brief): Brief["deadlines"] | undefined {
+  return (brief as Partial<Brief>).deadlines;
+}
+
+/** "overdue by 2 days", "today", "tomorrow" or "in 5 days". */
+function when(days: number): string {
+  if (days < 0) return `overdue by ${count(-days, "day", "days")}`;
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  return `in ${days} days`;
+}
 
 function time(seconds: number): string {
   return new Date(seconds * 1000).toLocaleTimeString(undefined, { timeStyle: "short" });
@@ -51,6 +67,20 @@ function Quiet({
         )}
       </p>
     );
+  if (code === "no_note")
+    return (
+      <p className="text-sm text-muted-foreground">
+        {UNAVAILABLE.no_note}{" "}
+        {remote ? (
+          "Make it on the Notes page on the PC."
+        ) : (
+          <Link href="/notes/" className="text-primary underline-offset-4 hover:underline">
+            Make it on the Notes page
+          </Link>
+        )}{" "}
+        with New note, then Use renewals template.
+      </p>
+    );
   if (state === "error")
     return <p className="text-sm text-danger-foreground">Couldn&apos;t read this part today.</p>;
   return (
@@ -62,8 +92,9 @@ function Quiet({
 
 function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
   const { jobs, inbox, projects } = brief;
+  const deadlines = deadlinesOf(brief);
   return (
-    <div className="grid gap-4 md:grid-cols-3">
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <section aria-labelledby="brief-jobs" className="space-y-2">
         <h3 id="brief-jobs" className="text-sm font-semibold">
           New job matches
@@ -155,7 +186,83 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
           </ul>
         )}
       </section>
+
+      {deadlines && (
+        <section aria-labelledby="brief-deadlines" className="space-y-2">
+          <h3 id="brief-deadlines" className="text-sm font-semibold">
+            Upcoming deadlines
+          </h3>
+          {deadlines.state !== "ok" ? (
+            <Quiet state={deadlines.state} code={deadlines.code} remote={remote} />
+          ) : (
+            <>
+              {deadlines.items.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nothing due in the next 30 days.</p>
+              ) : (
+                <ul className="space-y-1 text-sm">
+                  {deadlines.items.map((item) => (
+                    <li key={`${item.date} ${item.name}`} className="break-words">
+                      <span className="font-mono text-xs">{item.date}</span> {item.name}{" "}
+                      <Badge
+                        tone={
+                          item.level === "overdue"
+                            ? "danger"
+                            : item.level === "soon"
+                              ? "warning"
+                              : "neutral"
+                        }
+                      >
+                        {when(item.days)}
+                      </Badge>
+                    </li>
+                  ))}
+                  {deadlines.more && <li className="text-muted-foreground">and more…</li>}
+                </ul>
+              )}
+              {deadlines.later > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {count(deadlines.later, "more line is", "more lines are")} further out.
+                </p>
+              )}
+            </>
+          )}
+        </section>
+      )}
     </div>
+  );
+}
+
+/**
+ * The Home banner for deadlines that are overdue or due in 7 days or less (ADR-0037). It comes
+ * from today's brief, so it shows on the PC and, while the phone switch is on, on a paired phone.
+ * Ticking the line in the note and pressing Refresh takes it away.
+ */
+function DeadlineBanner({ items }: { items: Deadline[] }) {
+  const urgent = items.filter((item) => item.level !== "ahead");
+  if (urgent.length === 0) return null;
+  const overdue = urgent.filter((item) => item.level === "overdue").length;
+  return (
+    <section
+      aria-labelledby="deadline-banner"
+      className="rounded-lg border border-danger-foreground bg-danger p-4 text-danger-foreground"
+    >
+      <h2 id="deadline-banner" className="flex items-center gap-2 font-semibold">
+        <AlertTriangle aria-hidden="true" className="size-4" />
+        {overdue > 0
+          ? `${count(overdue, "deadline is", "deadlines are")} overdue`
+          : `${count(urgent.length, "deadline is", "deadlines are")} due this week`}
+      </h2>
+      <ul className="mt-2 space-y-1 text-sm">
+        {urgent.map((item) => (
+          <li key={`${item.date} ${item.name}`}>
+            {item.name}: {when(item.days)} ({item.date})
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs">
+        Tick the line in 02_Areas/Renewals.md once it&apos;s done, then Refresh the brief.
+      </p>
+    </section>
   );
 }
 
@@ -203,33 +310,38 @@ export function MorningBrief() {
   }
 
   return (
-    <Card className="space-y-3" aria-labelledby="brief-heading">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <CardTitle id="brief-heading">Morning brief</CardTitle>
-        <Button variant="outline" disabled={busy} onClick={() => void rebuild()}>
-          <RefreshCw aria-hidden="true" className={busy ? "animate-spin" : undefined} />
-          {busy ? "Building…" : "Refresh"}
-        </Button>
-      </div>
-      {brief ? (
-        <>
-          <BriefBody brief={brief} remote={mode === "remote"} />
-          <CardDescription>
-            Built at {time(brief.built_at)} and kept until midnight. Read on your PC only; nothing
-            here was sent to a model.
-            {brief.trimmed &&
-              " Part of it was too long for the phone; the whole brief is on the PC."}
-          </CardDescription>
-        </>
-      ) : (
-        !problem && <p className="text-sm text-muted-foreground">Building today&apos;s brief…</p>
+    <div className="space-y-4">
+      {brief && deadlinesOf(brief)?.state === "ok" && (
+        <DeadlineBanner items={deadlinesOf(brief)?.items ?? []} />
       )}
-      {problem && (
-        <p role="alert" className="text-sm text-danger-foreground">
-          {problem}
-        </p>
-      )}
-    </Card>
+      <Card className="space-y-3" aria-labelledby="brief-heading">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle id="brief-heading">Morning brief</CardTitle>
+          <Button variant="outline" disabled={busy} onClick={() => void rebuild()}>
+            <RefreshCw aria-hidden="true" className={busy ? "animate-spin" : undefined} />
+            {busy ? "Building…" : "Refresh"}
+          </Button>
+        </div>
+        {brief ? (
+          <>
+            <BriefBody brief={brief} remote={mode === "remote"} />
+            <CardDescription>
+              Built at {time(brief.built_at)} and kept until midnight. Read on your PC only; nothing
+              here was sent to a model.
+              {brief.trimmed &&
+                " Part of it was too long for the phone; the whole brief is on the PC."}
+            </CardDescription>
+          </>
+        ) : (
+          !problem && <p className="text-sm text-muted-foreground">Building today&apos;s brief…</p>
+        )}
+        {problem && (
+          <p role="alert" className="text-sm text-danger-foreground">
+            {problem}
+          </p>
+        )}
+      </Card>
+    </div>
   );
 }
 
