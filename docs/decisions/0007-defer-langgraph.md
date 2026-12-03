@@ -1,6 +1,6 @@
 # ADR-0007: Defer LangGraph to Phase 7
 
-**Status:** Accepted · **Date:** 2026-11-28
+**Status:** Superseded by [ADR-0036](0036-agent-framework-and-morning-brief.md) (LangGraph adopted in Phase 7, gateway underneath) · **Date:** 2026-11-28
 
 ## Context
 The brief prefers LangGraph for stateful agent workflows. Phases 1–6 need a chat loop, a router and

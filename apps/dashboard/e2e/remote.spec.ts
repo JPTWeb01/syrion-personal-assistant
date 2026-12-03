@@ -437,3 +437,29 @@ test("a PC too old for Jobs on the phone says to restart Syrion", async ({ page 
   await page.goto(`${ORIGIN}/jobs/`);
   await expect(page.getByText("Restart Syrion on the PC")).toBeVisible();
 });
+
+test("the phone shows the brief only while the PC allows it", async ({ page }) => {
+  const relay = await setUp(page);
+  await pair(page, relay);
+  await signIn(page);
+  const brief = page.getByRole("region", { name: "Morning brief" });
+  await expect(brief.getByRole("alert")).toContainText("Also on my phone");
+  relay.brief = {
+    day: "2026-12-02",
+    built_at: NOW,
+    trimmed: true,
+    jobs: { state: "off", new: 0, top: [] },
+    inbox: { state: "ok", count: 1, more: false, notes: ["Groceries"] },
+    projects: { state: "ok", items: [], more: false },
+  };
+  await brief.getByRole("button", { name: "Refresh" }).click();
+  await expect(brief.getByText("Groceries")).toBeVisible();
+  await expect(brief.getByText("Turn it on in Settings on the PC.")).toBeVisible();
+  await expect(brief.getByText(/the whole brief is on the PC/)).toBeVisible();
+  expect(relay.briefAsks).toEqual([{ refresh: false }, { refresh: true }]);
+  await noAxeViolations(page);
+
+  // Not in the phone's nav, but the address still answers.
+  await page.goto(`${ORIGIN}/agents/`);
+  await expect(page.getByText("The Agent center is on your PC's own dashboard.")).toBeVisible();
+});

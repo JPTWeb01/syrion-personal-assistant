@@ -1,0 +1,86 @@
+"""The agent registry (ADR-0036): every agent Syrion runs and the tools it may propose.
+
+Deny by default: the gateway refuses a proposal (``not_allowed``) from an agent that isn't here,
+or for a tool that isn't in that agent's allowlist, and checks again before an approved operation
+runs. A subagent has an id of its own (``jobs.helper``), so it is unknown here until it is added
+with its own allowlist, and it can never use its parent's approval (S-08, S-13).
+
+The risk tier and the approval still come from the tool and the owner; an allowlist only narrows
+what an agent may ask for.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from syrion_runtime.tools.cloud import TOOL as CLOUD_CHAT
+from syrion_runtime.tools.job_finder import TOOL as JOBFINDER_READ
+from syrion_runtime.tools.notes import (
+    CREATE_TOOL,
+    EDIT_TOOL,
+    MOVE_TOOL,
+    READ_TOOL,
+    SEARCH_TOOL,
+)
+from syrion_runtime.tools.project_repo import TOOL as PROJECTS_READ_REPO
+
+
+@dataclass(frozen=True, slots=True)
+class AgentSpec:
+    id: str
+    name: str
+    description: str
+    tools: frozenset[str]  # what it may propose through the gateway
+    reads: tuple[str, ...] = ()  # what it reads under a standing permission instead
+
+
+AGENTS: tuple[AgentSpec, ...] = (
+    AgentSpec(
+        "chat",
+        "Chat",
+        "Answers you with a local model; sends a message to a cloud model only after you "
+        "approve it",
+        frozenset({CLOUD_CHAT}),
+        reads=("Chat search switches",),
+    ),
+    AgentSpec(
+        "notes",
+        "Notes",
+        "Reads, searches and proposes changes to your vault notes, and reads a project's "
+        "repository to refresh its note",
+        frozenset({READ_TOOL, SEARCH_TOOL, CREATE_TOOL, EDIT_TOOL, MOVE_TOOL, PROJECTS_READ_REPO}),
+    ),
+    AgentSpec(
+        "jobs",
+        "Jobs",
+        "Reads Job Finder's newest results from GitHub after you approve it; never applies",
+        frozenset({JOBFINDER_READ}),
+    ),
+    AgentSpec(
+        "brief",
+        "Morning brief",
+        "Puts together your day: new job matches, notes waiting in the phone inbox and each "
+        "project's next step. Proposes nothing",
+        frozenset(),
+        reads=("Morning brief switches",),
+    ),
+)
+
+
+class AgentRegistry:
+    def __init__(self, agents: tuple[AgentSpec, ...] = AGENTS) -> None:
+        self._agents: dict[str, AgentSpec] = {}
+        for agent in agents:
+            if agent.id in self._agents:
+                raise ValueError(f"agent {agent.id!r} registered twice")
+            self._agents[agent.id] = agent
+
+    def get(self, agent_id: str) -> AgentSpec | None:
+        return self._agents.get(agent_id)
+
+    def all(self) -> list[AgentSpec]:
+        return list(self._agents.values())
+
+    def allows(self, agent_id: str, tool: str) -> bool:
+        agent = self._agents.get(agent_id)
+        return agent is not None and tool in agent.tools

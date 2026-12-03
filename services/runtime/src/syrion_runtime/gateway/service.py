@@ -24,7 +24,7 @@ from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, NoReturn
+from typing import Any, NoReturn, Protocol
 
 from pydantic import ValidationError
 from sqlalchemy import Connection, Engine, insert, select, update
@@ -67,6 +67,12 @@ _OPEN = (ApprovalStatus.PENDING.value, ApprovalStatus.APPROVED.value)
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _HEX32 = re.compile(r"^[0-9a-f]{32}$")
 _AGENT = re.compile(AGENT_ID_PATTERN)
+
+
+class AgentPolicy(Protocol):
+    """Which tools each agent may propose (the agent registry, ADR-0036)."""
+
+    def allows(self, agent_id: str, tool: str) -> bool: ...  # pragma: no cover - a protocol
 
 
 def system_clock() -> datetime:
@@ -170,6 +176,7 @@ class PermissionGateway:
         verifier: ApprovalVerifier | None = None,
         clock: Clock = system_clock,
         ttl: timedelta = DEFAULT_TTL,
+        agents: AgentPolicy | None = None,
     ) -> None:
         if not timedelta(0) < ttl <= MAX_TTL:
             raise ValueError(f"ttl must be positive and at most {MAX_TTL}")
@@ -178,6 +185,12 @@ class PermissionGateway:
         self._verifier: ApprovalVerifier = verifier if verifier is not None else RejectAllVerifier()
         self._clock = clock
         self._ttl = ttl
+        # The runtime always passes its agent registry; without one (the gateway's own tests)
+        # any agent id may propose any registered tool.
+        self._agents = agents
+
+    def _allowed(self, agent_id: str, tool: str) -> bool:
+        return self._agents is None or self._agents.allows(agent_id, tool)
 
     def _now(self) -> datetime:
         now = self._clock()
@@ -207,6 +220,8 @@ class PermissionGateway:
         tool = self._registry.get(proposal.tool)
         if tool is None:
             raise ProposalError("unknown_tool", proposal.tool)
+        if not self._allowed(proposal.agent_id, proposal.tool):
+            raise ProposalError("not_allowed", f"{proposal.tool} is not in this agent's allowlist")
         try:
             tool.validate(proposal)
         except ValueError as error:
@@ -511,6 +526,8 @@ class PermissionGateway:
                 raise ExecutionError("stopped")
             if tool is None:
                 raise ExecutionError("unknown_tool", operation.tool)
+            if not self._allowed(operation.agent_id, operation.tool):
+                raise ExecutionError("not_allowed", operation.tool)
             tool.validate(operation)
             result = tool.execute(operation)
             encoded = canonical_bytes(result)
@@ -545,6 +562,8 @@ class PermissionGateway:
                 raise ExecutionError("stopped")
             if tool is None or tool.stream is None:
                 raise ExecutionError("unknown_tool", operation.tool)
+            if not self._allowed(operation.agent_id, operation.tool):
+                raise ExecutionError("not_allowed", operation.tool)
             tool.validate(operation)
             result = yield from tool.stream(operation)
             encoded = canonical_bytes(result)

@@ -25,6 +25,9 @@ dependencies = [
     # The relay's end-to-end encryption (ADR-0025): X25519, HKDF and AES-GCM. It came in through
     # webauthn already; named here because the runtime now uses it directly.
     "cryptography>=50.0.2",
+    # The agents' workflows (ADR-0036), pinned exactly. Graph nodes reach tools only through the
+    # Permission Gateway; LangSmith tracing, which comes with it, is forced off at start.
+    "langgraph==1.2.25",
 ]
 
 [dependency-groups]

@@ -10,6 +10,7 @@ from sqlalchemy import Engine
 
 from syrion_runtime.auth import PasskeyAuth
 from syrion_runtime.auth.service import MultiRPApprovalVerifier
+from syrion_runtime.brief.service import BriefService
 from syrion_runtime.credentials import MemorySecretStore, Secret
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
 from syrion_runtime.relay_client.client import RelayClient
@@ -63,6 +64,7 @@ class World:
     enabled: list[bool] = field(default_factory=lambda: [True])
     chat_factory: ChatFactory | None = None
     jobs: RemoteJobs | None = None
+    brief: BriefService | None = None
     policy: FakePolicy = field(default_factory=FakePolicy)
     _client: RelayClient | None = None
 
@@ -82,6 +84,7 @@ class World:
                 policy=self.policy,
                 on_status=lambda device: self.client.status_changed(device),
                 jobs=self.jobs,
+                brief=self.brief,
             )
             self._client = RelayClient(
                 http=self.http,

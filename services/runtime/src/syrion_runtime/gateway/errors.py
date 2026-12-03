@@ -7,6 +7,7 @@ from typing import Literal
 ProposalCode = Literal[
     "invalid_request",
     "unknown_tool",
+    "not_allowed",
     "invalid_params",
     "too_large",
     "duplicate",

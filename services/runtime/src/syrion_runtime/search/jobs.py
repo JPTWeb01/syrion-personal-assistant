@@ -124,6 +124,10 @@ class JobsSource:
             return None
         return out.decode("ascii", "replace").strip() or None
 
+    def latest(self, repo: str) -> dict[str, Any]:
+        """Everything at the last fetched origin/main, without fetching; raises JobRefused."""
+        return self._reader.read(repo)
+
     def documents(self, repo: str) -> list[JobDoc] | None:
         """None when Job Finder can't be read (no fetched copy, no matches file)."""
         try:

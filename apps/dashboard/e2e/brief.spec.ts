@@ -1,0 +1,230 @@
+/** The morning brief, its switches and the Agent center on the PC (ADR-0036). */
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+const NOW = Math.floor(Date.now() / 1000);
+
+const SESSION = {
+  created_at: NOW,
+  expires_at: NOW + 3600,
+  idle_expires_at: NOW + 900,
+  passkey_id: "0".repeat(32),
+  passkey_label: "Test PC",
+};
+
+const BRIEF = {
+  day: "2026-12-02",
+  built_at: NOW,
+  jobs: {
+    state: "ok",
+    code: null,
+    date: "2026-12-01",
+    new: 2,
+    committed: "2026-12-01T11:04:00+00:00",
+    top: [
+      {
+        id: "a",
+        title: "Senior Python Developer",
+        company: "Northwind",
+        score: 88,
+        url: "https://jobs.example/a",
+      },
+      { id: "b", title: "Frontend Developer", company: "Contoso", score: 61, url: null },
+    ],
+  },
+  inbox: { state: "ok", code: null, count: 2, more: false, notes: ["Call the dentist", "Ideas"] },
+  projects: {
+    state: "ok",
+    code: null,
+    more: false,
+    items: [
+      { note: "03_Projects/Syrion.md", name: "Syrion", status: "active", next: "Agent center" },
+      { note: "03_Projects/DevQuiz.md", name: "DevQuiz", status: null, next: null },
+    ],
+  },
+};
+
+const SWITCHES = [
+  {
+    name: "jobs",
+    label: "Job Finder",
+    description: "Read matches",
+    on: true,
+    until: NOW + 86400 * 90,
+    expired: false,
+  },
+  {
+    name: "inbox",
+    label: "Phone inbox",
+    description: "List the inbox",
+    on: false,
+    until: null,
+    expired: true,
+  },
+  {
+    name: "projects",
+    label: "Project notes",
+    description: "Read Next",
+    on: false,
+    until: null,
+    expired: false,
+  },
+  {
+    name: "phone",
+    label: "Also on my phone",
+    description: "Show on the phone",
+    on: false,
+    until: null,
+    expired: false,
+  },
+];
+
+const AGENTS = [
+  {
+    id: "jobs",
+    name: "Jobs",
+    description: "Reads Job Finder's matches.",
+    tools: ["jobfinder.read"],
+    reads: [],
+    status: "waiting",
+    pending: 1,
+    last_active: NOW - 60,
+    counts: { executed: 3, pending: 1 },
+    errors: 0,
+    recent: [
+      { at: NOW - 60, kind: "approval", tool: "jobfinder.read", status: "pending", reason: null },
+    ],
+  },
+  {
+    id: "brief",
+    name: "Morning brief",
+    description: "Builds the brief.",
+    tools: [],
+    reads: ["Morning brief switches"],
+    status: "idle",
+    pending: 0,
+    last_active: NOW - 30,
+    counts: { built: 1, refused: 1 },
+    errors: 1,
+    recent: [
+      { at: NOW - 30, kind: "brief", tool: null, status: "built", reason: null },
+      { at: NOW - 40, kind: "refused", tool: "files.read", status: "not_allowed", reason: null },
+    ],
+  },
+];
+
+async function noAxeViolations(page: Page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+}
+
+async function signedIn(page: Page) {
+  const calls: string[] = [];
+  await page.route("**/api/auth/session", (route) => route.fulfill({ json: SESSION }));
+  await page.route("**/api/approvals", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/agents", (route) => route.fulfill({ json: { agents: AGENTS } }));
+  await page.route("**/api/brief", (route) => {
+    calls.push("get");
+    return route.fulfill({ json: BRIEF });
+  });
+  await page.route("**/api/brief/refresh", (route) => {
+    calls.push("refresh");
+    return route.fulfill({ json: { ...BRIEF, inbox: { ...BRIEF.inbox, count: 3 } } });
+  });
+  return calls;
+}
+
+test("Home shows today's brief and Refresh builds it again", async ({ page }) => {
+  const calls = await signedIn(page);
+  await page.goto("/");
+  const brief = page.getByRole("region", { name: "Morning brief" });
+  await expect(brief.getByText("2 matches on 2026-12-01")).toBeVisible();
+  const posting = brief.getByRole("link", { name: /Senior Python Developer · Northwind/ });
+  await expect(posting).toHaveAttribute("href", "https://jobs.example/a");
+  await expect(posting).toHaveAttribute("rel", "noopener noreferrer nofollow");
+  await expect(brief.getByText("2 notes waiting in 00_Inbox/Mobile")).toBeVisible();
+  await expect(brief.getByText("Call the dentist")).toBeVisible();
+  await expect(brief.getByRole("listitem").filter({ hasText: "Syrion" })).toHaveText(
+    "Syrion: Agent center",
+  );
+  await expect(brief.getByText("no open Next item")).toBeVisible();
+  await noAxeViolations(page);
+
+  await brief.getByRole("button", { name: "Refresh" }).click();
+  await expect(brief.getByText("3 notes waiting in 00_Inbox/Mobile")).toBeVisible();
+  expect(calls).toEqual(["get", "refresh"]);
+});
+
+test("a section that is off says where to turn it on", async ({ page }) => {
+  await signedIn(page);
+  await page.route("**/api/brief", (route) =>
+    route.fulfill({
+      json: {
+        ...BRIEF,
+        jobs: { state: "unavailable", code: "not_set", new: 0, top: [] },
+        inbox: { state: "off", count: 0, more: false, notes: [] },
+        projects: { state: "error", items: [], more: false },
+      },
+    }),
+  );
+  await page.goto("/");
+  const brief = page.getByRole("region", { name: "Morning brief" });
+  await expect(brief.getByText("Job Finder isn't set on the PC.")).toBeVisible();
+  await expect(brief.getByRole("link", { name: "Turn it on in Settings" })).toHaveAttribute(
+    "href",
+    "/settings/",
+  );
+  await expect(brief.getByText("Couldn't read this part today.")).toBeVisible();
+});
+
+test("an emergency stop explains why no new brief is built", async ({ page }) => {
+  await signedIn(page);
+  await page.route("**/api/brief/refresh", (route) =>
+    route.fulfill({ status: 423, json: { error: "stopped" } }),
+  );
+  await page.goto("/");
+  const brief = page.getByRole("region", { name: "Morning brief" });
+  await brief.getByRole("button", { name: "Refresh" }).click();
+  await expect(brief.getByRole("alert")).toHaveText(
+    "The emergency stop is on, so no new brief is built. Resume first.",
+  );
+});
+
+test("Settings lists the brief's switches and turns one off at once", async ({ page }) => {
+  await signedIn(page);
+  let switches = SWITCHES;
+  await page.route("**/api/sources", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/brief/switches", (route) => route.fulfill({ json: { switches } }));
+  await page.route("**/api/brief/switches/jobs/disable", (route) => {
+    switches = SWITCHES.map((s) => (s.name === "jobs" ? { ...s, on: false, until: null } : s));
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/settings/");
+  const card = page.getByRole("region", { name: "Morning brief" });
+  await expect(card.getByText("Its 90 days ran out.")).toBeVisible();
+  const jobs = card.getByRole("switch", { name: "Brief, Job Finder: on" });
+  await expect(jobs).toHaveAttribute("aria-checked", "true");
+  await jobs.click();
+  await expect(card.getByRole("switch", { name: "Brief, Job Finder: off" })).toBeVisible();
+});
+
+test("the Agent center shows each agent's tools, tasks and errors", async ({ page }) => {
+  await signedIn(page);
+  await page.goto("/agents/");
+  await expect(page.getByText("Demo data")).toHaveCount(0);
+  const jobs = page.getByRole("region", { name: "Jobs" });
+  await expect(jobs.getByText("waiting for 1 approval")).toBeVisible();
+  await expect(jobs.getByText("jobfinder.read").first()).toBeVisible();
+  await expect(jobs.getByText("3 executed, 1 pending")).toBeVisible();
+  const brief = page.getByRole("region", { name: "Morning brief" });
+  await expect(brief.getByText("None. It can't propose any operation.")).toBeVisible();
+  await expect(brief.getByText("Refused files.read")).toBeVisible();
+  await expect(brief.getByText("not_allowed")).toBeVisible();
+  await noAxeViolations(page);
+
+  await page.goto("/");
+  const summary = page.getByRole("region", { name: "Agents" });
+  await expect(summary.getByText("waiting for 1 approval")).toBeVisible();
+});

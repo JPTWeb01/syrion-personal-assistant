@@ -17,6 +17,8 @@ Each request carries an ``rid`` the answer repeats:
   jobs.page {page}                          one page of the finished read's matches
   jobs.guide {page}                         one page of its study guides (8a-2a)
   jobs.done                                 the phone has every page; the PC forgets them
+  brief.get {refresh?}                      today's morning brief, while its phone switch is on
+                                            (ADR-0036)
 
 and ``chat {frame}`` drives a chat exactly like the dashboard's WebSocket: the same frames, the same
 checks, the same cloud cards. Its server frames go back as ``chat {frames}``, with deltas merged.
@@ -47,6 +49,7 @@ from syrion_runtime.api.approvals import (
     approval_response,
 )
 from syrion_runtime.auth.service import PasskeyAuth
+from syrion_runtime.brief.service import BriefService
 from syrion_runtime.gateway import (
     ApprovalError,
     ApprovalItem,
@@ -55,6 +58,7 @@ from syrion_runtime.gateway import (
     RiskTier,
 )
 from syrion_runtime.gateway.errors import GatewayError
+from syrion_runtime.relay_client.brief import RemoteBrief
 from syrion_runtime.relay_client.devices import DeviceStore
 from syrion_runtime.relay_client.jobs import RemoteJobs, RemoteJobsError
 
@@ -179,6 +183,7 @@ class Dispatcher:
         policy: RemotePolicy,
         on_status: Callable[[str], None] = lambda device: None,
         jobs: RemoteJobs | None = None,
+        brief: BriefService | None = None,
     ) -> None:
         self._gateway = gateway
         self._stops = stops
@@ -188,6 +193,7 @@ class Dispatcher:
         self._policy = policy
         self._on_status = on_status
         self._jobs = jobs
+        self._brief = RemoteBrief(brief) if brief is not None else None
         self._chats: dict[str, tuple[RelaySocket, asyncio.Task[None]]] = {}
 
     # -- chat ------------------------------------------------------------------------------------
@@ -372,6 +378,13 @@ class Dispatcher:
     def _jobs_done(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
         return self._jobs_or_refuse().done(device)
 
+    # -- the morning brief (ADR-0036) -------------------------------------------------------------
+
+    def _brief_get(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        if self._brief is None:
+            raise RemoteRefusedError("unavailable")
+        return self._brief.get(message.get("refresh"))
+
     def snapshot(self) -> dict[str, Any]:
         """The status every paired device sees, sealed per device."""
         stop = self._stops.status()
@@ -402,4 +415,5 @@ class Dispatcher:
         "jobs.page": _jobs_page,
         "jobs.guide": _jobs_guide,
         "jobs.done": _jobs_done,
+        "brief.get": _brief_get,
     }

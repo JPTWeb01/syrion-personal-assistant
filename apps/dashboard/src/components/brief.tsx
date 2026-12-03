@@ -1,0 +1,338 @@
+"use client";
+
+import { startAuthentication } from "@simplewebauthn/browser";
+import { ExternalLink, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+
+import { usePasskeyReady } from "@/components/passkey-forms";
+import { useSession } from "@/components/session";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { useMode } from "@/lib/mode";
+import { ApiError, api, describeError, type Brief, type BriefSwitch } from "@/lib/runtime";
+
+const UNAVAILABLE: Record<string, string> = {
+  not_set: "Job Finder isn't set on the PC.",
+  source_off: "The Job Finder source is off.",
+  no_vault: "No vault is set, or the vault source is off.",
+  no_folder: "The folder isn't in your vault.",
+};
+
+function time(seconds: number): string {
+  return new Date(seconds * 1000).toLocaleTimeString(undefined, { timeStyle: "short" });
+}
+
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** What a section says when it has nothing to show. */
+function Quiet({
+  state,
+  code,
+  remote,
+}: {
+  state: string;
+  code?: string | null | undefined;
+  remote: boolean;
+}) {
+  if (state === "off")
+    return (
+      <p className="text-sm text-muted-foreground">
+        Off.{" "}
+        {remote ? (
+          "Turn it on in Settings on the PC."
+        ) : (
+          <Link href="/settings/" className="text-primary underline-offset-4 hover:underline">
+            Turn it on in Settings
+          </Link>
+        )}
+      </p>
+    );
+  if (state === "error")
+    return <p className="text-sm text-danger-foreground">Couldn&apos;t read this part today.</p>;
+  return (
+    <p className="text-sm text-muted-foreground">
+      {(code && UNAVAILABLE[code]) || `Not available (${code ?? "unknown"}).`}
+    </p>
+  );
+}
+
+function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
+  const { jobs, inbox, projects } = brief;
+  return (
+    <div className="grid gap-4 md:grid-cols-3">
+      <section aria-labelledby="brief-jobs" className="space-y-2">
+        <h3 id="brief-jobs" className="text-sm font-semibold">
+          New job matches
+        </h3>
+        {jobs.state !== "ok" ? (
+          <Quiet state={jobs.state} code={jobs.code} remote={remote} />
+        ) : (
+          <>
+            <p className="text-sm">
+              {jobs.date
+                ? `${count(jobs.new, "match", "matches")} on ${jobs.date}`
+                : "Job Finder hasn't found any matches yet."}
+            </p>
+            {jobs.top.length > 0 && (
+              <ol className="space-y-1 text-sm">
+                {jobs.top.map((match) => (
+                  <li key={match.id} className="flex items-baseline gap-2">
+                    <Badge tone={match.score >= 70 ? "success" : "neutral"}>{match.score}</Badge>
+                    {match.url ? (
+                      <a
+                        href={match.url}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                        className="truncate text-primary underline-offset-4 hover:underline"
+                      >
+                        {match.title} · {match.company}
+                        <ExternalLink className="ml-1 inline size-3" aria-label="opens a new tab" />
+                      </a>
+                    ) : (
+                      <span className="truncate">
+                        {match.title} · {match.company}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+            <p className="text-xs text-muted-foreground">
+              From Job Finder&apos;s last fetched results. Load the Jobs page to fetch new ones.
+            </p>
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="brief-inbox" className="space-y-2">
+        <h3 id="brief-inbox" className="text-sm font-semibold">
+          Phone inbox
+        </h3>
+        {inbox.state !== "ok" ? (
+          <Quiet state={inbox.state} code={inbox.code} remote={remote} />
+        ) : (
+          <>
+            <p className="text-sm">
+              {inbox.count === 0
+                ? "Nothing waiting in 00_Inbox/Mobile."
+                : `${count(inbox.count, "note", "notes")}${inbox.more ? " or more" : ""} waiting in 00_Inbox/Mobile`}
+            </p>
+            {inbox.notes.length > 0 && (
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                {inbox.notes.map((name) => (
+                  <li key={name} className="break-words">
+                    {name}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="brief-projects" className="space-y-2">
+        <h3 id="brief-projects" className="text-sm font-semibold">
+          Next in your projects
+        </h3>
+        {projects.state !== "ok" ? (
+          <Quiet state={projects.state} code={projects.code} remote={remote} />
+        ) : projects.items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No open project notes in 03_Projects.</p>
+        ) : (
+          <ul className="space-y-1 text-sm">
+            {projects.items.map((item) => (
+              <li key={item.note} className="break-words">
+                <span className="font-medium">{item.name}</span>
+                {": "}
+                {item.next ?? <span className="text-muted-foreground">no open Next item</span>}
+              </li>
+            ))}
+            {projects.more && <li className="text-muted-foreground">and more…</li>}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/**
+ * The morning brief on Home (ADR-0036): built the first time the dashboard opens each day, on
+ * the PC or a paired phone, and kept until midnight. Refresh builds it again.
+ */
+export function MorningBrief() {
+  const mode = useMode();
+  const { refresh: refreshSession } = useSession();
+  const [brief, setBrief] = useState<Brief | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const fail = useCallback(
+    async (caught: unknown) => {
+      if (caught instanceof ApiError && caught.status === 401) await refreshSession();
+      setProblem(describeError(caught, "brief"));
+    },
+    [refreshSession],
+  );
+
+  // The first open today builds it on the PC; after that the PC answers with the kept one.
+  useEffect(() => {
+    if (mode === null) return;
+    api
+      .brief()
+      .then((built) => {
+        setBrief(built);
+        setProblem(null);
+      })
+      .catch(fail);
+  }, [mode, fail]);
+
+  async function rebuild() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      setBrief(await api.refreshBrief());
+    } catch (caught) {
+      await fail(caught);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="space-y-3" aria-labelledby="brief-heading">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle id="brief-heading">Morning brief</CardTitle>
+        <Button variant="outline" disabled={busy} onClick={() => void rebuild()}>
+          <RefreshCw aria-hidden="true" className={busy ? "animate-spin" : undefined} />
+          {busy ? "Building…" : "Refresh"}
+        </Button>
+      </div>
+      {brief ? (
+        <>
+          <BriefBody brief={brief} remote={mode === "remote"} />
+          <CardDescription>
+            Built at {time(brief.built_at)} and kept until midnight. Read on your PC only; nothing
+            here was sent to a model.
+            {brief.trimmed &&
+              " Part of it was too long for the phone; the whole brief is on the PC."}
+          </CardDescription>
+        </>
+      ) : (
+        !problem && <p className="text-sm text-muted-foreground">Building today&apos;s brief…</p>
+      )}
+      {problem && (
+        <p role="alert" className="text-sm text-danger-foreground">
+          {problem}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function day(seconds: number): string {
+  return new Date(seconds * 1000).toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+/**
+ * Settings -> Morning brief (ADR-0036). Each switch is off until the owner turns it on with a
+ * passkey on this PC, and turns itself off after 90 days. Off works at once.
+ */
+export function BriefSettings() {
+  const { refresh } = useSession();
+  const { ready, problem } = usePasskeyReady();
+  const [switches, setSwitches] = useState<BriefSwitch[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api
+      .briefSwitches()
+      .then(({ switches }) => setSwitches(switches))
+      .catch((error: unknown) => setNotice(describeError(error)));
+  }, []);
+
+  useEffect(load, [load]);
+
+  async function toggle(item: BriefSwitch) {
+    setBusy(item.name);
+    setNotice(null);
+    try {
+      if (item.on) {
+        await api.disableBriefSwitch(item.name);
+      } else {
+        const { options } = await api.briefSwitchEnableOptions(item.name);
+        const credential = await startAuthentication({
+          optionsJSON: options as unknown as Parameters<
+            typeof startAuthentication
+          >[0]["optionsJSON"],
+        });
+        await api.enableBriefSwitch(item.name, credential);
+      }
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) await refresh();
+      setNotice(describeError(caught, "brief"));
+    } finally {
+      setBusy(null);
+      load();
+    }
+  }
+
+  return (
+    <Card className="space-y-3" aria-labelledby="brief-settings-heading">
+      <CardTitle id="brief-settings-heading">Morning brief</CardTitle>
+      <CardDescription>
+        What the brief on Home may read. It only reads, on this PC, and never sends anything to a
+        model. Restricted notes are left out. Each switch lasts 90 days.
+      </CardDescription>
+      {switches === null ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : (
+        <ul className="divide-y">
+          {switches.map((item) => (
+            <li key={item.name} className="flex flex-wrap items-center gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 font-medium">
+                  {item.label}
+                  <Badge tone={item.on ? "success" : "neutral"}>{item.on ? "On" : "Off"}</Badge>
+                </p>
+                <p className="text-sm text-muted-foreground">{item.description}</p>
+                {item.on && item.until !== null && (
+                  <p className="text-sm text-muted-foreground">Turns off on {day(item.until)}.</p>
+                )}
+                {!item.on && item.expired && (
+                  <p className="text-sm text-muted-foreground">Its 90 days ran out.</p>
+                )}
+              </div>
+              <Button
+                variant={item.on ? "outline" : "primary"}
+                role="switch"
+                aria-checked={item.on}
+                aria-label={`Brief, ${item.label}: ${item.on ? "on" : "off"}`}
+                disabled={busy !== null || (!item.on && !ready)}
+                onClick={() => void toggle(item)}
+              >
+                {busy === item.name
+                  ? item.on
+                    ? "Switching off…"
+                    : "Waiting for your passkey…"
+                  : item.on
+                    ? "Switch off"
+                    : "Switch on with passkey"}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {problem && <CardDescription>{problem}</CardDescription>}
+      {notice && (
+        <p role="alert" className="text-sm text-danger-foreground">
+          {notice}
+        </p>
+      )}
+    </Card>
+  );
+}

@@ -98,7 +98,8 @@ introduced only where isolation is needed (risky tools, voice).
 | `audit` | Append-only, hash-chained audit log in SQLite. |
 | `llm` | LLM Router, provider adapters (Ollama, Groq, Gemini), model registry, health, circuit breakers, usage/cost tracking. Each cloud request needs a consumed `cloud.chat` approval (ADR-0021, ADR-0022) and is counted against its model's daily limits before it goes (ADR-0023). |
 | `credentials` | API keys in Windows Credential Manager, never shown in logs or output (ADR-0021). |
-| `agents` | Agent registry and orchestration. Agents call `llm` and `tools` only through public interfaces. |
+| `agents` | Agent registry (each agent's tool allowlist, enforced by the gateway), LangGraph orchestration with tracing off, and the Agent center's activity (ADR-0036). Agents call `llm` and `tools` only through public interfaces. |
+| `brief` | The morning brief: a LangGraph graph that reads Job Finder's last results, the phone inbox and project notes under standing switches, built on the first open each day and kept until midnight (ADR-0036). |
 | `tools` | Allowlisted tool registry. Each tool declares a parameter schema, risk tier, data classes, reversibility, and an executor that runs only with a consumed approval. |
 | `integrations` | `obsidian`, `files`, `job_finder` adapters, each exposed as tools. |
 | `hardware` | CPU/RAM/GPU/VRAM/disk monitoring (NVML, `psutil`). The resource guard that uses it sits in `llm` (ADR-0019). |
@@ -283,7 +284,7 @@ factor; approvals still need the passkey.
 |---|---|---|
 | Dashboard | Next.js (App Router, static export), strict TypeScript, Tailwind CSS, shadcn/ui, PWA manifest | Static export because the host has no Node runtime |
 | Local API / runtime | Python 3.13 (pinned with uv), FastAPI, Pydantic, SQLite + Alembic | [ADR-0008](decisions/0008-python-version-pin.md) |
-| Orchestration | Plain typed state machines until Phase 7; LangGraph evaluated then | [ADR-0007](decisions/0007-defer-langgraph.md) |
+| Orchestration | LangGraph (since Phase 7) under the Permission Gateway, LangSmith tracing forced off | [ADR-0036](decisions/0036-agent-framework-and-morning-brief.md) |
 | Relay | PHP 8.2, PDO/MySQL, minimal Composer dependencies | [ADR-0003](decisions/0003-plain-php-relay.md) |
 | Auth | WebAuthn passkeys (library chosen in Phase 5) | [ADR-0004](decisions/0004-passkey-signed-approvals.md) |
 | Crypto (relay E2E) | X25519 + HKDF + AES-256-GCM (WebCrypto in browser, `cryptography` in Python) | [ADR-0005](decisions/0005-end-to-end-relay-encryption.md) |

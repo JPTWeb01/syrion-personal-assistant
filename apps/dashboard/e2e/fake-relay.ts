@@ -72,6 +72,9 @@ export class FakeRelay {
   remoteR2 = false;
   /** Job Finder on the PC; null is a PC whose Syrion predates Jobs on the phone. */
   jobs: FakeJobs | null = null;
+  /** The PC's morning brief; null answers as the PC does while the phone switch is off. */
+  brief: Record<string, unknown> | null = null;
+  briefAsks: { refresh: boolean }[] = [];
   private jobsCard: string | null = null;
   private jobsState: "none" | "waiting" | "ready" | "denied" = "none";
 
@@ -394,6 +397,9 @@ export class FakeRelay {
       case "status.get":
         await this.putStatus();
         return ok();
+      case "brief.get":
+        this.briefAsks.push({ refresh: message.refresh === true });
+        return this.brief ? ok({ brief: this.brief }) : refuse("phone_off");
       default:
         if (this.jobs && message.type.startsWith("jobs.")) return this.job(message, ok, refuse);
         return this.send({ type: "result", rid, ok: false, error: "unknown_type" });
