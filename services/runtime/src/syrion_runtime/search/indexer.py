@@ -175,6 +175,35 @@ class VaultReader:
                 yield "/".join(names), path
             pending.extend(reversed(folders))
 
+    def folder_notes(self, vault: Vault, relative: str) -> list[str] | None:
+        """The notes directly in one folder (relative paths with "/"), in name order.
+
+        None when the folder isn't there or may not be read: hidden, restricted, refused by the
+        roots, or an imported-chats folder whose source is off. Checked as the walk checks them.
+        """
+        path = self.absolute(vault, relative)
+        if path is None:
+            return None
+        names = [n for n in relative.split("/") if n]
+        if any(hidden_name(n) or restricted_name(n) for n in names) or self._archive_off(names):
+            return None
+        if self._policy.hidden(path):
+            return None
+        try:
+            self._policy.check(path)
+            entries, _ = fs.list_directory(path, MAX_FOLDER_ENTRIES)
+        except FileRefused:
+            return None
+        found: list[str] = []
+        for entry in sorted(entries, key=lambda e: e.name.casefold()):
+            if (
+                entry.kind == "file"
+                and not hidden_name(entry.name)
+                and entry.name.casefold().endswith(NOTE_SUFFIX)
+            ):
+                found.append("/".join([*names, entry.name]))
+        return found
+
     def absolute(self, vault: Vault, relative: str) -> str | None:
         names = [n for n in relative.split("/") if n]
         if not names or any(n in (".", "..") for n in names):

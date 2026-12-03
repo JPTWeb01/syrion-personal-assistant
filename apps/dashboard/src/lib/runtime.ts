@@ -41,6 +41,11 @@ export type SourceEnableOptions = Schemas["EnableOptionsResponse"];
 export type SearchStatus = Schemas["SearchStatusResponse"];
 export type SearchSwitch = Schemas["SwitchResponse"];
 export type Citation = Schemas["CitationResponse"];
+/** The relay adds `trimmed` when the brief was cut down to fit one sealed message. */
+export type Brief = Schemas["BriefResponse"] & { trimmed?: boolean };
+export type BriefSwitch = Schemas["BriefSwitchResponse"];
+export type Agent = Schemas["AgentResponse"];
+export type AgentTask = Schemas["TaskResponse"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -158,6 +163,21 @@ const localApi = {
   enableSearch: (name: string, credential: unknown) =>
     request<void>("POST", `/api/search/${encodeURIComponent(name)}/enable`, { credential }),
   rebuildSearch: () => request<void>("POST", "/api/search/rebuild"),
+  brief: () => request<Brief>("GET", "/api/brief"),
+  refreshBrief: () => request<Brief>("POST", "/api/brief/refresh"),
+  briefSwitches: () => request<{ switches: BriefSwitch[] }>("GET", "/api/brief/switches"),
+  disableBriefSwitch: (name: string) =>
+    request<void>("POST", `/api/brief/switches/${encodeURIComponent(name)}/disable`),
+  briefSwitchEnableOptions: (name: string) =>
+    request<SourceEnableOptions>(
+      "POST",
+      `/api/brief/switches/${encodeURIComponent(name)}/enable/options`,
+    ),
+  enableBriefSwitch: (name: string, credential: unknown) =>
+    request<void>("POST", `/api/brief/switches/${encodeURIComponent(name)}/enable`, {
+      credential,
+    }),
+  agents: () => request<{ agents: Agent[] }>("GET", "/api/agents"),
 };
 
 type Api = typeof localApi;
@@ -316,6 +336,18 @@ const SEARCH_MESSAGES: Record<string, string> = {
   stopped: "The emergency stop is on. Resume first.",
 };
 
+/** Refusals from the morning brief and its switches (ADR-0036). */
+const BRIEF_MESSAGES: Record<string, string> = {
+  verification_failed: "The passkey signature didn't match. That switch is still off.",
+  already_on: "That switch is already on.",
+  source_off: "Switch its source on first (Settings, Sources), then the brief switch.",
+  stopped: "The emergency stop is on, so no new brief is built. Resume first.",
+  phone_off:
+    'The brief isn\'t shown on your phone. Turn on "Also on my phone" in Settings on the PC.',
+  unavailable: "This PC's Syrion doesn't have the morning brief yet. Update it on the PC.",
+  unknown_type: "This PC's Syrion doesn't have the morning brief yet. Update it on the PC.",
+};
+
 /** Refusals from the emergency stop endpoints. */
 const STOP_MESSAGES: Record<string, string> = {
   verification_failed: "The passkey signature didn't match this stop. Syrion is still stopped.",
@@ -326,7 +358,7 @@ const STOP_MESSAGES: Record<string, string> = {
 /** A sentence for the person, never the raw error. */
 export function describeError(
   error: unknown,
-  context: "approval" | "stop" | "pairing" | "source" | "search" | null = null,
+  context: "approval" | "stop" | "pairing" | "source" | "search" | "brief" | null = null,
 ): string {
   if (error instanceof ApiError) {
     const message =
@@ -335,6 +367,7 @@ export function describeError(
       (context === "pairing" && PAIRING_MESSAGES[error.code]) ||
       (context === "source" && SOURCE_MESSAGES[error.code]) ||
       (context === "search" && SEARCH_MESSAGES[error.code]) ||
+      (context === "brief" && BRIEF_MESSAGES[error.code]) ||
       MESSAGES[error.code];
     return message ?? `The runtime refused (${error.code}).`;
   }

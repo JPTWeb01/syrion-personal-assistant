@@ -1,0 +1,186 @@
+"""The morning brief and its switches (ADR-0036).
+
+``GET /api/brief`` returns today's brief, building it the first time it's asked for on a local
+day; ``POST /api/brief/refresh`` builds it again. The switches work like Chat search's: every
+route needs a dashboard session and every POST the same-origin checks; turning one off needs only
+the session; turning one on needs a fresh passkey assertion from one of the PC's passkeys over a
+challenge naming the switch and its current state, is refused during an emergency stop, and lasts
+90 days.
+
+The relay never forwards these routes. A paired phone asks for the brief with a sealed
+``brief.get`` message instead, answered only while the ``phone`` switch is on.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi import Path as PathParam
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from syrion_runtime.api.auth import ERRORS, SAME_ORIGIN, Auth, CurrentSession
+from syrion_runtime.api.sources import EnableOptionsResponse, EnableRequest
+from syrion_runtime.api.stop import Stops
+from syrion_runtime.brief.service import BriefRefused, BriefService
+from syrion_runtime.sources import SourceError
+
+SwitchParam = Annotated[str, PathParam(pattern=r"^[a-z]{1,32}$")]
+SectionState = Literal["ok", "off", "unavailable", "error"]
+STATUS = {"stopped": 423, "phone_off": 403}
+
+
+class BriefSwitchResponse(BaseModel):
+    name: Literal["jobs", "inbox", "projects", "phone"]
+    label: str
+    description: str
+    on: bool
+    until: int | None
+    expired: bool
+
+
+class BriefSwitchesResponse(BaseModel):
+    switches: list[BriefSwitchResponse]
+
+
+class BriefMatch(BaseModel):
+    id: str
+    title: str
+    company: str
+    score: int
+    url: str | None
+
+
+class BriefJobs(BaseModel):
+    state: SectionState
+    code: str | None = None
+    date: str | None = None  # the day Job Finder found the newest matches
+    new: int = 0
+    committed: str | None = None
+    top: list[BriefMatch] = []
+
+
+class BriefInbox(BaseModel):
+    state: SectionState
+    code: str | None = None
+    count: int = 0
+    more: bool = False
+    notes: list[str] = []
+
+
+class BriefProject(BaseModel):
+    note: str
+    name: str
+    status: str | None
+    next: str | None
+
+
+class BriefProjects(BaseModel):
+    state: SectionState
+    code: str | None = None
+    items: list[BriefProject] = []
+    more: bool = False
+
+
+class BriefResponse(BaseModel):
+    day: str  # the local day it was built for
+    built_at: int
+    jobs: BriefJobs
+    inbox: BriefInbox
+    projects: BriefProjects
+
+
+router = APIRouter(prefix="/api/brief", responses=ERRORS)
+
+
+def _brief(request: Request) -> BriefService:
+    service: BriefService = request.app.state.brief
+    return service
+
+
+def _not_stopped(stops: Stops) -> None:
+    if stops.status() is not None:
+        raise SourceError("stopped", "clear the emergency stop at the PC first")
+
+
+@router.get("", operation_id="getBrief", response_model=BriefResponse)
+def get_brief(request: Request, _: CurrentSession) -> BriefResponse:
+    return BriefResponse.model_validate(_brief(request).get())
+
+
+@router.post(
+    "/refresh", operation_id="refreshBrief", dependencies=SAME_ORIGIN, response_model=BriefResponse
+)
+def refresh_brief(request: Request, _: CurrentSession) -> BriefResponse:
+    return BriefResponse.model_validate(_brief(request).get(refresh=True))
+
+
+@router.get("/switches", operation_id="briefSwitches", response_model=BriefSwitchesResponse)
+def brief_switches(request: Request, _: CurrentSession) -> BriefSwitchesResponse:
+    return BriefSwitchesResponse(
+        switches=[
+            BriefSwitchResponse(
+                name=s.switch.name,
+                label=s.switch.label,
+                description=s.switch.description,
+                on=s.on,
+                until=s.until,
+                expired=s.expired,
+            )
+            for s in _brief(request).permission.states()
+        ]
+    )
+
+
+@router.post(
+    "/switches/{name}/disable",
+    operation_id="disableBriefSwitch",
+    dependencies=SAME_ORIGIN,
+    status_code=204,
+)
+def disable_switch(name: SwitchParam, request: Request, _: CurrentSession) -> Response:
+    _brief(request).permission.disable(name, actor="owner")
+    return Response(status_code=204)
+
+
+@router.post(
+    "/switches/{name}/enable/options",
+    operation_id="briefSwitchEnableOptions",
+    dependencies=SAME_ORIGIN,
+    response_model=EnableOptionsResponse,
+)
+def enable_options(
+    name: SwitchParam, request: Request, _: CurrentSession, auth: Auth, stops: Stops
+) -> EnableOptionsResponse:
+    _not_stopped(stops)
+    challenge = _brief(request).permission.enable_options(name)
+    return EnableOptionsResponse(challenge=challenge, options=auth.approval_options(challenge))
+
+
+@router.post(
+    "/switches/{name}/enable",
+    operation_id="enableBriefSwitch",
+    dependencies=SAME_ORIGIN,
+    status_code=204,
+)
+def enable_switch(
+    name: SwitchParam,
+    body: EnableRequest,
+    request: Request,
+    _: CurrentSession,
+    auth: Auth,
+    stops: Stops,
+) -> Response:
+    _not_stopped(stops)
+    _brief(request).permission.enable(name, body.credential, auth)
+    return Response(status_code=204)
+
+
+def install(app: FastAPI) -> None:
+    # SourceError is answered by the handler api.sources installs.
+    app.include_router(router)
+
+    @app.exception_handler(BriefRefused)
+    async def brief_refused(_: Request, error: BriefRefused) -> JSONResponse:
+        return JSONResponse({"error": error.code}, status_code=STATUS.get(error.code, 400))

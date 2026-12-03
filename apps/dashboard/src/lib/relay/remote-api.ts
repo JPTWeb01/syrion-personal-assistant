@@ -1,7 +1,7 @@
 /**
  * The dashboard's `api` on the relay's origin (ADR-0026). Signing in is the relay's; approvals,
- * the emergency stop and Job Finder's status (ADR-0031) are sealed requests to the PC, answered
- * through the outbox. Everything else
+ * the emergency stop, Job Finder's status (ADR-0031) and the morning brief (ADR-0036) are sealed
+ * requests to the PC, answered through the outbox. Everything else
  * (audit, passkeys, usage, history, pairing) stays on the PC's own dashboard and is refused here
  * with `pc_only`, rather than half-working.
  */
@@ -13,6 +13,7 @@ import type {
   Approval,
   ApprovalItem,
   ApproveResponse,
+  Brief,
   BundleOptions,
   CeremonyResponse,
   EngageResponse,
@@ -100,6 +101,10 @@ export const remoteApi = {
   },
   /** Job Finder's clone and switch on the PC; the Jobs page's reads go through `openJobsSocket`. */
   jobsStatus: (): Promise<JobsStatus> => link().request<JobsStatus>("jobs.status"),
+  /** Today's brief, only while its "Also on my phone" switch is on at the PC. */
+  brief: async (): Promise<Brief> => (await link().request<{ brief: Brief }>("brief.get")).brief,
+  refreshBrief: async (): Promise<Brief> =>
+    (await link().request<{ brief: Brief }>("brief.get", { refresh: true })).brief,
 
   resumeOptions: (): Promise<ResumeOptions> => link().request<ResumeOptions>("stop.resume.options"),
   resume: async (stop_id: string, credential: unknown): Promise<void> => {

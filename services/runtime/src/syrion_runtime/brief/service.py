@@ -1,0 +1,104 @@
+"""The morning brief, built once a day (ADR-0036).
+
+The first time the dashboard asks on a given local day, on the PC or a paired phone, the brief is
+built and kept in memory until midnight; Refresh builds it again. A switch turned on or off since
+then also builds it again, so a section switched off disappears at once. There is no timer: nothing
+runs until the owner opens the dashboard.
+
+While an emergency stop is active a new brief isn't built (``stopped``). A phone gets the brief
+only while the ``phone`` switch is on (``phone_off``). Each build is audited as ``brief.built``
+with the state of each section, never its content.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import Engine
+
+from syrion_runtime.audit.chain import append_event
+from syrion_runtime.brief.graph import build_graph, run_graph
+from syrion_runtime.brief.permission import SECTIONS, BriefPermission
+from syrion_runtime.brief.sections import BriefReaders
+
+AGENT_ID = "brief"
+
+
+class BriefRefused(Exception):  # noqa: N818 - a refusal, like the other agents'
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def _local_now() -> datetime:
+    return datetime.now().astimezone()
+
+
+@dataclass(frozen=True, slots=True)
+class _Cached:
+    day: str
+    allowed: tuple[tuple[str, bool], ...]
+    brief: dict[str, Any]
+
+
+class BriefService:
+    def __init__(
+        self,
+        engine: Engine,
+        permission: BriefPermission,
+        readers: BriefReaders,
+        *,
+        stopped: Callable[[], bool],
+        clock: Callable[[], datetime] = _local_now,
+    ) -> None:
+        self._engine = engine
+        self.permission = permission
+        self._graph = build_graph(readers)
+        self._stopped = stopped
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._cached: _Cached | None = None
+
+    def last_built(self) -> int | None:
+        cached = self._cached
+        return int(cached.brief["built_at"]) if cached is not None else None
+
+    def clear(self) -> None:
+        with self._lock:
+            self._cached = None
+
+    def get(self, *, refresh: bool = False, remote: bool = False) -> dict[str, Any]:
+        """Today's brief: the one kept since the first open today, or a new one."""
+        self.permission.expire()
+        allowed = self.permission.allowed_sections()
+        if remote and not allowed["phone"]:
+            raise BriefRefused("phone_off")
+        now = self._clock()
+        day = now.date().isoformat()
+        key = tuple(sorted((k, v) for k, v in allowed.items() if k in SECTIONS))
+        with self._lock:
+            cached = self._cached
+            if not refresh and cached is not None and cached.day == day and cached.allowed == key:
+                return cached.brief
+            if self._stopped():
+                raise BriefRefused("stopped")
+            sections = run_graph(self._graph, allowed)
+            brief = {"day": day, "built_at": int(now.timestamp()), **sections}
+            with self._engine.begin() as connection:
+                append_event(
+                    connection,
+                    ts=int(now.timestamp()),
+                    type="brief.built",
+                    actor=AGENT_ID,
+                    data={
+                        "by": "phone" if remote else "pc",
+                        "refresh": refresh,
+                        **{name: str(sections[name]["state"]) for name in SECTIONS},
+                    },
+                )
+            self._cached = _Cached(day, key, brief)
+            return brief

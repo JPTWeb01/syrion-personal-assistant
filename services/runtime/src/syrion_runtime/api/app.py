@@ -14,8 +14,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from syrion_runtime import __version__, credentials
+from syrion_runtime.agents.registry import AgentRegistry
+from syrion_runtime.agents.tracing import force_tracing_off
+from syrion_runtime.api import agents as agents_api
 from syrion_runtime.api import approvals as approvals_api
 from syrion_runtime.api import auth as auth_api
+from syrion_runtime.api import brief as brief_api
 from syrion_runtime.api import chat as chat_api
 from syrion_runtime.api import jobs as jobs_api
 from syrion_runtime.api import notes as notes_api
@@ -30,6 +34,9 @@ from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddlewa
 from syrion_runtime.api.security import LocalOnlyMiddleware
 from syrion_runtime.auth import MultiRPApprovalVerifier, PasskeyAuth
 from syrion_runtime.auth.service import system_clock
+from syrion_runtime.brief.permission import BriefPermission
+from syrion_runtime.brief.sections import readers as brief_readers
+from syrion_runtime.brief.service import BriefService
 from syrion_runtime.chat import ChatStore
 from syrion_runtime.chat.cloud import CloudChat
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
@@ -45,6 +52,8 @@ from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor
 from syrion_runtime.relay_client.jobs import RemoteJobs
 from syrion_runtime.relay_client.pairing import PairingService
 from syrion_runtime.relay_client.policy import RelayPolicy
+from syrion_runtime.search.indexer import VaultReader
+from syrion_runtime.search.jobs import JobsSource
 from syrion_runtime.search.service import create_chat_search
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.sources import SOURCES, Sources
@@ -123,6 +132,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # No HTTP route proposes or executes. The agents, the chat (cloud.chat, ADR-0022) and the
         # notes agent (obsidian.*, ADR-0029), propose in-process and run what the owner approved.
         cloud = CloudLink(provider_on)
+        # Every agent and the tools it may propose; the gateway refuses the rest (ADR-0036).
+        agents = AgentRegistry()
+        app.state.agents = agents
         app.state.gateway = PermissionGateway(
             engine,
             registry=ToolRegistry(
@@ -135,6 +147,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ]
             ),
             verifier=verifier,
+            agents=agents,
         )
         app.state.notes_agent = NotesAgent(app.state.gateway, vaults, backups, projects)
         app.state.jobs_agent = JobsAgent(app.state.gateway, jobfinder)
@@ -172,6 +185,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.search_activity = search.activity
         if settings.search_worker:
             search.indexer.start()
+        # The morning brief, read under its own switches and built on the first open each day
+        # (ADR-0036). LangSmith tracing, which comes with LangGraph, is forced off first.
+        force_tracing_off()
+        app.state.brief = BriefService(
+            engine,
+            BriefPermission(engine, sources),
+            brief_readers(JobsSource(jobfinder, sources), VaultReader(policy, vaults, sources)),
+            stopped=lambda: app.state.stops.status() is not None,
+        )
         app.state.pairing = None
         app.state.relay_client = None
         app.state.site_monitor = None
@@ -269,6 +291,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     jobs_api.install(app)
     sources_api.install(app)
     search_api.install(app)
+    brief_api.install(app)
+    agents_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.
@@ -318,6 +342,7 @@ def _relay_client(
         policy=policy,
         on_status=on_status,
         jobs=RemoteJobs(state.jobs_agent, state.jobfinder, state.sources),
+        brief=state.brief,
     )
 
     client = RelayClient(

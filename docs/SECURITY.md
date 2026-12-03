@@ -146,6 +146,15 @@ Subagents use the same gateway with their own `agent_id`. An approval is bound t
 approval for agent A is invalid for agent B, or for A's subagent. Agents cannot read each other's
 memory or results unless that transfer is itself an approved operation.
 
+Since Phase 7 (ADR-0036) every agent is listed in a registry with the only tools it may propose.
+The gateway refuses a proposal from an unknown agent, or for a tool outside its allowlist
+(`not_allowed`), and checks again before an approved operation runs. Refusals are audited. A
+subagent is unknown until it is registered with its own allowlist. The morning brief's allowlist is
+empty: it proposes nothing and only reads, under standing switches like Chat search's (passkey at
+the PC, 90 days, off at once), Job Finder's last fetched results, the names in `00_Inbox/Mobile`
+and each project note's next step. LangGraph runs agent workflows under the gateway, with
+LangSmith tracing forced off and its keys removed from the process.
+
 ## 4. Tool registry
 
 - Allowlist only. Each tool declares: parameter JSON Schema, risk tier, data classes touched,

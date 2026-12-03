@@ -11,7 +11,7 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0004](0004-passkey-signed-approvals.md) | Approvals are passkey signatures verified on the PC | Accepted |
 | [0005](0005-end-to-end-relay-encryption.md) | End-to-end encryption of relay payloads | Accepted |
 | [0006](0006-multi-item-approval-cards.md) | Multi-item approval cards with exact, individually approved items | Accepted |
-| [0007](0007-defer-langgraph.md) | Defer LangGraph to Phase 7 | Accepted |
+| [0007](0007-defer-langgraph.md) | Defer LangGraph to Phase 7 | Superseded by [0036](0036-agent-framework-and-morning-brief.md) |
 | [0008](0008-python-version-pin.md) | Pin the runtime to Python 3.13 with uv | Accepted |
 | [0009](0009-local-first-routing-no-silent-fallback.md) | Local-first routing with no silent provider fallback | Accepted |
 | [0010](0010-remote-dashboard-domain.md) | Remote dashboard at syrion.josepaulotimbang.com | Accepted |
@@ -40,3 +40,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0033](0033-chat-search-standing-permission.md) | Chat searches the owner's data under a standing permission per source | Accepted |
 | [0034](0034-importing-chatgpt-and-claude-chats.md) | ChatGPT and Claude exports are imported at the PC as inert, secret-free notes behind switches that start off | Accepted |
 | [0035](0035-project-note-refresh-from-the-repository.md) | A project note is refreshed from its repository's committed README, roadmap and commits, drafted by a local model, in two approved cards | Accepted |
+| [0036](0036-agent-framework-and-morning-brief.md) | An agent registry with a tool allowlist per agent, LangGraph under the gateway with tracing off, an Agent center, and a read-only morning brief behind standing switches | Accepted |

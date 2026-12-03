@@ -102,7 +102,8 @@ UI shows no fabricated metrics.
   stores nothing (ADR-0019, ADR-0020).
 - [x] The UI shows no fabricated metrics: the system panel shows real readings or "Unavailable"
   (ADR-0019). The only sample content left is the agent list on Home and Agents, labelled
-  "Demo data", which holds no metrics and is replaced in Phase 7.
+  "Demo data", which holds no metrics and is replaced in Phase 7. (Replaced by the real Agent
+  center in Part 7a, ADR-0036.)
 
 ## Phase 4: Cloud AI (v0.4)
 
@@ -187,7 +188,12 @@ source has its own switch.
 
 ## Phase 7: Specialized agents (v0.7)
 
-- Agent registry; decide on LangGraph ([ADR-0007](decisions/0007-defer-langgraph.md))
+- [x] Part 7a ([ADR-0036](decisions/0036-agent-framework-and-morning-brief.md)): the agent
+  registry with a tool allowlist per agent enforced by the gateway; LangGraph adopted under the
+  gateway, tracing off; the Agent center (status, allowed tools, tasks, history, errors); the
+  morning brief (new job matches, `00_Inbox\Mobile`, each project's top "Next" item) on Home and
+  the phone, behind standing switches
+- [ ] Part 7b: deadlines in the brief and reminders, then the remaining routines and agents below
 - Agents: Productivity, Research, Career, Developer, Business Intelligence, Learning, each with
   its own tool allowlist
 - Agent center UI: status, tasks, history, errors
@@ -208,7 +214,7 @@ source has its own switch.
 Job Finder stays a separate application and keeps working on its own; Syrion never applies to
 jobs. Split in two (2026-12-01):
 
-- [ ] Part 8a (after Part 6b, ADR-0031): read-only, from GitHub's `main` through git without
+- [x] Part 8a (after Part 6b, ADR-0031): read-only, from GitHub's `main` through git without
   touching the clone's files
   - [x] 8a-1: `syrion jobs set/show/clear`, `jobfinder.read` (R0) for `data/matches.json`, the
     jobs agent, the Jobs page (brief, filters, full match cards with letters and interview prep),

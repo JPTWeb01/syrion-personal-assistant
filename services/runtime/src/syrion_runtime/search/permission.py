@@ -19,7 +19,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import ClassVar, Literal
 
 from sqlalchemy import Connection, Engine, insert, select, update
 
@@ -70,18 +70,18 @@ class SwitchState:
     expired: bool  # it was on and its 90 days ran out
 
 
-def enable_challenge(name: str, current: str) -> str:
+def switch_challenge(enable_type: str, name: str, current: str) -> str:
     return sha256_hex(
-        canonical_bytes({"type": ENABLE_TYPE, "version": 1, "switch": name, "state": current})
+        canonical_bytes({"type": enable_type, "version": 1, "switch": name, "state": current})
     )
+
+
+def enable_challenge(name: str, current: str) -> str:
+    return switch_challenge(ENABLE_TYPE, name, current)
 
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-def _key(name: str) -> str:
-    return f"chatsearch.{name}"
 
 
 def _until(value: str | None) -> int | None:
@@ -94,7 +94,18 @@ def _until(value: str | None) -> int | None:
         return None
 
 
-class ChatSearchPermission:
+class StandingPermission:
+    """Switches that each allow one kind of read for 90 days, stored in ``runtime_meta``.
+
+    A subclass names its ``runtime_meta`` prefix (also the prefix of its audit events), its
+    switches, the source each one needs on (if any) and its challenge type.
+    """
+
+    PREFIX: ClassVar[str]
+    SWITCHES: ClassVar[dict[str, SearchSwitch]]
+    NEEDS: ClassVar[dict[str, str]] = {}  # switch -> the source that must be on for it
+    ENABLE_TYPE: ClassVar[str]
+
     def __init__(
         self, engine: Engine, sources: Sources, *, clock: Callable[[], datetime] = _now
     ) -> None:
@@ -102,17 +113,18 @@ class ChatSearchPermission:
         self._sources = sources
         self._clock = clock
 
-    @staticmethod
-    def _switch(name: str) -> SearchSwitch:
-        switch = SWITCHES.get(name)
+    def _key(self, name: str) -> str:
+        return f"{self.PREFIX}.{name}"
+
+    def _switch(self, name: str) -> SearchSwitch:
+        switch = self.SWITCHES.get(name)
         if switch is None:
-            raise SourceError("unknown_switch", f"switches are {sorted(SWITCHES)}")
+            raise SourceError("unknown_switch", f"switches are {sorted(self.SWITCHES)}")
         return switch
 
-    @staticmethod
-    def _read(connection: Connection, name: str) -> str | None:
+    def _read(self, connection: Connection, name: str) -> str | None:
         return connection.execute(
-            select(RuntimeMeta.value).where(RuntimeMeta.key == _key(name))
+            select(RuntimeMeta.value).where(RuntimeMeta.key == self._key(name))
         ).scalar_one_or_none()
 
     def _ts(self) -> int:
@@ -121,34 +133,27 @@ class ChatSearchPermission:
     def _state(self, connection: Connection, name: str) -> SwitchState:
         until = _until(self._read(connection, name))
         live = until is not None and until > self._ts()
-        if live and name in NEEDS_SOURCE and not self._sources.enabled_in(connection, name):
+        source = self.NEEDS.get(name)
+        if live and source is not None and not self._sources.enabled_in(connection, source):
             live = False
         expired = until is not None and until <= self._ts()
-        return SwitchState(SWITCHES[name], live, until if live else None, expired)
+        return SwitchState(self.SWITCHES[name], live, until if live else None, expired)
 
     def states(self) -> list[SwitchState]:
         with self._engine.connect() as connection:
-            return [self._state(connection, name) for name in SWITCHES]
+            return [self._state(connection, name) for name in self.SWITCHES]
 
     def allowed(self, name: str) -> bool:
         self._switch(name)
         with self._engine.connect() as connection:
             return self._state(connection, name).on
 
-    def searchable(self, *, remote: bool) -> list[str]:
-        """The indexed sources Chat may search for this message; none from a phone without
-        the phone switch."""
-        states = {s.switch.name: s.on for s in self.states()}
-        if remote and not states["phone"]:
-            return []
-        return [name for name in INDEXED if states[name]]
-
     def _write(self, connection: Connection, name: str, old: str | None, value: str) -> None:
         if old is None:
-            connection.execute(insert(RuntimeMeta).values(key=_key(name), value=value))
+            connection.execute(insert(RuntimeMeta).values(key=self._key(name), value=value))
         else:
             connection.execute(
-                update(RuntimeMeta).where(RuntimeMeta.key == _key(name)).values(value=value)
+                update(RuntimeMeta).where(RuntimeMeta.key == self._key(name)).values(value=value)
             )
 
     def _audit(self, connection: Connection, event: str, name: str, actor: str) -> None:
@@ -162,27 +167,28 @@ class ChatSearchPermission:
             if _until(old) is None:
                 return False
             self._write(connection, name, old, f"off:{secrets.token_hex(8)}")
-            self._audit(connection, "chatsearch.disabled", name, actor)
+            self._audit(connection, f"{self.PREFIX}.disabled", name, actor)
         return True
 
     def expire(self) -> list[str]:
         """Turn off every switch whose 90 days ran out; returns their names (audited once)."""
         gone: list[str] = []
         with self._engine.begin() as connection:
-            for name in SWITCHES:
+            for name in self.SWITCHES:
                 old = self._read(connection, name)
                 until = _until(old)
                 if until is not None and until <= self._ts():
                     self._write(connection, name, old, f"off:{secrets.token_hex(8)}")
-                    self._audit(connection, "chatsearch.expired", name, "runtime")
+                    self._audit(connection, f"{self.PREFIX}.expired", name, "runtime")
                     gone.append(name)
         return gone
 
     def _check_can_enable(self, connection: Connection, name: str) -> str:
         if self._state(connection, name).on:
             raise SourceError("already_on", "this switch is already on")
-        if name in NEEDS_SOURCE and not self._sources.enabled_in(connection, name):
-            raise SourceError("source_off", f"switch the {name} source on first")
+        source = self.NEEDS.get(name)
+        if source is not None and not self._sources.enabled_in(connection, source):
+            raise SourceError("source_off", f"switch the {source} source on first")
         return self._read(connection, name) or "none"
 
     def enable_options(self, name: str) -> str:
@@ -190,7 +196,7 @@ class ChatSearchPermission:
         self._switch(name)
         with self._engine.connect() as connection:
             current = self._check_can_enable(connection, name)
-        return enable_challenge(name, current)
+        return switch_challenge(self.ENABLE_TYPE, name, current)
 
     def _on_value(self) -> str:
         until = int((self._clock() + LASTS).timestamp())
@@ -204,12 +210,12 @@ class ChatSearchPermission:
             current = self._check_can_enable(connection, name)
             try:
                 actor = verifier.verify_approval(
-                    connection, enable_challenge(name, current), credential
+                    connection, switch_challenge(self.ENABLE_TYPE, name, current), credential
                 )
             except ApprovalError as error:
                 raise SourceError("verification_failed", error.detail) from None
             self._write(connection, name, old, self._on_value())
-            self._audit(connection, "chatsearch.enabled", name, actor)
+            self._audit(connection, f"{self.PREFIX}.enabled", name, actor)
         return actor
 
     def enable_at_pc(self, name: str) -> bool:
@@ -224,5 +230,20 @@ class ChatSearchPermission:
                     return False
                 raise
             self._write(connection, name, old, self._on_value())
-            self._audit(connection, "chatsearch.enabled", name, OWNER)
+            self._audit(connection, f"{self.PREFIX}.enabled", name, OWNER)
         return True
+
+
+class ChatSearchPermission(StandingPermission):
+    PREFIX = "chatsearch"
+    SWITCHES = SWITCHES
+    NEEDS: ClassVar[dict[str, str]] = {name: name for name in NEEDS_SOURCE}
+    ENABLE_TYPE = ENABLE_TYPE
+
+    def searchable(self, *, remote: bool) -> list[str]:
+        """The indexed sources Chat may search for this message; none from a phone without
+        the phone switch."""
+        states = {s.switch.name: s.on for s in self.states()}
+        if remote and not states["phone"]:
+            return []
+        return [name for name in INDEXED if states[name]]
