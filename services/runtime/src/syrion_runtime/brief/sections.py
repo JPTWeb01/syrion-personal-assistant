@@ -168,12 +168,17 @@ def _deadlines_off(_: date) -> Section:
     return {"state": "off"}
 
 
+def _websites_off() -> Section:
+    return {"state": "off"}
+
+
 @dataclass(frozen=True, slots=True)
 class BriefReaders:
     jobs: Callable[[], Section]
     inbox: Callable[[], Section]
     projects: Callable[[], Section]
     deadlines: Callable[[date], Section] = _deadlines_off
+    websites: Callable[[], Section] = _websites_off
 
 
 def jobs_section(source: JobsSource) -> Section:
@@ -274,10 +279,12 @@ def readers(
     jobs: JobsSource,
     vault: VaultReader,
     suggested: Callable[[], frozenset[str]] = _none_suggested,
+    websites: Callable[[], Section] = _websites_off,
 ) -> BriefReaders:
     return BriefReaders(
         jobs=lambda: jobs_section(jobs),
         inbox=lambda: inbox_section(vault, suggested),
         projects=lambda: projects_section(vault),
         deadlines=lambda today: deadlines_section(vault, today),
+        websites=websites,
     )

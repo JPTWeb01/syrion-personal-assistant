@@ -7,6 +7,7 @@ const PAGES = [
   { path: "/notes/", heading: "Notes" },
   { path: "/jobs/", heading: "Jobs" },
   { path: "/agents/", heading: "Agents" },
+  { path: "/websites/", heading: "Websites" },
   { path: "/approvals/", heading: "Approvals" },
   { path: "/usage/", heading: "Usage" },
   { path: "/audit/", heading: "Audit log" },

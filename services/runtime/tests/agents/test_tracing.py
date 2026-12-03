@@ -35,10 +35,17 @@ def test_a_brief_run_creates_no_langsmith_client(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr("langsmith.Client.__init__", refuse)
     section = {"state": "ok"}
     graph = build_graph(
-        BriefReaders(lambda: section, lambda: section, lambda: section, lambda _: section)
+        BriefReaders(
+            lambda: section,
+            lambda: section,
+            lambda: section,
+            lambda _: section,
+            websites=lambda: section,
+        )
     )
     langsmith_utils.get_env_var.cache_clear()
-    out = run_graph(graph, {"jobs": True, "inbox": True, "projects": True, "deadlines": True})
-    assert out == {"jobs": section, "inbox": section, "projects": section, "deadlines": section}
+    names = ("jobs", "inbox", "projects", "deadlines", "websites")
+    out = run_graph(graph, dict.fromkeys(names, True))
+    assert out == dict.fromkeys(names, section)
     assert "LANGSMITH_API_KEY" not in os.environ
     assert not langsmith_utils.tracing_is_enabled()

@@ -31,7 +31,9 @@ def dashboard(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def site(tmp_path: Path, dashboard: Path) -> Iterator[TestClient]:
-    settings = Settings(data_dir=tmp_path / "data", port=8765, dashboard_dir=dashboard)
+    settings = Settings(
+        data_dir=tmp_path / "data", port=8765, dashboard_dir=dashboard, website_timer=False
+    )
     with TestClient(create_app(settings), base_url="http://localhost:8765") as client:
         yield client
 
@@ -90,7 +92,9 @@ def test_unknown_api_paths_stay_json(site: TestClient) -> None:
 
 
 def test_pages_on_127_0_0_1_redirect_to_localhost(tmp_path: Path, dashboard: Path) -> None:
-    settings = Settings(data_dir=tmp_path / "data", port=8765, dashboard_dir=dashboard)
+    settings = Settings(
+        data_dir=tmp_path / "data", port=8765, dashboard_dir=dashboard, website_timer=False
+    )
     with TestClient(create_app(settings), base_url="http://127.0.0.1:8765") as client:
         response = client.get("/audit/?x=1", follow_redirects=False)
         assert response.status_code == 307
@@ -99,7 +103,9 @@ def test_pages_on_127_0_0_1_redirect_to_localhost(tmp_path: Path, dashboard: Pat
 
 
 def test_no_dashboard_means_no_pages(tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path / "data", port=8765, dashboard_dir=tmp_path / "none")
+    settings = Settings(
+        data_dir=tmp_path / "data", port=8765, dashboard_dir=tmp_path / "none", website_timer=False
+    )
     assert settings.dashboard_path is None
     with TestClient(create_app(settings), base_url="http://localhost:8765") as client:
         assert client.get("/").status_code == 404

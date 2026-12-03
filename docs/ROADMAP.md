@@ -201,7 +201,11 @@ source has its own switch.
   Notes page: one PC-only card reads `00_Inbox\Mobile`, the local model suggests a folder for each
   note (simple word rules if it isn't running), and each move is its own card, approved together
   or one by one; the brief counts the notes with a suggested folder
-- [ ] Part 7d: website check
+- [x] Part 7d ([ADR-0039](decisions/0039-website-check.md)): a Websites page on the PC: sites added
+  with a passkey, ticked or not, checked every 15 minutes to once a day or with Check now; up, the
+  response time and the padlock's days left, with the last 24 checks; a Websites section in the
+  brief under its own switch and a red Home banner for a site that is down or a padlock with 7
+  days or fewer
 - [ ] Part 7e: weekly project review, then the remaining agents below
 - Agents: Productivity, Research, Career, Developer, Business Intelligence, Learning, each with
   its own tool allowlist

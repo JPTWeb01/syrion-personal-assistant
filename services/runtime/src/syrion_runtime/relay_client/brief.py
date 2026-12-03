@@ -3,7 +3,7 @@
 The phone asks with ``brief.get {refresh?}``; the PC answers with the same brief the dashboard
 shows, only while the brief's ``phone`` switch is on (``phone_off``). It is cut down to fit one
 message under the relay's limit: project items first, then inbox names, then job matches, then
-deadlines, and says so with ``trimmed``.
+deadlines, then websites, and says so with ``trimmed``.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ def fit(brief: dict[str, Any], limit: int = PAGE_BYTES) -> dict[str, Any]:
         ("inbox", "notes"),
         ("jobs", "top"),
         ("deadlines", "items"),
+        ("websites", "items"),
     ):
         items = out.get(section, {}).get(key)
         while isinstance(items, list) and items and _size(out) > limit:

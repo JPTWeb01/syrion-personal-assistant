@@ -33,6 +33,7 @@ def test_off_sections_are_not_read_and_a_failure_stays_in_its_section() -> None:
         "inbox": {"state": "error"},
         "projects": {"state": "ok", "name": "projects"},
         "deadlines": {"state": "off"},
+        "websites": {"state": "off"},
     }
     assert sorted(reads.calls) == ["inbox", "projects"]
 
@@ -43,5 +44,7 @@ def test_everything_off_reads_nothing() -> None:
         BriefReaders(reads.section("jobs"), reads.section("inbox"), reads.section("projects"))
     )
     out = run_graph(graph, {})
-    assert out == {key: {"state": "off"} for key in ("jobs", "inbox", "projects", "deadlines")}
+    assert out == {
+        key: {"state": "off"} for key in ("jobs", "inbox", "projects", "deadlines", "websites")
+    }
     assert reads.calls == []

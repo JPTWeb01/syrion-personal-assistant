@@ -46,6 +46,9 @@ export type Brief = Schemas["BriefResponse"] & { trimmed?: boolean };
 export type BriefSwitch = Schemas["BriefSwitchResponse"];
 export type Agent = Schemas["AgentResponse"];
 export type AgentTask = Schemas["TaskResponse"];
+export type Website = Schemas["WebsiteResponse"];
+export type WebsiteCheck = Schemas["WebsiteCheckResponse"];
+export type WebsiteEvery = Website["every"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -178,6 +181,17 @@ const localApi = {
       credential,
     }),
   agents: () => request<{ agents: Agent[] }>("GET", "/api/agents"),
+  websites: () => request<{ sites: Website[] }>("GET", "/api/websites"),
+  addWebsiteOptions: (url: string) =>
+    request<Schemas["AddWebsiteOptionsResponse"]>("POST", "/api/websites/add/options", { url }),
+  addWebsite: (url: string, credential: unknown) =>
+    request<Website>("POST", "/api/websites/add", { url, credential }),
+  changeWebsite: (id: string, change: { enabled?: boolean; every?: WebsiteEvery }) =>
+    request<Website>("POST", `/api/websites/${encodeURIComponent(id)}`, change),
+  checkWebsite: (id: string) =>
+    request<Website>("POST", `/api/websites/${encodeURIComponent(id)}/check`),
+  removeWebsite: (id: string) =>
+    request<void>("POST", `/api/websites/${encodeURIComponent(id)}/remove`),
 };
 
 type Api = typeof localApi;
@@ -348,6 +362,22 @@ const BRIEF_MESSAGES: Record<string, string> = {
   unknown_type: "This PC's Syrion doesn't have the morning brief yet. Update it on the PC.",
 };
 
+/** Refusals from the Websites page (ADR-0039). */
+const WEBSITE_MESSAGES: Record<string, string> = {
+  bad_url: "That isn't a web address. Type something like example.com.",
+  not_https: "Only https:// addresses are checked.",
+  home_only: "Type just the address, like example.com. Only the home page is checked.",
+  bad_port: "Only the normal https port is checked.",
+  no_ip_address: "Type the site's name, not an IP address.",
+  already_added: "That site is already on the list.",
+  too_many: "The list is full (20 sites). Remove one first.",
+  no_challenge: "The passkey prompt expired. Press Add again.",
+  verification_failed: "The passkey signature didn't match. The site wasn't added.",
+  too_soon: "That site was checked less than a minute ago. Wait a moment.",
+  unknown_site: "That site is no longer on the list. Reload the page.",
+  stopped: "The emergency stop is on. Resume first.",
+};
+
 /** Refusals from the emergency stop endpoints. */
 const STOP_MESSAGES: Record<string, string> = {
   verification_failed: "The passkey signature didn't match this stop. Syrion is still stopped.",
@@ -358,7 +388,8 @@ const STOP_MESSAGES: Record<string, string> = {
 /** A sentence for the person, never the raw error. */
 export function describeError(
   error: unknown,
-  context: "approval" | "stop" | "pairing" | "source" | "search" | "brief" | null = null,
+  context:
+    "approval" | "stop" | "pairing" | "source" | "search" | "brief" | "website" | null = null,
 ): string {
   if (error instanceof ApiError) {
     const message =
@@ -368,6 +399,7 @@ export function describeError(
       (context === "source" && SOURCE_MESSAGES[error.code]) ||
       (context === "search" && SEARCH_MESSAGES[error.code]) ||
       (context === "brief" && BRIEF_MESSAGES[error.code]) ||
+      (context === "website" && WEBSITE_MESSAGES[error.code]) ||
       MESSAGES[error.code];
     return message ?? `The runtime refused (${error.code}).`;
   }

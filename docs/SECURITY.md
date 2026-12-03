@@ -553,6 +553,13 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   listed folders, which never include `00_Inbox`, `99_Restricted`, restricted, hidden, template,
   attachment or AI chat folders; word rules suggest when it can't. The page is sent the notes'
   names, not their text. Every move is its own `obsidian.move_note` card approved on the PC.
+- The website check (ADR-0039) runs from the PC only and only reads: one `GET /` of an
+  `https://` home page by name, with no cookies or credentials, reading only the status line and
+  the certificate's expiry, never following redirects. Every address a name resolves to must be
+  public, and the connected peer is checked again, so a site can't be pointed at the home
+  network or a metadata address. Adding a site needs a PC passkey over a challenge naming it;
+  the relay never forwards the Websites routes, so a phone can't change the list. The timer
+  skips its checks during an emergency stop.
 
 ## 14. Supply chain and development
 

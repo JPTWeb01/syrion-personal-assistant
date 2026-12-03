@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     )
     # Whether the index is kept up to date in the background; tests turn it off.
     search_worker: bool = True
+    # Whether ticked websites are checked on their timers (ADR-0039); tests turn it off.
+    website_timer: bool = True
 
     @field_validator("host")
     @classmethod
