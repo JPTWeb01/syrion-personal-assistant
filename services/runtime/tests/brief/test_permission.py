@@ -33,10 +33,11 @@ def test_everything_starts_off(permission: BriefPermission) -> None:
         ("jobs", False),
         ("inbox", False),
         ("projects", False),
+        ("deadlines", False),
         ("phone", False),
     ]
     assert permission.allowed_sections() == dict.fromkeys(
-        ("jobs", "inbox", "projects", "phone"), False
+        ("jobs", "inbox", "projects", "deadlines", "phone"), False
     )
 
 
@@ -69,7 +70,7 @@ def test_a_section_needs_its_source(
     permission: BriefPermission, sources: Sources, engine: Engine
 ) -> None:
     sources.disable("vault", actor="owner")
-    for name in ("inbox", "projects"):
+    for name in ("inbox", "projects", "deadlines"):
         with pytest.raises(SourceError) as error:
             permission.enable_options(name)
         assert error.value.code == "source_off"
@@ -81,6 +82,7 @@ def test_a_section_needs_its_source(
         "jobs": False,
         "inbox": False,
         "projects": False,
+        "deadlines": False,
         "phone": True,
     }
     assert _events(engine, "brief") == [("brief.enabled", "owner"), ("brief.enabled", "owner")]

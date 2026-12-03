@@ -445,6 +445,87 @@
         "title": "AuditVerifyResponse",
         "type": "object"
       },
+      "BriefDeadline": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "level": {
+            "enum": [
+              "overdue",
+              "soon",
+              "ahead"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "name",
+          "days",
+          "level"
+        ],
+        "title": "BriefDeadline",
+        "type": "object"
+      },
+      "BriefDeadlines": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BriefDeadline"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "later": {
+            "default": 0,
+            "title": "Later",
+            "type": "integer"
+          },
+          "more": {
+            "default": false,
+            "title": "More",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "off",
+              "unavailable",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "BriefDeadlines",
+        "type": "object"
+      },
       "BriefInbox": {
         "properties": {
           "code": {
@@ -693,6 +774,9 @@
             "title": "Day",
             "type": "string"
           },
+          "deadlines": {
+            "$ref": "#/components/schemas/BriefDeadlines"
+          },
           "inbox": {
             "$ref": "#/components/schemas/BriefInbox"
           },
@@ -708,7 +792,8 @@
           "built_at",
           "jobs",
           "inbox",
-          "projects"
+          "projects",
+          "deadlines"
         ],
         "title": "BriefResponse",
         "type": "object"
@@ -732,6 +817,7 @@
               "jobs",
               "inbox",
               "projects",
+              "deadlines",
               "phone"
             ],
             "title": "Name",

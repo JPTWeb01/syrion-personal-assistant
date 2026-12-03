@@ -89,19 +89,24 @@ def test_no_brief_without_the_service(world: World) -> None:
     assert answer["error"] == "unavailable"
 
 
-def test_fit_trims_projects_then_inbox_then_jobs() -> None:
+def test_fit_trims_projects_then_inbox_then_jobs_and_deadlines_last() -> None:
     small = {"jobs": {"top": [1]}, "inbox": {"notes": ["a"]}, "projects": {"items": [1]}}
     assert fit(small) == {**small, "trimmed": False}
     big = {
         "jobs": {"top": ["j" * 100] * 5},
         "inbox": {"notes": ["n" * 100] * 10},
         "projects": {"items": ["p" * 100] * 20},
+        "deadlines": {"items": ["d" * 100] * 5},
     }
-    out = fit(big, limit=1500)
+    out = fit(big, limit=2000)
     assert out["trimmed"] is True
     assert out["projects"]["items"] == []
     assert len(out["inbox"]["notes"]) < 10
     assert out["jobs"]["top"] == big["jobs"]["top"]
-    assert _size(out) <= 1500
+    assert out["deadlines"]["items"] == big["deadlines"]["items"]
+    assert _size(out) <= 2000
     assert len(big["projects"]["items"]) == 20  # the cached brief isn't changed
+    tight = fit(big, limit=300)
+    assert tight["jobs"]["top"] == []
+    assert len(tight["deadlines"]["items"]) < 5
     assert PAGE_BYTES < crypto.MAX_PLAINTEXT

@@ -86,7 +86,7 @@ class BriefService:
                 return cached.brief
             if self._stopped():
                 raise BriefRefused("stopped")
-            sections = run_graph(self._graph, allowed)
+            sections = run_graph(self._graph, allowed, now.date())
             brief = {"day": day, "built_at": int(now.timestamp()), **sections}
             with self._engine.begin() as connection:
                 append_event(

@@ -32,7 +32,7 @@ STATUS = {"stopped": 423, "phone_off": 403}
 
 
 class BriefSwitchResponse(BaseModel):
-    name: Literal["jobs", "inbox", "projects", "phone"]
+    name: Literal["jobs", "inbox", "projects", "deadlines", "phone"]
     label: str
     description: str
     on: bool
@@ -83,12 +83,28 @@ class BriefProjects(BaseModel):
     more: bool = False
 
 
+class BriefDeadline(BaseModel):
+    date: str
+    name: str  # amounts and long numbers already cut out
+    days: int  # negative when overdue
+    level: Literal["overdue", "soon", "ahead"]
+
+
+class BriefDeadlines(BaseModel):
+    state: SectionState
+    code: str | None = None
+    items: list[BriefDeadline] = []
+    more: bool = False
+    later: int = 0  # open lines due after the next 30 days
+
+
 class BriefResponse(BaseModel):
     day: str  # the local day it was built for
     built_at: int
     jobs: BriefJobs
     inbox: BriefInbox
     projects: BriefProjects
+    deadlines: BriefDeadlines
 
 
 router = APIRouter(prefix="/api/brief", responses=ERRORS)

@@ -42,6 +42,17 @@ const BRIEF = {
       { note: "03_Projects/DevQuiz.md", name: "DevQuiz", status: null, next: null },
     ],
   },
+  deadlines: {
+    state: "ok",
+    code: null,
+    more: false,
+    later: 2,
+    items: [
+      { date: "2026-11-30", name: "Car registration", days: -2, level: "overdue" },
+      { date: "2026-12-05", name: "Phone plan", days: 3, level: "soon" },
+      { date: "2026-12-31", name: "Gym", days: 29, level: "ahead" },
+    ],
+  },
 };
 
 const SWITCHES = [
@@ -65,6 +76,14 @@ const SWITCHES = [
     name: "projects",
     label: "Project notes",
     description: "Read Next",
+    on: false,
+    until: null,
+    expired: false,
+  },
+  {
+    name: "deadlines",
+    label: "Deadlines",
+    description: "Read dates and names, never amounts",
     on: false,
     until: null,
     expired: false,
@@ -150,6 +169,16 @@ test("Home shows today's brief and Refresh builds it again", async ({ page }) =>
     "Syrion: Agent center",
   );
   await expect(brief.getByText("no open Next item")).toBeVisible();
+  const deadlines = brief.getByRole("region", { name: "Upcoming deadlines" });
+  await expect(deadlines.getByRole("listitem").filter({ hasText: "Gym" })).toContainText(
+    "in 29 days",
+  );
+  await expect(deadlines.getByText("2 more lines are further out.")).toBeVisible();
+  const banner = page.getByRole("region", { name: "1 deadline is overdue" });
+  await expect(banner.getByRole("listitem")).toHaveText([
+    "Car registration: overdue by 2 days (2026-11-30)",
+    "Phone plan: in 3 days (2026-12-05)",
+  ]);
   await noAxeViolations(page);
 
   await brief.getByRole("button", { name: "Refresh" }).click();
@@ -179,6 +208,39 @@ test("a section that is off says where to turn it on", async ({ page }) => {
   await expect(brief.getByText("Couldn't read this part today.")).toBeVisible();
 });
 
+test("without a renewals note the brief points to the Notes template, and shows no banner", async ({
+  page,
+}) => {
+  await signedIn(page);
+  await page.route("**/api/brief", (route) =>
+    route.fulfill({
+      json: {
+        ...BRIEF,
+        deadlines: { state: "unavailable", code: "no_note", items: [], more: false, later: 0 },
+      },
+    }),
+  );
+  await page.goto("/");
+  const deadlines = page.getByRole("region", { name: "Upcoming deadlines" });
+  await expect(deadlines).toContainText("There's no 02_Areas/Renewals.md in your vault yet.");
+  await expect(deadlines.getByRole("link", { name: "Make it on the Notes page" })).toHaveAttribute(
+    "href",
+    "/notes/",
+  );
+  await expect(page.getByRole("region", { name: /overdue|due this week/ })).toHaveCount(0);
+});
+
+test("a brief from an older PC without deadlines still shows", async ({ page }) => {
+  await signedIn(page);
+  const older: Partial<typeof BRIEF> = { ...BRIEF };
+  delete older.deadlines;
+  await page.route("**/api/brief", (route) => route.fulfill({ json: older }));
+  await page.goto("/");
+  const brief = page.getByRole("region", { name: "Morning brief" });
+  await expect(brief.getByText("2 notes waiting in 00_Inbox/Mobile")).toBeVisible();
+  await expect(brief.getByRole("region", { name: "Upcoming deadlines" })).toHaveCount(0);
+});
+
 test("an emergency stop explains why no new brief is built", async ({ page }) => {
   await signedIn(page);
   await page.route("**/api/brief/refresh", (route) =>
@@ -204,6 +266,7 @@ test("Settings lists the brief's switches and turns one off at once", async ({ p
   await page.goto("/settings/");
   const card = page.getByRole("region", { name: "Morning brief" });
   await expect(card.getByText("Its 90 days ran out.")).toBeVisible();
+  await expect(card.getByRole("switch", { name: "Brief, Deadlines: off" })).toBeVisible();
   const jobs = card.getByRole("switch", { name: "Brief, Job Finder: on" });
   await expect(jobs).toHaveAttribute("aria-checked", "true");
   await jobs.click();

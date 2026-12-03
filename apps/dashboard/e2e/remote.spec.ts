@@ -451,9 +451,17 @@ test("the phone shows the brief only while the PC allows it", async ({ page }) =
     jobs: { state: "off", new: 0, top: [] },
     inbox: { state: "ok", count: 1, more: false, notes: ["Groceries"] },
     projects: { state: "ok", items: [], more: false },
+    deadlines: {
+      state: "ok",
+      more: false,
+      later: 0,
+      items: [{ date: "2026-12-03", name: "Phone plan", days: 0, level: "soon" }],
+    },
   };
   await brief.getByRole("button", { name: "Refresh" }).click();
   await expect(brief.getByText("Groceries")).toBeVisible();
+  const banner = page.getByRole("region", { name: "1 deadline is due this week" });
+  await expect(banner).toContainText("Phone plan: today (2026-12-03)");
   await expect(brief.getByText("Turn it on in Settings on the PC.")).toBeVisible();
   await expect(brief.getByText(/the whole brief is on the PC/)).toBeVisible();
   expect(relay.briefAsks).toEqual([{ refresh: false }, { refresh: true }]);

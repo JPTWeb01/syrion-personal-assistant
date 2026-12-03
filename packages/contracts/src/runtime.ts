@@ -1005,6 +1005,45 @@ export interface components {
              */
             status: "ok" | "broken";
         };
+        /** BriefDeadline */
+        BriefDeadline: {
+            /** Date */
+            date: string;
+            /** Days */
+            days: number;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "overdue" | "soon" | "ahead";
+            /** Name */
+            name: string;
+        };
+        /** BriefDeadlines */
+        BriefDeadlines: {
+            /** Code */
+            code?: string | null;
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["BriefDeadline"][];
+            /**
+             * Later
+             * @default 0
+             */
+            later: number;
+            /**
+             * More
+             * @default false
+             */
+            more: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "off" | "unavailable" | "error";
+        };
         /** BriefInbox */
         BriefInbox: {
             /** Code */
@@ -1104,6 +1143,7 @@ export interface components {
             built_at: number;
             /** Day */
             day: string;
+            deadlines: components["schemas"]["BriefDeadlines"];
             inbox: components["schemas"]["BriefInbox"];
             jobs: components["schemas"]["BriefJobs"];
             projects: components["schemas"]["BriefProjects"];
@@ -1120,7 +1160,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "jobs" | "inbox" | "projects" | "phone";
+            name: "jobs" | "inbox" | "projects" | "deadlines" | "phone";
             /** On */
             on: boolean;
             /** Until */
