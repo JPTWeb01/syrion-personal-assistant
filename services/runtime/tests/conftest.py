@@ -51,6 +51,7 @@ def settings(tmp_path: Path) -> Settings:
         port=8765,
         dashboard_dir=tmp_path / "no-dashboard",
         search_worker=False,
+        website_timer=False,
     )
 
 

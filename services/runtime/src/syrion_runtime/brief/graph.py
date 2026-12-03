@@ -1,6 +1,6 @@
 """The morning brief as a LangGraph graph (ADR-0036).
 
-Four read nodes run side by side, one per section, then ``compose`` puts the brief together. A
+The read nodes run side by side, one per section, then ``compose`` puts the brief together. A
 node whose switch is off returns ``{"state": "off"}`` without reading anything, and a node that
 fails returns ``{"state": "error"}``, so one broken source never stops the rest of the brief.
 
@@ -34,6 +34,7 @@ class BriefState(TypedDict, total=False):
     inbox: Section
     projects: Section
     deadlines: Section
+    websites: Section
     brief: dict[str, Any]
 
 
@@ -61,6 +62,7 @@ def build_graph(readers: BriefReaders) -> BriefGraph:
     graph.add_node("inbox", _node("inbox", readers.inbox))
     graph.add_node("projects", _node("projects", readers.projects))
     graph.add_node("deadlines", _node("deadlines", readers.deadlines, dated=True))
+    graph.add_node("websites", _node("websites", readers.websites))
     graph.add_node("compose", _compose)
     for name in SECTIONS:
         graph.add_edge(START, name)

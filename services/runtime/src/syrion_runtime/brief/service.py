@@ -8,10 +8,14 @@ runs until the owner opens the dashboard.
 While an emergency stop is active a new brief isn't built (``stopped``). A phone gets the brief
 only while the ``phone`` switch is on (``phone_off``). Each build is audited as ``brief.built``
 with the state of each section, never its content.
+
+The Websites section (ADR-0039) is the exception to once a day: it is read again on every open,
+from Syrion's own record of the last checks, so a site that went down since the morning shows.
 """
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -26,6 +30,7 @@ from syrion_runtime.brief.permission import SECTIONS, BriefPermission
 from syrion_runtime.brief.sections import BriefReaders
 
 AGENT_ID = "brief"
+logger = logging.getLogger(__name__)
 
 
 class BriefRefused(Exception):  # noqa: N818 - a refusal, like the other agents'
@@ -58,6 +63,7 @@ class BriefService:
         self._engine = engine
         self.permission = permission
         self._graph = build_graph(readers)
+        self._websites = readers.websites
         self._stopped = stopped
         self._clock = clock
         self._lock = threading.Lock()
@@ -83,7 +89,7 @@ class BriefService:
         with self._lock:
             cached = self._cached
             if not refresh and cached is not None and cached.day == day and cached.allowed == key:
-                return cached.brief
+                return self._live(cached.brief, allowed)
             if self._stopped():
                 raise BriefRefused("stopped")
             sections = run_graph(self._graph, allowed, now.date())
@@ -102,3 +108,14 @@ class BriefService:
                 )
             self._cached = _Cached(day, key, brief)
             return brief
+
+    def _live(self, brief: dict[str, Any], allowed: dict[str, bool]) -> dict[str, Any]:
+        """The kept brief with the Websites section read again."""
+        if not allowed.get("websites"):
+            return brief
+        try:
+            websites = self._websites()
+        except Exception as error:  # noqa: BLE001 - like a failing graph node
+            logger.warning("brief: the websites section failed (%s)", type(error).__name__)
+            websites = {"state": "error"}
+        return {**brief, "websites": websites}

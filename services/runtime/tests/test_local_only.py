@@ -47,7 +47,9 @@ def test_foreign_origins_are_rejected(client: TestClient, origin: str) -> None:
 
 
 def test_configured_dev_origin_gets_cors_headers(tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path, allowed_origins=["http://localhost:3000"])
+    settings = Settings(
+        data_dir=tmp_path, allowed_origins=["http://localhost:3000"], website_timer=False
+    )
     with TestClient(create_app(settings), base_url="http://127.0.0.1:8765") as dev_client:
         response = dev_client.get("/api/health", headers={"origin": "http://localhost:3000"})
     assert response.status_code == 200

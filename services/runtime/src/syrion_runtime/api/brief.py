@@ -32,7 +32,7 @@ STATUS = {"stopped": 423, "phone_off": 403}
 
 
 class BriefSwitchResponse(BaseModel):
-    name: Literal["jobs", "inbox", "projects", "deadlines", "phone"]
+    name: Literal["jobs", "inbox", "projects", "deadlines", "websites", "phone"]
     label: str
     description: str
     on: bool
@@ -99,6 +99,25 @@ class BriefDeadlines(BaseModel):
     later: int = 0  # open lines due after the next 30 days
 
 
+class BriefWebsite(BaseModel):
+    host: str
+    state: Literal["soon", "expiring", "down"]
+    cert_days: int | None
+    detail: str | None
+    checked_at: int
+
+
+class BriefWebsites(BaseModel):
+    """The ticked sites' last checks (ADR-0039), read again on every open, not once a day."""
+
+    state: SectionState
+    code: str | None = None
+    total: int = 0  # ticked sites
+    up: int = 0  # of those, how many loaded at their last check
+    unchecked: int = 0
+    items: list[BriefWebsite] = []  # the ones that need a look, worst first
+
+
 class BriefResponse(BaseModel):
     day: str  # the local day it was built for
     built_at: int
@@ -106,6 +125,7 @@ class BriefResponse(BaseModel):
     inbox: BriefInbox
     projects: BriefProjects
     deadlines: BriefDeadlines
+    websites: BriefWebsites | None = None  # absent from a phone's older cache
 
 
 router = APIRouter(prefix="/api/brief", responses=ERRORS)

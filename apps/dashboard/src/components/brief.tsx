@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { usePasskeyReady } from "@/components/passkey-forms";
+import { reason } from "@/components/websites";
 import { useSession } from "@/components/session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,8 @@ const UNAVAILABLE: Record<string, string> = {
 };
 
 type Deadline = Brief["deadlines"]["items"][number];
+type Websites = NonNullable<Brief["websites"]>;
+type WebsiteItem = Websites["items"][number];
 
 /** Where to sort the inbox (ADR-0038): the suggestions themselves stay on the PC's Notes page. */
 function SortLine({ suggested, remote }: { suggested: number; remote: boolean }) {
@@ -44,6 +47,78 @@ function SortLine({ suggested, remote }: { suggested: number; remote: boolean })
 /** A PC whose runtime predates deadlines sends a brief without them: show no section. */
 function deadlinesOf(brief: Brief): Brief["deadlines"] | undefined {
   return (brief as Partial<Brief>).deadlines;
+}
+
+/** Absent from an older PC's brief: show no section. */
+function websitesOf(brief: Brief): Websites | undefined {
+  return brief.websites ?? undefined;
+}
+
+/** "its padlock expires in 5 days", "today" or "has expired". */
+function padlockLeft(days: number | null): string {
+  if (days === null || days < 0) return "its padlock has expired";
+  if (days === 0) return "its padlock expires today";
+  return `its padlock expires in ${count(days, "day", "days")}`;
+}
+
+/** "Down", "Padlock 5 days" or "Padlock expired". */
+function siteLabel(item: WebsiteItem): string {
+  if (item.state === "down") return "Down";
+  if (item.cert_days === null) return "Padlock";
+  return item.cert_days < 0 ? "Padlock expired" : `Padlock ${count(item.cert_days, "day", "days")}`;
+}
+
+function WebsitesLink({ remote }: { remote: boolean }) {
+  if (remote) return <>on the PC&apos;s Websites page</>;
+  return (
+    <Link href="/websites/" className="text-primary underline underline-offset-4">
+      on the Websites page
+    </Link>
+  );
+}
+
+function WebsitesSection({ websites, remote }: { websites: Websites; remote: boolean }) {
+  return (
+    <section aria-labelledby="brief-websites" className="space-y-2">
+      <h3 id="brief-websites" className="text-sm font-semibold">
+        Websites
+      </h3>
+      {websites.state !== "ok" ? (
+        <Quiet state={websites.state} code={websites.code} remote={remote} />
+      ) : websites.total === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No site is ticked. Add or tick one <WebsitesLink remote={remote} />.
+        </p>
+      ) : (
+        <>
+          <p className="text-sm">
+            {websites.up} of {count(websites.total, "site", "sites")} up
+            {websites.unchecked > 0 && `, ${websites.unchecked} not checked yet`}
+          </p>
+          {websites.items.length > 0 && (
+            <ul className="space-y-1 text-sm">
+              {websites.items.map((item) => (
+                <li key={item.host} className="break-words">
+                  {item.host}{" "}
+                  <Badge tone={item.state === "soon" ? "warning" : "danger"}>
+                    {siteLabel(item)}
+                  </Badge>
+                  {item.state === "down" && reason(item.detail) && (
+                    <span className="block text-xs text-muted-foreground">
+                      {reason(item.detail)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-xs text-muted-foreground">
+            From the last checks. Details <WebsitesLink remote={remote} />.
+          </p>
+        </>
+      )}
+    </section>
+  );
 }
 
 /** "overdue by 2 days", "today", "tomorrow" or "in 5 days". */
@@ -111,8 +186,9 @@ function Quiet({
 function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
   const { jobs, inbox, projects } = brief;
   const deadlines = deadlinesOf(brief);
+  const websites = websitesOf(brief);
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <section aria-labelledby="brief-jobs" className="space-y-2">
         <h3 id="brief-jobs" className="text-sm font-semibold">
           New job matches
@@ -247,7 +323,43 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
           )}
         </section>
       )}
+
+      {websites && <WebsitesSection websites={websites} remote={remote} />}
     </div>
+  );
+}
+
+/**
+ * The Home banner for a ticked site that is down or whose padlock has 7 days or less (ADR-0039).
+ * Like the deadline banner it comes from the brief, so it needs the Websites switch on and shows
+ * on a paired phone too while the phone switch is on. It goes once the next check is fine.
+ */
+function WebsiteBanner({ items }: { items: WebsiteItem[] }) {
+  const urgent = items.filter((item) => item.state !== "soon");
+  if (urgent.length === 0) return null;
+  const down = urgent.filter((item) => item.state === "down").length;
+  return (
+    <section
+      aria-labelledby="website-banner"
+      className="rounded-lg border border-danger-foreground bg-danger p-4 text-danger-foreground"
+    >
+      <h2 id="website-banner" className="flex items-center gap-2 font-semibold">
+        <AlertTriangle aria-hidden="true" className="size-4" />
+        {down > 0
+          ? `${count(down, "site is", "sites are")} down`
+          : `${count(urgent.length, "padlock expires", "padlocks expire")} within 7 days`}
+      </h2>
+      <ul className="mt-2 space-y-1 text-sm">
+        {urgent.map((item) => (
+          <li key={item.host}>
+            {item.host}:{" "}
+            {item.state === "down"
+              ? (reason(item.detail) ?? "it didn't load")
+              : padlockLeft(item.cert_days)}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -330,6 +442,9 @@ export function MorningBrief() {
 
   return (
     <div className="space-y-4">
+      {brief && websitesOf(brief)?.state === "ok" && (
+        <WebsiteBanner items={websitesOf(brief)?.items ?? []} />
+      )}
       {brief && deadlinesOf(brief)?.state === "ok" && (
         <DeadlineBanner items={deadlinesOf(brief)?.items ?? []} />
       )}

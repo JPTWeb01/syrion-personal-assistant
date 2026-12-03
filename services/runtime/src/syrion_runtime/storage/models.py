@@ -502,3 +502,49 @@ class RelayDevice(Base):
     in_seq: Mapped[int] = mapped_column(Integer)  # the last seq accepted from the device
     out_seq: Mapped[int] = mapped_column(Integer)  # the last seq sent to it
     status_seq: Mapped[int] = mapped_column(Integer)  # the last status seq sent
+
+
+# -- the website check (ADR-0039, migration 0014) -----------------------------------------------
+
+WEBSITE_EVERY = (900, 3600, 21600, 86400)  # 15 minutes, an hour, 6 hours, a day
+WEBSITE_STATES = ("up", "soon", "expiring", "down")
+
+
+class Website(Base):
+    """A site the owner added with a passkey on the PC: ``https://<host>``, its home page only."""
+
+    __tablename__ = "websites"
+    __table_args__ = (
+        CheckConstraint("length(id) = 32", name="ck_websites_id_length"),
+        CheckConstraint("url LIKE 'https://%'", name="ck_websites_url_https"),
+        CheckConstraint("enabled IN (0, 1)", name="ck_websites_enabled"),
+        CheckConstraint("every IN (900, 3600, 21600, 86400)", name="ck_websites_every"),
+        UniqueConstraint("url", name="uq_websites_url"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    url: Mapped[str] = mapped_column(String(270))
+    enabled: Mapped[int] = mapped_column(Integer)  # 1: ticked, checked on its timer
+    every: Mapped[int] = mapped_column(Integer)  # seconds between checks
+    added_at: Mapped[int] = mapped_column(Integer)
+
+
+class WebsiteCheck(Base):
+    """One check of a site; the runtime keeps the last 24 per site."""
+
+    __tablename__ = "website_checks"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('up', 'soon', 'expiring', 'down')", name="ck_website_checks_state"
+        ),
+        Index("ix_website_checks_site_at", "site_id", "checked_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    site_id: Mapped[str] = mapped_column(String(32), ForeignKey("websites.id", ondelete="CASCADE"))
+    checked_at: Mapped[int] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(String(16))
+    status: Mapped[int | None] = mapped_column(Integer)  # the HTTP status of GET /
+    ms: Mapped[int | None] = mapped_column(Integer)
+    cert_days: Mapped[int | None] = mapped_column(Integer)  # whole days until the padlock ends
+    detail: Mapped[str | None] = mapped_column(String(32))  # why it is down, as a code

@@ -92,6 +92,7 @@ def test_built_once_a_day_until_refresh(
             "inbox": "off",
             "projects": "off",
             "deadlines": "off",
+            "websites": "off",
         },
         {
             "by": "pc",
@@ -100,6 +101,7 @@ def test_built_once_a_day_until_refresh(
             "inbox": "off",
             "projects": "off",
             "deadlines": "off",
+            "websites": "off",
         },
         {
             "by": "pc",
@@ -108,6 +110,7 @@ def test_built_once_a_day_until_refresh(
             "inbox": "off",
             "projects": "off",
             "deadlines": "off",
+            "websites": "off",
         },
     ]
 
@@ -172,3 +175,27 @@ def test_last_built_and_clear(service: BriefService) -> None:
     assert service.last_built() == brief["built_at"]
     service.clear()
     assert service.last_built() is None
+
+
+def test_the_websites_section_is_read_again_on_every_open(
+    engine: Engine, permission: BriefPermission, day: Day
+) -> None:
+    reads = [0]
+
+    def websites() -> dict[str, Any]:
+        reads[0] += 1
+        return {"state": "ok", "read": reads[0]}
+
+    readers = BriefReaders(
+        lambda: {"state": "ok"}, lambda: {"state": "ok"}, lambda: {"state": "ok"}, websites=websites
+    )
+    service = BriefService(engine, permission, readers, stopped=lambda: False, clock=day)
+    assert service.get()["websites"] == {"state": "off"}
+    assert reads == [0]
+    permission.enable_at_pc("websites")
+    built = service.get()
+    assert built["websites"] == {"state": "ok", "read": 1}
+    again = service.get()
+    assert again["websites"] == {"state": "ok", "read": 2}
+    assert again["built_at"] == built["built_at"]  # the rest is today's kept brief
+    assert service.get()["jobs"] is built["jobs"]

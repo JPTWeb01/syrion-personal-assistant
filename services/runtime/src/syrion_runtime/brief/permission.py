@@ -5,7 +5,8 @@ one on needs a fresh passkey assertion on the PC and lasts 90 days; turning one 
 allowed; every change is audited as ``brief.enabled``, ``brief.disabled`` or ``brief.expired``.
 
 ``jobs`` needs the Job Finder source on, ``inbox``, ``projects`` and ``deadlines`` the vault
-source. ``phone`` says whether the brief is shown on a paired phone too.
+source. ``websites`` (ADR-0039) needs no source: it reads Syrion's own record of the last
+check of each ticked site. ``phone`` says whether the brief is shown on a paired phone too.
 """
 
 from __future__ import annotations
@@ -14,8 +15,8 @@ from typing import ClassVar, Literal
 
 from syrion_runtime.search.permission import SearchSwitch, StandingPermission
 
-BriefName = Literal["jobs", "inbox", "projects", "deadlines", "phone"]
-SECTIONS: tuple[str, ...] = ("jobs", "inbox", "projects", "deadlines")
+BriefName = Literal["jobs", "inbox", "projects", "deadlines", "websites", "phone"]
+SECTIONS: tuple[str, ...] = ("jobs", "inbox", "projects", "deadlines", "websites")
 
 SWITCHES: dict[str, SearchSwitch] = {
     s.name: s
@@ -39,6 +40,11 @@ SWITCHES: dict[str, SearchSwitch] = {
             "deadlines",
             "Deadlines",
             "The brief may read the dates and names in 02_Areas/Renewals.md, never amounts",
+        ),
+        SearchSwitch(
+            "websites",
+            "Websites",
+            "The brief may show the last check of the sites ticked on the Websites page",
         ),
         SearchSwitch(
             "phone",

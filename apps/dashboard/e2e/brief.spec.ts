@@ -304,3 +304,55 @@ test("the Agent center shows each agent's tools, tasks and errors", async ({ pag
   const summary = page.getByRole("region", { name: "Agents" });
   await expect(summary.getByText("waiting for 1 approval")).toBeVisible();
 });
+
+const WEBSITES = {
+  state: "ok",
+  code: null,
+  total: 4,
+  up: 3,
+  unchecked: 0,
+  items: [
+    { host: "example.com", state: "down", cert_days: null, detail: "timeout", checked_at: NOW },
+    { host: "example.org", state: "expiring", cert_days: 5, detail: null, checked_at: NOW },
+    { host: "example.net", state: "soon", cert_days: 12, detail: null, checked_at: NOW },
+  ],
+};
+
+test("the Websites section lists what needs a look, and a down site raises the banner", async ({
+  page,
+}) => {
+  await signedIn(page);
+  await page.route("**/api/brief", (route) =>
+    route.fulfill({ json: { ...BRIEF, websites: WEBSITES } }),
+  );
+  await page.goto("/");
+  const section = page.getByRole("region", { name: "Websites" });
+  await expect(section.getByText("3 of 4 sites up")).toBeVisible();
+  await expect(section.getByRole("listitem").filter({ hasText: "example.net" })).toContainText(
+    "Padlock 12 days",
+  );
+  await expect(section.getByText("it didn't answer within 10 seconds")).toBeVisible();
+  await expect(section.getByRole("link", { name: "on the Websites page" })).toHaveAttribute(
+    "href",
+    "/websites/",
+  );
+  const banner = page.getByRole("region", { name: "1 site is down" });
+  await expect(banner.getByRole("listitem")).toHaveText([
+    "example.com: it didn't answer within 10 seconds",
+    "example.org: its padlock expires in 5 days",
+  ]);
+  await noAxeViolations(page);
+});
+
+test("a padlock 8 to 14 days out shows amber in the brief but raises no banner", async ({
+  page,
+}) => {
+  await signedIn(page);
+  const quiet = { ...WEBSITES, up: 4, items: [WEBSITES.items[2]] };
+  await page.route("**/api/brief", (route) =>
+    route.fulfill({ json: { ...BRIEF, websites: quiet } }),
+  );
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Websites" })).toContainText("4 of 4 sites up");
+  await expect(page.getByRole("region", { name: /down|within 7 days/ })).toHaveCount(0);
+});

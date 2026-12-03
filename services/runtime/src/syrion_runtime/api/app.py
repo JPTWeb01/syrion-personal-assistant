@@ -29,6 +29,7 @@ from syrion_runtime.api import sources as sources_api
 from syrion_runtime.api import stop as stop_api
 from syrion_runtime.api import system as system_api
 from syrion_runtime.api import usage as usage_api
+from syrion_runtime.api import websites as websites_api
 from syrion_runtime.api.chat import ChatConnection
 from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddleware
 from syrion_runtime.api.security import LocalOnlyMiddleware
@@ -73,6 +74,7 @@ from syrion_runtime.tools.paths import PathPolicy
 from syrion_runtime.tools.project_repo import ProjectsStore, project_tools
 from syrion_runtime.tools.roots import RootStore
 from syrion_runtime.tools.vault import VaultStore
+from syrion_runtime.websites.service import WebsiteService
 
 logger = logging.getLogger(__name__)
 
@@ -188,6 +190,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # The morning brief, read under its own switches and built on the first open each day
         # (ADR-0036). LangSmith tracing, which comes with LangGraph, is forced off first.
         force_tracing_off()
+        # The owner's public sites, checked from the PC on their own timers (ADR-0039).
+        stopped = lambda: app.state.stops.status() is not None  # noqa: E731
+        websites = WebsiteService(engine, stopped=stopped)
+        app.state.websites = websites
         app.state.brief = BriefService(
             engine,
             BriefPermission(engine, sources),
@@ -195,14 +201,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 JobsSource(jobfinder, sources),
                 VaultReader(policy, vaults, sources),
                 app.state.notes_agent.suggested,
+                websites.summary,
             ),
-            stopped=lambda: app.state.stops.status() is not None,
+            stopped=stopped,
         )
         app.state.pairing = None
         app.state.relay_client = None
         app.state.site_monitor = None
         relay_task: asyncio.Task[None] | None = None
         site_task: asyncio.Task[None] | None = None
+        websites_task: asyncio.Task[None] | None = (
+            asyncio.create_task(websites.run()) if settings.website_timer else None
+        )
         http: RelayHttp | None = None
         fetcher: Fetcher | None = None
         if relay is not None and remote is not None:
@@ -235,7 +245,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            for task in (relay_task, site_task):
+            for task in (relay_task, site_task, websites_task):
                 if task is not None:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
@@ -297,6 +307,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     search_api.install(app)
     brief_api.install(app)
     agents_api.install(app)
+    websites_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.
