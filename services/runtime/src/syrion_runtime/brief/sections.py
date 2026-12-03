@@ -5,7 +5,8 @@
   approved ``jobfinder.read``.
 - ``inbox``: the notes directly in ``00_Inbox/Mobile``, read as Chat search reads notes, so a
   restricted note, a hidden or restricted folder and an imported-chats folder whose source is off
-  are left out.
+  are left out. ``suggested`` counts those with a folder suggested today on the Notes page
+  (ADR-0038), from the notes agent's memory; the brief itself never asks a model.
 - ``projects``: the first open item under the "Next" heading of each note directly in
   ``03_Projects``, skipping notes marked ``status: done`` or ``archived``.
 - ``deadlines``: the open dated lines of ``02_Areas/Renewals.md`` (``- 2027-01-14 Hostinger``),
@@ -205,7 +206,13 @@ def jobs_section(source: JobsSource) -> Section:
     }
 
 
-def inbox_section(reader: VaultReader) -> Section:
+def _none_suggested() -> frozenset[str]:
+    return frozenset()
+
+
+def inbox_section(
+    reader: VaultReader, suggested: Callable[[], frozenset[str]] = _none_suggested
+) -> Section:
     vault = reader.vault()
     if vault is None:
         return {"state": "unavailable", "code": "no_vault"}
@@ -213,9 +220,11 @@ def inbox_section(reader: VaultReader) -> Section:
     if listed is None:
         return {"state": "unavailable", "code": "no_folder"}
     waiting = [path for path in listed[:MAX_INBOX_READ] if reader.read(vault, path) is not None]
+    with_folder = suggested()
     return {
         "state": "ok",
         "count": len(waiting),
+        "suggested": sum(path in with_folder for path in waiting),
         "more": len(listed) > MAX_INBOX_READ,
         "notes": [clean_text(_stem(path), 120) for path in waiting[:MAX_INBOX_NAMES]],
     }
@@ -261,10 +270,14 @@ def deadlines_section(reader: VaultReader, today: date) -> Section:
     return deadlines(note.text, today)
 
 
-def readers(jobs: JobsSource, vault: VaultReader) -> BriefReaders:
+def readers(
+    jobs: JobsSource,
+    vault: VaultReader,
+    suggested: Callable[[], frozenset[str]] = _none_suggested,
+) -> BriefReaders:
     return BriefReaders(
         jobs=lambda: jobs_section(jobs),
-        inbox=lambda: inbox_section(vault),
+        inbox=lambda: inbox_section(vault, suggested),
         projects=lambda: projects_section(vault),
         deadlines=lambda today: deadlines_section(vault, today),
     )

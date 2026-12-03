@@ -67,6 +67,7 @@ class BriefInbox(BaseModel):
     count: int = 0
     more: bool = False
     notes: list[str] = []
+    suggested: int = 0  # of those, how many have a folder suggested today (ADR-0038)
 
 
 class BriefProject(BaseModel):

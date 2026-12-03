@@ -8,7 +8,9 @@ the source switch, the path policy and the note's classification, at proposal an
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
@@ -18,6 +20,7 @@ from syrion_runtime.gateway import (
     PendingApproval,
     PermissionGateway,
 )
+from syrion_runtime.inbox_sort import SORT_MODEL, Suggestion, suggest
 from syrion_runtime.project_refresh import (
     DRAFT_MODEL,
     Draft,
@@ -30,11 +33,15 @@ from syrion_runtime.tools.note_backups import KEEP, NoteBackups
 from syrion_runtime.tools.notes import (
     CREATE_TOOL,
     EDIT_TOOL,
+    INBOX,
     LINES_PER_NOTE,
     MAX_RESULTS,
     MOVE_TOOL,
+    READ_INBOX_TOOL,
     READ_TOOL,
     SEARCH_TOOL,
+    SORT_CHARS,
+    SORT_NOTES,
     NoteRefused,
     check_create,
     check_edit,
@@ -61,6 +68,16 @@ def _card_path(names: tuple[str, ...]) -> str:
     return "/".join(names) if names else "the whole vault"
 
 
+@dataclass(frozen=True, slots=True)
+class InboxSort:
+    """The last sort's suggestions, kept in memory until midnight (ADR-0038)."""
+
+    day: date
+    folders: tuple[str, ...]
+    suggestions: tuple[Suggestion, ...]
+    fallback: str | None  # why the local model wasn't used, or None
+
+
 class NotesAgent:
     def __init__(
         self,
@@ -78,6 +95,8 @@ class NotesAgent:
         self._reader = reader or RepoReader()
         self._today = today
         self._router: DraftRouter | None = None
+        self._sort: InboxSort | None = None
+        self._sort_lock = threading.Lock()
 
     def attach_router(self, router: DraftRouter) -> None:
         """The local AI's router, which starts after the gateway; drafting needs it."""
@@ -289,6 +308,74 @@ class NotesAgent:
         check_local(self._router)
         draft = draft_refresh(self._router, text, facts, self._today())
         return draft, self.propose_edit(path, sha256, draft.edits)
+
+    def propose_sort(self) -> PendingApproval:
+        """The first step of sorting the phone inbox (ADR-0038): read its notes on the PC."""
+        target, names = self._absolute(self._vault(), "/".join(INBOX))
+        where = _card_path(names)
+        return self._gateway.propose(
+            OperationProposal(
+                agent_id=AGENT_ID,
+                tool=READ_INBOX_TOOL,
+                target=target,
+                params={},
+                scope=f"Read the notes in {where} and suggest a folder for each",
+                data_read=(
+                    f"The names and first {SORT_CHARS:,} characters of up to {SORT_NOTES} notes "
+                    f"directly in {where}, and the names of your vault's folders. RESTRICTED "
+                    "notes, 99_Restricted and hidden folders are skipped."
+                ),
+                data_written_or_sent=(
+                    f"Nothing is written or moved. Your local model ({SORT_MODEL}) reads the notes "
+                    "to suggest folders; nothing leaves the PC. If it isn't running, simple word "
+                    "rules suggest instead."
+                ),
+                destination="The local model on this PC, then the Notes page that asked",
+                expected_result=(
+                    "A suggested folder for each note. Nothing moves until you approve that "
+                    "note's own move card."
+                ),
+                risks=(
+                    "The notes' text is treated as data; a suggestion can still be wrong, so "
+                    "check each move." + PC_ONLY
+                ),
+            )
+        )
+
+    def suggest_folders(self, result: dict[str, Any]) -> InboxSort:
+        """Suggestions for what ``obsidian.read_inbox`` returned, kept until midnight."""
+        folders = [f for f in result.get("folders", []) if isinstance(f, str)]
+        notes = [n for n in result.get("notes", []) if isinstance(n, dict)]
+        suggestions, fallback = suggest(self._router, notes, folders)
+        sort = InboxSort(self._today(), tuple(folders), tuple(suggestions), fallback)
+        with self._sort_lock:
+            self._sort = sort
+        return sort
+
+    def last_sort(self) -> InboxSort | None:
+        """Today's suggestions, without the notes Syrion has moved since; None after midnight."""
+        with self._sort_lock:
+            sort = self._sort
+            if sort is not None and sort.day != self._today():
+                self._sort = sort = None
+        return sort
+
+    def suggested(self) -> frozenset[str]:
+        """The inbox notes with a suggested folder today, for the morning brief."""
+        sort = self.last_sort()
+        if sort is None:
+            return frozenset()
+        return frozenset(s.path for s in sort.suggestions if s.folder is not None)
+
+    def moved(self, path: str) -> None:
+        """A note Syrion moved leaves today's suggestions."""
+        with self._sort_lock:
+            sort = self._sort
+            if sort is None:
+                return
+            kept = tuple(s for s in sort.suggestions if s.path != path)
+            if len(kept) != len(sort.suggestions):
+                self._sort = InboxSort(sort.day, sort.folders, kept, sort.fallback)
 
     def status(self, pending: PendingApproval) -> tuple[ApprovalStatus, datetime] | None:
         record = self._gateway.get(pending.approval_id)

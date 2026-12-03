@@ -19,6 +19,7 @@ from syrion_runtime.tools.notes import (
     CREATE_TOOL,
     EDIT_TOOL,
     MOVE_TOOL,
+    READ_INBOX_TOOL,
     READ_TOOL,
     SEARCH_TOOL,
 )
@@ -46,9 +47,19 @@ AGENTS: tuple[AgentSpec, ...] = (
     AgentSpec(
         "notes",
         "Notes",
-        "Reads, searches and proposes changes to your vault notes, and reads a project's "
-        "repository to refresh its note",
-        frozenset({READ_TOOL, SEARCH_TOOL, CREATE_TOOL, EDIT_TOOL, MOVE_TOOL, PROJECTS_READ_REPO}),
+        "Reads, searches and proposes changes to your vault notes, suggests folders for the "
+        "phone inbox, and reads a project's repository to refresh its note",
+        frozenset(
+            {
+                READ_TOOL,
+                SEARCH_TOOL,
+                CREATE_TOOL,
+                EDIT_TOOL,
+                MOVE_TOOL,
+                READ_INBOX_TOOL,
+                PROJECTS_READ_REPO,
+            }
+        ),
     ),
     AgentSpec(
         "jobs",

@@ -81,6 +81,7 @@ def test_the_runtime_gateway_can_approve_but_not_propose(api: TestClient) -> Non
         "obsidian.create_note",
         "obsidian.edit_note",
         "obsidian.move_note",
+        "obsidian.read_inbox",
         "obsidian.read_note",
         "obsidian.search",
         "projects.read_repo",

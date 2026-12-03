@@ -40,6 +40,7 @@ RUNTIME_TOOLS = (
     "obsidian.create_note",
     "obsidian.edit_note",
     "obsidian.move_note",
+    "obsidian.read_inbox",
     "obsidian.read_note",
     "obsidian.search",
     "projects.read_repo",

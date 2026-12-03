@@ -566,6 +566,11 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "suggested": {
+            "default": 0,
+            "title": "Suggested",
+            "type": "integer"
           }
         },
         "required": [
@@ -1609,6 +1614,87 @@
         "title": "InFlightResponse",
         "type": "object"
       },
+      "InboxSortResponse": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "fallback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback"
+          },
+          "folders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/InboxSuggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "folders",
+          "fallback",
+          "suggestions"
+        ],
+        "title": "InboxSortResponse",
+        "type": "object"
+      },
+      "InboxSuggestion": {
+        "properties": {
+          "by": {
+            "enum": [
+              "model",
+              "rules",
+              "none"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "folder",
+          "by"
+        ],
+        "title": "InboxSuggestion",
+        "type": "object"
+      },
       "IndexResponse": {
         "properties": {
           "bytes": {
@@ -2047,6 +2133,16 @@
               }
             ],
             "title": "Projects"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxSortResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "vault": {
             "anyOf": [

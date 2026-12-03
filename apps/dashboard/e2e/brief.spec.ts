@@ -32,7 +32,14 @@ const BRIEF = {
       { id: "b", title: "Frontend Developer", company: "Contoso", score: 61, url: null },
     ],
   },
-  inbox: { state: "ok", code: null, count: 2, more: false, notes: ["Call the dentist", "Ideas"] },
+  inbox: {
+    state: "ok",
+    code: null,
+    count: 2,
+    more: false,
+    notes: ["Call the dentist", "Ideas"],
+    suggested: 1,
+  },
   projects: {
     state: "ok",
     code: null,
@@ -165,6 +172,12 @@ test("Home shows today's brief and Refresh builds it again", async ({ page }) =>
   await expect(posting).toHaveAttribute("rel", "noopener noreferrer nofollow");
   await expect(brief.getByText("2 notes waiting in 00_Inbox/Mobile")).toBeVisible();
   await expect(brief.getByText("Call the dentist")).toBeVisible();
+  // Sorting stays on the Notes page; the brief only counts today's suggestions (ADR-0038).
+  await expect(brief.getByText("1 note has a suggested folder.")).toBeVisible();
+  await expect(brief.getByRole("link", { name: "Sort them on the Notes page" })).toHaveAttribute(
+    "href",
+    "/notes/#inbox",
+  );
   await expect(brief.getByRole("listitem").filter({ hasText: "Syrion" })).toHaveText(
     "Syrion: Agent center",
   );

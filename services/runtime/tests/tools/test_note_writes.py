@@ -30,6 +30,9 @@ from syrion_runtime.tools.notes import (
     CREATE_TOOL,
     EDIT_TOOL,
     MOVE_TOOL,
+    READ_INBOX_TOOL,
+    SORT_CHARS,
+    SORT_NOTES,
     WRITE_CHARS,
     NoteRefused,
     apply_edits,
@@ -421,3 +424,132 @@ def test_a_note_s_words_never_widen_a_write(setup: Setup, notes: Path) -> None: 
     assert setup.gateway.list_pending() == []
     assert (notes / "99_Restricted").exists()
     assert sorted(p.name for p in (notes / "99_Restricted").iterdir()) == ["bank.md"]
+
+
+# -- reading the phone inbox to sort it (ADR-0038) ------------------------------------------------
+
+
+@pytest.fixture
+def inbox(notes: Path) -> Path:
+    mobile = notes / "00_Inbox" / "Mobile"
+    (mobile / "call.md").write_text("recruiter interview friday\n", encoding="utf-8")
+    (mobile / "locked.md").write_text(
+        "---\nclassification: restricted\n---\nsecret\n", encoding="utf-8"
+    )
+    (mobile / "photo.png").write_bytes(b"\x89PNG")
+    (mobile / "Sub").mkdir()
+    (mobile / "Sub" / "deep.md").write_text("not directly in the inbox\n", encoding="utf-8")
+    for folder in ("01_Daily", "02_Areas/Career", "04_Resources", "05_Archive/AI Chats"):
+        (notes / folder).mkdir(parents=True)
+    (notes / "90_Templates").mkdir()
+    (notes / "91_Attachments").mkdir()
+    (notes / "99_Restricted" / "Finance").mkdir()
+    return mobile
+
+
+def test_read_inbox_is_r0_and_pc_only(setup: Setup, inbox: Path) -> None:
+    assert setup.gateway.local_only(READ_INBOX_TOOL)
+    pending = setup.agent.propose_sort()
+    assert pending.operation.tool == READ_INBOX_TOOL
+    assert pending.operation.risk_tier is RiskTier.R0
+    assert pending.operation.params == {}
+    assert "PC" in pending.operation.risks
+
+
+def test_read_inbox_reads_only_the_inbox_s_own_notes(setup: Setup, inbox: Path) -> None:
+    result = setup.run(setup.agent.propose_sort())
+    names = sorted(n["name"] for n in result["notes"])
+    assert names == ["call", "idea"]  # not the RESTRICTED one, the picture or the subfolder
+    call = next(n for n in result["notes"] if n["name"] == "call")
+    assert call["path"] == "00_Inbox/Mobile/call.md"
+    assert call["text"].startswith("recruiter")
+    assert result["skipped"] == 1
+    assert result["more"] is False
+
+
+def test_read_inbox_offers_only_ordinary_folders(setup: Setup, inbox: Path) -> None:
+    folders = setup.run(setup.agent.propose_sort())["folders"]
+    assert "02_Areas/Career" in folders
+    assert "03_Projects" in folders
+    assert "05_Archive" in folders
+    for never in ("99_Restricted", "99_Restricted/Finance", "00_Inbox", "00_Inbox/Mobile"):
+        assert never not in folders
+    assert not [f for f in folders if "Templates" in f or "Attachments" in f]
+    assert "05_Archive/AI Chats" not in folders
+    assert not [f for f in folders if f.startswith(".")]
+
+
+def test_read_inbox_caps_the_text(setup: Setup, inbox: Path) -> None:
+    (inbox / "long.md").write_text("x" * (SORT_CHARS * 3), encoding="utf-8")
+    result = setup.run(setup.agent.propose_sort())
+    long = next(n for n in result["notes"] if n["name"] == "long")
+    assert len(long["text"]) == SORT_CHARS
+
+
+def test_read_inbox_lists_at_most_a_batch(setup: Setup, inbox: Path) -> None:
+    for i in range(SORT_NOTES + 3):
+        (inbox / f"n{i:02}.md").write_text("note\n", encoding="utf-8")
+    result = setup.run(setup.agent.propose_sort())
+    assert len(result["notes"]) == SORT_NOTES
+    assert result["more"] is True
+
+
+def test_read_inbox_refuses_any_other_folder(setup: Setup, inbox: Path) -> None:
+    gateway = setup.gateway
+    from syrion_runtime.gateway import OperationProposal
+
+    target = str(inbox.parent.parent / "03_Projects")
+    with pytest.raises(ProposalError) as refused:
+        gateway.propose(
+            OperationProposal(
+                agent_id="notes",
+                tool=READ_INBOX_TOOL,
+                target=target,
+                params={},
+                scope="x",
+                data_read="x",
+                data_written_or_sent="x",
+                destination="x",
+                expected_result="x",
+                risks="x",
+            )
+        )
+    assert refused.value.detail.startswith("not_the_inbox")
+
+
+def test_the_agent_keeps_today_s_suggestions_until_midnight(
+    engine: Engine, store: RootStore, inbox: Path, data_dir: Path, clock: FakeClock
+) -> None:
+    from datetime import date
+
+    from syrion_runtime.inbox_sort import Suggestion
+
+    days = [date(2026, 12, 3)]
+    vaults = VaultStore(engine, store)
+    vaults.set(inbox.parent.parent)
+    agent = NotesAgent(
+        PermissionGateway(engine, registry=ToolRegistry([]), verifier=FakeVerifier(), clock=clock),
+        vaults,
+        today=lambda: days[0],
+    )
+    assert agent.last_sort() is None
+    assert agent.suggested() == frozenset()
+    result = {
+        "folders": ["02_Areas/Career", "03_Projects"],
+        "notes": [
+            {"path": "00_Inbox/Mobile/call.md", "name": "call", "text": "recruiter interview"},
+            {"path": "00_Inbox/Mobile/idea.md", "name": "idea", "text": "an idea"},
+        ],
+    }
+    sort = agent.suggest_folders(result)  # no model attached: rules suggest
+    assert sort.fallback == "no_model"
+    assert sort.suggestions == (
+        Suggestion("00_Inbox/Mobile/call.md", "call", "02_Areas/Career", "rules"),
+        Suggestion("00_Inbox/Mobile/idea.md", "idea", None, "none"),
+    )
+    assert agent.suggested() == {"00_Inbox/Mobile/call.md"}
+    agent.moved("00_Inbox/Mobile/call.md")
+    assert agent.suggested() == frozenset()
+    assert len(agent.last_sort().suggestions) == 1  # type: ignore[union-attr]
+    days[0] = date(2026, 12, 4)
+    assert agent.last_sort() is None

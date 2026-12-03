@@ -95,6 +95,7 @@ def test_notes_status(api: TestClient, device: SoftAuthenticator, vault: Path) -
         "enabled": True,
         "projects": None,
         "code_enabled": True,
+        "sort": None,
     }
 
 
@@ -147,7 +148,12 @@ def test_a_restricted_note_is_refused_after_approval_without_its_text(
         card = _card(ws, {"type": "open", "path": "03_Projects/Keys.md"})
         _approve(api, device, card)
         result = ws.receive_json()
-    assert result == {"type": "refused", "code": "restricted", "detail": ""}
+    assert result == {
+        "type": "refused",
+        "approval_id": card["approval"]["approval_id"],
+        "code": "restricted",
+        "detail": "",
+    }
 
 
 def test_refusals_before_a_card(api: TestClient, device: SoftAuthenticator, vault: Path) -> None:
@@ -456,4 +462,146 @@ def test_a_failed_draft_is_refused_and_nothing_is_written(
             "detail": "the model's answer wasn't the expected form",
         }
     assert project.read_text(encoding="utf-8") == PROJECT_NOTE
+    assert _gateway(api).list_pending() == []
+
+
+# -- sorting the phone inbox (ADR-0038) -----------------------------------------------------------
+
+
+@pytest.fixture
+def inbox(vault: Path) -> Path:
+    mobile = vault / "00_Inbox" / "Mobile"
+    mobile.mkdir(parents=True)
+    (mobile / "call.md").write_text("recruiter interview friday\n", encoding="utf-8")
+    (mobile / "idea.md").write_text("an app feature idea\n", encoding="utf-8")
+    (mobile / "milk.md").write_text("eggs and milk\n", encoding="utf-8")
+    (vault / "02_Areas" / "Career").mkdir(parents=True)
+    (vault / "99_Restricted").mkdir()
+    return mobile
+
+
+def _batch_item(approval: dict[str, Any]) -> dict[str, str]:
+    return {"approval_id": approval["approval_id"], "operation_hash": approval["operation_hash"]}
+
+
+def _approve_many(api: TestClient, device: SoftAuthenticator, approvals: list[Any]) -> None:
+    selection = [_batch_item(a) for a in approvals]
+    options = _post(api, "/api/approvals/options", {"items": selection}).json()
+    body = {"items": selection, "credential": device.login(options["options"])}
+    assert _post(api, "/api/approvals/approve", body).status_code == 200
+
+
+def test_sort_the_phone_inbox(api: TestClient, device: SoftAuthenticator, inbox: Path) -> None:
+    content = json.dumps({"moves": [{"note": 2, "folder": "03_Projects"}]})
+    router = _FakeRouter(api.app.state.local_ai.router.registry, content)  # type: ignore[attr-defined]
+    api.app.state.notes_agent.attach_router(router)  # type: ignore[attr-defined]
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        card = _card(ws, {"type": "sort"})
+        assert card["approval"]["tool"] == "obsidian.read_inbox"
+        assert router.calls == 0  # nothing is read or asked before approval
+        _approve(api, device, card)
+        result = ws.receive_json()
+        assert result["tool"] == "obsidian.read_inbox"
+        # The page is sent the notes' names, never their text.
+        assert all(set(n) == {"path", "name"} for n in result["result"]["notes"])
+        assert "recruiter" not in json.dumps(result)
+        assert ws.receive_json() == {"type": "sorting"}
+        frame = ws.receive_json()
+    assert frame["type"] == "suggestions"
+    sort = frame["sort"]
+    assert sort["fallback"] is None
+    assert "99_Restricted" not in sort["folders"]
+    by_name = {s["name"]: (s["folder"], s["by"]) for s in sort["suggestions"]}
+    assert by_name == {
+        "call": ("02_Areas/Career", "rules"),  # the model left it out
+        "idea": ("03_Projects", "model"),
+        "milk": (None, "none"),
+    }
+    assert router.calls == 1
+    status = api.get("/api/notes").json()
+    assert status["sort"]["suggestions"] == sort["suggestions"]
+    brief_suggested = api.app.state.notes_agent.suggested()  # type: ignore[attr-defined]
+    assert brief_suggested == {"00_Inbox/Mobile/call.md", "00_Inbox/Mobile/idea.md"}
+
+
+def test_moves_are_one_card_each_and_run_as_approved(
+    api: TestClient, device: SoftAuthenticator, inbox: Path
+) -> None:
+    vault = inbox.parent.parent
+    moves = [
+        {"path": "00_Inbox/Mobile/call.md", "to": "02_Areas/Career/call.md"},
+        {"path": "00_Inbox/Mobile/idea.md", "to": "03_Projects/idea.md"},
+        {"path": "00_Inbox/Mobile/milk.md", "to": "99_Restricted/milk.md"},
+        {"path": "00_Inbox/Mobile/idea.md", "to": "03_Projects/idea2.md"},
+    ]
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        ws.send_json({"type": "moves", "moves": moves})
+        batch = ws.receive_json()
+        assert batch["type"] == "batch", batch
+        assert [a["tool"] for a in batch["approvals"]] == ["obsidian.move_note"] * 2
+        refused = {r["path"]: r["code"] for r in batch["refused"]}
+        assert set(refused) == {"00_Inbox/Mobile/milk.md", "00_Inbox/Mobile/idea.md"}
+        assert refused["00_Inbox/Mobile/idea.md"] == "duplicate"
+        ws.send_json({"type": "search", "query": "x"})
+        assert ws.receive_json() == {"type": "error", "code": "busy"}
+        call, idea = batch["approvals"]
+        ws.send_json({"type": "cancel", "approval_id": idea["approval_id"]})
+        ended = ws.receive_json()
+        assert ended == {
+            "type": "ended",
+            "approval_id": idea["approval_id"],
+            "status": "cancelled",
+        }
+        _approve_many(api, device, [call])
+        result = ws.receive_json()
+        assert result["type"] == "result"
+        assert result["approval_id"] == call["approval_id"]
+        # Once every card is decided, a new request is taken.
+        ws.send_json({"type": "search", "query": "Phase"})
+        assert ws.receive_json()["type"] == "approval_needed"
+    assert (vault / "02_Areas" / "Career" / "call.md").exists()
+    assert (inbox / "idea.md").exists()
+    assert (inbox / "milk.md").exists()
+
+
+def test_approving_the_whole_batch_moves_every_note(
+    api: TestClient, device: SoftAuthenticator, inbox: Path
+) -> None:
+    moves = [
+        {"path": "00_Inbox/Mobile/call.md", "to": "02_Areas/Career/call.md"},
+        {"path": "00_Inbox/Mobile/idea.md", "to": "03_Projects/idea.md"},
+    ]
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        ws.send_json({"type": "moves", "moves": moves})
+        batch = ws.receive_json()
+        _approve_many(api, device, batch["approvals"])
+        results = [ws.receive_json(), ws.receive_json()]
+    assert sorted(r["result"]["to"] for r in results) == [
+        "02_Areas/Career/call.md",
+        "03_Projects/idea.md",
+    ]
+    assert list(inbox.glob("*.md")) == [inbox / "milk.md"]
+
+
+def test_closing_the_page_cancels_every_batch_card(
+    api: TestClient, device: SoftAuthenticator, inbox: Path
+) -> None:
+    moves = [
+        {"path": "00_Inbox/Mobile/call.md", "to": "02_Areas/Career/call.md"},
+        {"path": "00_Inbox/Mobile/idea.md", "to": "03_Projects/idea.md"},
+    ]
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        ws.send_json({"type": "moves", "moves": moves})
+        batch = ws.receive_json()
+    for approval in batch["approvals"]:
+        assert _status(api, approval["approval_id"]) is ApprovalStatus.CANCELLED
+
+
+def test_a_batch_is_capped(api: TestClient, device: SoftAuthenticator, inbox: Path) -> None:
+    move = {"path": "00_Inbox/Mobile/call.md", "to": "03_Projects/call.md"}
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        ws.send_json({"type": "moves", "moves": [move] * 16})
+        assert ws.receive_json() == {"type": "error", "code": "invalid_frame"}
+        ws.send_json({"type": "moves", "moves": []})
+        assert ws.receive_json() == {"type": "error", "code": "invalid_frame"}
     assert _gateway(api).list_pending() == []

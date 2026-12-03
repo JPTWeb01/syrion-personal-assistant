@@ -1068,6 +1068,11 @@ export interface components {
              * @enum {string}
              */
             state: "ok" | "off" | "unavailable" | "error";
+            /**
+             * Suggested
+             * @default 0
+             */
+            suggested: number;
         };
         /** BriefJobs */
         BriefJobs: {
@@ -1447,6 +1452,31 @@ export interface components {
             /** Tool */
             tool: string;
         };
+        /** InboxSortResponse */
+        InboxSortResponse: {
+            /** Day */
+            day: string;
+            /** Fallback */
+            fallback: string | null;
+            /** Folders */
+            folders: string[];
+            /** Suggestions */
+            suggestions: components["schemas"]["InboxSuggestion"][];
+        };
+        /** InboxSuggestion */
+        InboxSuggestion: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "model" | "rules" | "none";
+            /** Folder */
+            folder: string | null;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+        };
         /** IndexResponse */
         IndexResponse: {
             /** Bytes */
@@ -1596,6 +1626,7 @@ export interface components {
             enabled: boolean;
             /** Projects */
             projects?: string | null;
+            sort?: components["schemas"]["InboxSortResponse"] | null;
             /** Vault */
             vault: string | null;
         };

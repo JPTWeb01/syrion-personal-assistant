@@ -547,6 +547,12 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   subjects are left out. The read and the resulting edit are two cards; the edit is approved on the
   PC only. Only the local `gemma3:4b` drafts, fenced between `<<<DATA` and `DATA>>>`, and its
   answer can only become capped bullet lines in the Stack, Now and Next sections.
+- Sorting the phone inbox (ADR-0038) reads only `00_Inbox/Mobile` with `obsidian.read_inbox`
+  (R0, `local_only`, at most 15 notes and 1,000 characters each, RESTRICTED notes skipped). Only
+  the local `gemma3:4b` reads them, fenced as data, and its answer is held to a schema of the
+  listed folders, which never include `00_Inbox`, `99_Restricted`, restricted, hidden, template,
+  attachment or AI chat folders; word rules suggest when it can't. The page is sent the notes'
+  names, not their text. Every move is its own `obsidian.move_note` card approved on the PC.
 
 ## 14. Supply chain and development
 

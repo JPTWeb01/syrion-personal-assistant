@@ -100,6 +100,7 @@ def test_a_switch_on_shows_its_section(
         "count": 1,
         "more": False,
         "notes": ["Groceries"],
+        "suggested": 0,
     }
     assert brief["projects"]["items"] == [
         {"note": "03_Projects/Syrion.md", "name": "Syrion", "status": None, "next": "Agent center"}
@@ -148,6 +149,7 @@ def test_the_agent_center_lists_every_agent(api: TestClient, device: SoftAuthent
         "obsidian.create_note",
         "obsidian.edit_note",
         "obsidian.move_note",
+        "obsidian.read_inbox",
         "obsidian.read_note",
         "obsidian.search",
         "projects.read_repo",
