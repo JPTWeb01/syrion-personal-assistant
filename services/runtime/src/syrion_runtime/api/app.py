@@ -30,6 +30,7 @@ from syrion_runtime.api import search as search_api
 from syrion_runtime.api import sources as sources_api
 from syrion_runtime.api import stop as stop_api
 from syrion_runtime.api import system as system_api
+from syrion_runtime.api import tasks as tasks_api
 from syrion_runtime.api import usage as usage_api
 from syrion_runtime.api import websites as websites_api
 from syrion_runtime.api.chat import ChatConnection
@@ -48,6 +49,7 @@ from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegist
 from syrion_runtime.jobs_agent import JobsAgent
 from syrion_runtime.llm.factory import create_local_ai
 from syrion_runtime.notes_agent import NotesAgent
+from syrion_runtime.productivity_agent import ProductivityAgent
 from syrion_runtime.relay_client import config as relay_config
 from syrion_runtime.relay_client.client import RelayClient
 from syrion_runtime.relay_client.devices import DeviceStore
@@ -83,6 +85,7 @@ from syrion_runtime.tools.project_review import review_tools
 from syrion_runtime.tools.repo_status import repo_status_tools
 from syrion_runtime.tools.roots import RootStore
 from syrion_runtime.tools.study_gaps import study_tools
+from syrion_runtime.tools.tasks import task_tools
 from syrion_runtime.tools.vault import VaultStore
 from syrion_runtime.websites.service import WebsiteService
 
@@ -165,6 +168,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     *review_tools(projects, sources, vault_reader),
                     *repo_status_tools(projects, sources, vault_reader),
                     *career_tools(vaults, vault_reader),
+                    *task_tools(vaults, vault_reader),
                     *study_tools(jobfinder, sources),
                     *prep_tools(jobfinder, sources, vault_reader),
                     *stack_prep_tools(jobfinder, sources, vault_reader),
@@ -177,6 +181,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.jobs_agent = JobsAgent(app.state.gateway, jobfinder)
         # The state of the owner's repositories, read offline after a passkey on this PC (ADR-0046).
         app.state.developer_agent = DeveloperAgent(app.state.gateway, projects)
+        # Each project's Next list on the Tasks page; Done is a passkey note edit (ADR-0047).
+        app.state.productivity_agent = ProductivityAgent(
+            app.state.gateway, vaults, vault_reader, backups
+        )
         # Job applications as notes, written only after a passkey on this PC (ADR-0041).
         app.state.career_agent = CareerAgent(
             app.state.gateway, vaults, vault_reader, backups, jobfinder
@@ -344,6 +352,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     agents_api.install(app)
     websites_api.install(app)
     developer_api.install(app)
+    tasks_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

@@ -218,6 +218,10 @@ source has its own switch.
   offline through git, for its branch, changed and untracked files, unpushed commits, stashes and
   extra worktrees, with the ones needing a look first; a "Repos needing attention" brief section
   under its own switch with names and counts only
+- [x] Part 7g ([ADR-0047](decisions/0047-productivity-tasks.md)): the Productivity agent's Tasks
+  page: one PC-only card gathers the open items under each project note's Next heading, dated ones
+  first; Mark done moves an item to the note's Done list with today's date, renumbering the rest,
+  after a passkey approval and a backup; the brief now also reads `Next (…)` headings
 - [ ] The remaining agents below
 - Agents: Productivity, Research, Career, Developer, Business Intelligence, Learning, each with
   its own tool allowlist

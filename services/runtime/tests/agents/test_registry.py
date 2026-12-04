@@ -49,6 +49,7 @@ RUNTIME_TOOLS = (
     "obsidian.read_inbox",
     "obsidian.read_note",
     "obsidian.search",
+    "productivity.read_tasks",
     "projects.read_repo",
     "projects.review",
 )
