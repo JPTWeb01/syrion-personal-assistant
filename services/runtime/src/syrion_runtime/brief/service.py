@@ -11,6 +11,8 @@ with the state of each section, never its content.
 
 The Websites section (ADR-0039) is the exception to once a day: it is read again on every open,
 from Syrion's own record of the last checks, so a site that went down since the morning shows.
+So is "Projects this week" (ADR-0040), from the notes agent's memory, so a review run since the
+morning shows at once.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import Engine
@@ -64,6 +66,7 @@ class BriefService:
         self.permission = permission
         self._graph = build_graph(readers)
         self._websites = readers.websites
+        self._review = readers.review
         self._stopped = stopped
         self._clock = clock
         self._lock = threading.Lock()
@@ -89,7 +92,7 @@ class BriefService:
         with self._lock:
             cached = self._cached
             if not refresh and cached is not None and cached.day == day and cached.allowed == key:
-                return self._live(cached.brief, allowed)
+                return self._live(cached.brief, allowed, now.date())
             if self._stopped():
                 raise BriefRefused("stopped")
             sections = run_graph(self._graph, allowed, now.date())
@@ -109,13 +112,18 @@ class BriefService:
             self._cached = _Cached(day, key, brief)
             return brief
 
-    def _live(self, brief: dict[str, Any], allowed: dict[str, bool]) -> dict[str, Any]:
-        """The kept brief with the Websites section read again."""
-        if not allowed.get("websites"):
-            return brief
-        try:
-            websites = self._websites()
-        except Exception as error:  # noqa: BLE001 - like a failing graph node
-            logger.warning("brief: the websites section failed (%s)", type(error).__name__)
-            websites = {"state": "error"}
-        return {**brief, "websites": websites}
+    def _live(self, brief: dict[str, Any], allowed: dict[str, bool], today: date) -> dict[str, Any]:
+        """The kept brief with the Websites and "Projects this week" sections read again."""
+        live: dict[str, Any] = {}
+        for name, read in (
+            ("websites", self._websites),
+            ("review", lambda: self._review(today)),
+        ):
+            if not allowed.get(name):
+                continue
+            try:
+                live[name] = read()
+            except Exception as error:  # noqa: BLE001 - like a failing graph node
+                logger.warning("brief: the %s section failed (%s)", name, type(error).__name__)
+                live[name] = {"state": "error"}
+        return {**brief, **live} if live else brief

@@ -44,3 +44,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0037](0037-deadlines-in-the-morning-brief.md) | Deadlines in the brief from one Renewals note, dates and names only, under their own switch, with a Home banner instead of a timer | Accepted |
 | [0038](0038-sorting-the-phone-inbox.md) | Sorting the phone inbox: one PC-only read card, folders suggested by the local model (word rules without it), then one move card per note | Accepted |
 | [0039](0039-website-check.md) | A read-only website check from the PC: https home pages only, public addresses only, sites added with a passkey, shown in the brief under its own switch | Accepted |
+| [0040](0040-weekly-project-review.md) | The weekly project review: one PC card reads only the last 7 days of commit subjects, the local model summarises, saved only on request, names and counts in the brief | Accepted |

@@ -851,6 +851,16 @@
           "projects": {
             "$ref": "#/components/schemas/BriefProjects"
           },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BriefReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "websites": {
             "anyOf": [
               {
@@ -871,6 +881,89 @@
           "deadlines"
         ],
         "title": "BriefResponse",
+        "type": "object"
+      },
+      "BriefReview": {
+        "description": "Names and commit counts from this week's project review (ADR-0040), read on every open.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BriefReviewItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "remind": {
+            "default": false,
+            "title": "Remind",
+            "type": "boolean"
+          },
+          "reviewed": {
+            "default": false,
+            "title": "Reviewed",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "off",
+              "unavailable",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "BriefReview",
+        "type": "object"
+      },
+      "BriefReviewItem": {
+        "properties": {
+          "commits": {
+            "title": "Commits",
+            "type": "integer"
+          },
+          "more": {
+            "default": false,
+            "title": "More",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "commits"
+        ],
+        "title": "BriefReviewItem",
         "type": "object"
       },
       "BriefSwitchResponse": {
@@ -894,6 +987,7 @@
               "projects",
               "deadlines",
               "websites",
+              "review",
               "phone"
             ],
             "title": "Name",
@@ -2345,6 +2439,16 @@
             ],
             "title": "Projects"
           },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeeklyReviewResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sort": {
             "anyOf": [
               {
@@ -2651,6 +2755,120 @@
           "credential"
         ],
         "title": "ResumeRequest",
+        "type": "object"
+      },
+      "ReviewCommitResponse": {
+        "properties": {
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "date",
+          "subject"
+        ],
+        "title": "ReviewCommitResponse",
+        "type": "object"
+      },
+      "ReviewProjectResponse": {
+        "properties": {
+          "by": {
+            "enum": [
+              "model",
+              "list",
+              "quiet",
+              "none"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "commits": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewCommitResponse"
+            },
+            "title": "Commits",
+            "type": "array"
+          },
+          "left_out": {
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "summary": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Summary",
+            "type": "array"
+          }
+        },
+        "required": [
+          "note",
+          "name",
+          "repo",
+          "code",
+          "next",
+          "commits",
+          "left_out",
+          "more",
+          "summary",
+          "by"
+        ],
+        "title": "ReviewProjectResponse",
         "type": "object"
       },
       "RevokeResponse": {
@@ -3289,6 +3507,54 @@
           "sites"
         ],
         "title": "WebsitesResponse",
+        "type": "object"
+      },
+      "WeeklyReviewResponse": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "fallback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewProjectResponse"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          },
+          "week": {
+            "title": "Week",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "week",
+          "since",
+          "projects",
+          "more",
+          "fallback"
+        ],
+        "title": "WeeklyReviewResponse",
         "type": "object"
       }
     }

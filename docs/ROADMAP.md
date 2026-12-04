@@ -206,7 +206,12 @@ source has its own switch.
   response time and the padlock's days left, with the last 24 checks; a Websites section in the
   brief under its own switch and a red Home banner for a site that is down or a padlock with 7
   days or fewer
-- [ ] Part 7e: weekly project review, then the remaining agents below
+- [x] Part 7e ([ADR-0040](decisions/0040-weekly-project-review.md)): a weekly project review on
+  the Notes page: one PC-only card reads the last 7 days of commit subjects for each project note
+  with a `repo:` line, the local model writes what changed (the plain list if it isn't running)
+  beside each note's top Next item, saved as `04_Reviews/<week>.md` only on request; a "Projects
+  this week" brief section under its own switch and a Monday reminder on Home
+- [ ] The remaining agents below
 - Agents: Productivity, Research, Career, Developer, Business Intelligence, Learning, each with
   its own tool allowlist
 - Agent center UI: status, tasks, history, errors

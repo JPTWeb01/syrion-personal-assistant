@@ -72,6 +72,7 @@ from syrion_runtime.tools.note_backups import NoteBackups
 from syrion_runtime.tools.notes import note_tools
 from syrion_runtime.tools.paths import PathPolicy
 from syrion_runtime.tools.project_repo import ProjectsStore, project_tools
+from syrion_runtime.tools.project_review import review_tools
 from syrion_runtime.tools.roots import RootStore
 from syrion_runtime.tools.vault import VaultStore
 from syrion_runtime.websites.service import WebsiteService
@@ -137,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Every agent and the tools it may propose; the gateway refuses the rest (ADR-0036).
         agents = AgentRegistry()
         app.state.agents = agents
+        vault_reader = VaultReader(policy, vaults, sources)
         app.state.gateway = PermissionGateway(
             engine,
             registry=ToolRegistry(
@@ -146,6 +148,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     *note_tools(policy, vaults, sources, backups),
                     *job_finder_tools(jobfinder, sources),
                     *project_tools(projects, sources),
+                    *review_tools(projects, sources, vault_reader),
                 ]
             ),
             verifier=verifier,
@@ -199,9 +202,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             BriefPermission(engine, sources),
             brief_readers(
                 JobsSource(jobfinder, sources),
-                VaultReader(policy, vaults, sources),
+                vault_reader,
                 app.state.notes_agent.suggested,
                 websites.summary,
+                app.state.notes_agent.review_brief,
             ),
             stopped=stopped,
         )

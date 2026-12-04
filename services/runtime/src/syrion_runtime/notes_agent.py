@@ -8,6 +8,7 @@ the source switch, the path policy and the note's classification, at proposal an
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -56,7 +57,17 @@ from syrion_runtime.tools.project_repo import (
     repo_line,
 )
 from syrion_runtime.tools.project_repo import TOOL as REPO_TOOL
+from syrion_runtime.tools.project_review import DAYS, MAX_COMMITS, since_of, week_of
+from syrion_runtime.tools.project_review import TOOL as REVIEW_TOOL
 from syrion_runtime.tools.vault import Vault, VaultStore
+from syrion_runtime.weekly_review import (
+    REVIEW_FOLDER,
+    REVIEW_MODEL,
+    WeeklyReview,
+    review_note,
+    review_path,
+    summarize,
+)
 
 AGENT_ID = "notes"
 MAX_RELATIVE = 512  # characters
@@ -97,6 +108,7 @@ class NotesAgent:
         self._router: DraftRouter | None = None
         self._sort: InboxSort | None = None
         self._sort_lock = threading.Lock()
+        self._review: WeeklyReview | None = None
 
     def attach_router(self, router: DraftRouter) -> None:
         """The local AI's router, which starts after the gateway; drafting needs it."""
@@ -376,6 +388,97 @@ class NotesAgent:
             kept = tuple(s for s in sort.suggestions if s.path != path)
             if len(kept) != len(sort.suggestions):
                 self._sort = InboxSort(sort.day, sort.folders, kept, sort.fallback)
+
+    def propose_review(self) -> PendingApproval:
+        """The weekly project review (ADR-0040): read each project's last 7 days of commits."""
+        self._vault()
+        root = self._projects.get() if self._projects is not None else None
+        if root is None:
+            raise ProjectRefused("no_projects", "run `syrion projects set PATH` at the PC")
+        today = self._today()
+        since = since_of(today)
+        return self._gateway.propose(
+            OperationProposal(
+                agent_id=AGENT_ID,
+                tool=REVIEW_TOOL,
+                target=root,
+                params={"since": since.isoformat()},
+                scope=(
+                    f"Review your projects for {week_of(today)}: the commits of the last {DAYS} "
+                    f"days (since {since.isoformat()}) in each repository a note in 03_Projects "
+                    "names with its repo: line"
+                ),
+                data_read=(
+                    "The title and first Next item of each open note in 03_Projects, and through "
+                    f"git the subjects of up to {MAX_COMMITS} commits since that day in each named "
+                    "repository. Never the working folder, any file in it, the network, or a "
+                    "commit subject that looks like a key. RESTRICTED notes are skipped."
+                ),
+                data_written_or_sent=(
+                    f"Nothing is written. Your local model ({REVIEW_MODEL}) writes what changed "
+                    "from the commit subjects; nothing leaves the PC. If it isn't running, the "
+                    "plain list of commits is shown instead."
+                ),
+                destination="The local model on this PC, then the Notes page that asked",
+                expected_result=(
+                    "What changed and what's next for each project, on the Notes page. The "
+                    "brief shows only each project's name and commit count."
+                ),
+                risks=(
+                    "Commit subjects are treated as data; the model's summary can still be "
+                    "wrong, so the commits stay one click away." + PC_ONLY
+                ),
+            )
+        )
+
+    def summarize_review(self, result: dict[str, Any]) -> WeeklyReview:
+        """The review for what ``projects.review`` returned, kept for the rest of the week."""
+        today = self._today()
+        review = summarize(self._router, result, today, week_of(today))
+        with self._sort_lock:
+            self._review = review
+        return review
+
+    def last_review(self) -> WeeklyReview | None:
+        """This ISO week's review, or None once the week has changed."""
+        with self._sort_lock:
+            review = self._review
+            if review is not None and review.week != week_of(self._today()):
+                self._review = review = None
+        return review
+
+    def review_brief(self, today: date) -> dict[str, Any]:
+        """The brief's "Projects this week": names and commit counts only (ADR-0040)."""
+        review = self.last_review()
+        if review is None or review.week != week_of(today):
+            return {
+                "state": "ok",
+                "week": week_of(today),
+                "reviewed": False,
+                "remind": today.weekday() == 0,  # a Monday
+                "items": [],
+            }
+        return {
+            "state": "ok",
+            "week": review.week,
+            "reviewed": True,
+            "remind": False,
+            "items": [
+                {"name": p.name, "commits": len(p.commits), "more": p.more}
+                for p in review.projects
+                if p.by != "none"
+            ],
+        }
+
+    def propose_review_note(self) -> PendingApproval:
+        """Save this week's review as a new note in 04_Reviews; never overwrites."""
+        review = self.last_review()
+        if review is None:
+            raise NoteRefused("no_review", "review your projects first")
+        folder, _ = self._absolute(self._vault(), REVIEW_FOLDER)
+        if not os.path.isdir(folder):
+            raise NoteRefused("no_review_folder", f"create the {REVIEW_FOLDER} folder first")
+        return self.propose_create(review_path(review), review_note(review))
 
     def status(self, pending: PendingApproval) -> tuple[ApprovalStatus, datetime] | None:
         record = self._gateway.get(pending.approval_id)

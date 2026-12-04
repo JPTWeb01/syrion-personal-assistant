@@ -96,6 +96,7 @@ def test_notes_status(api: TestClient, device: SoftAuthenticator, vault: Path) -
         "projects": None,
         "code_enabled": True,
         "sort": None,
+        "review": None,
     }
 
 
@@ -605,3 +606,50 @@ def test_a_batch_is_capped(api: TestClient, device: SoftAuthenticator, inbox: Pa
         ws.send_json({"type": "moves", "moves": []})
         assert ws.receive_json() == {"type": "error", "code": "invalid_frame"}
     assert _gateway(api).list_pending() == []
+
+
+# -- the weekly project review (ADR-0040) -----------------------------------------------------
+
+
+def test_review_the_week_then_save_it(
+    api: TestClient, device: SoftAuthenticator, vault: Path, project: Path
+) -> None:
+    content = json.dumps({"projects": [{"project": 1, "lines": ["Added a quiz timer"]}]})
+    router = _FakeRouter(api.app.state.local_ai.router.registry, content)  # type: ignore[attr-defined]
+    api.app.state.notes_agent.attach_router(router)  # type: ignore[attr-defined]
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        ws.send_json({"type": "save_review"})
+        assert ws.receive_json()["code"] == "no_review"
+        card = _card(ws, {"type": "review"})
+        assert card["approval"]["tool"] == "projects.review"
+        assert router.calls == 0  # nothing is read or asked before approval
+        _approve(api, device, card)
+        result = ws.receive_json()
+        assert result["tool"] == "projects.review"
+        # The page gets counts here; the commits follow in the review frame.
+        assert result["result"]["with_repo"] == 1
+        assert "quiz timer" not in json.dumps(result)
+        assert ws.receive_json() == {"type": "reviewing"}
+        frame = ws.receive_json()
+        assert frame["type"] == "review"
+        review = frame["review"]
+        assert review["fallback"] is None
+        devquiz = next(p for p in review["projects"] if p["name"] == "DevQuiz")
+        assert devquiz["summary"] == ["Added a quiz timer"]
+        assert devquiz["by"] == "model"
+        assert devquiz["next"] == "Leaderboard"
+        assert [c["subject"] for c in devquiz["commits"]] == ["feat: quiz timer"]
+        assert router.calls == 1
+        assert api.get("/api/notes").json()["review"] == review
+        # Saving needs a 04_Reviews folder the owner made.
+        ws.send_json({"type": "save_review"})
+        assert ws.receive_json()["code"] == "no_review_folder"
+        (vault / "04_Reviews").mkdir()
+        save = _card(ws, {"type": "save_review"})
+        assert save["approval"]["tool"] == "obsidian.create_note"
+        _approve(api, device, save)
+        written = ws.receive_json()
+    assert written["type"] == "result", written
+    saved = list((vault / "04_Reviews").glob("*-W*.md"))
+    assert len(saved) == 1
+    assert "- Added a quiz timer" in saved[0].read_text(encoding="utf-8")

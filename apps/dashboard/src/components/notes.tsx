@@ -3,6 +3,7 @@
 import { startAuthentication } from "@simplewebauthn/browser";
 import {
   CalendarClock,
+  CalendarRange,
   FilePlus,
   FileText,
   FolderGit2,
@@ -50,6 +51,7 @@ import {
   withRepoLine,
 } from "@/lib/project-note";
 import { RENEWALS_PATH, renewalsTemplate } from "@/lib/renewals";
+import { WeeklyReviewView, type WeeklyReview } from "@/components/weekly-review";
 
 type Hit = { path: string; name_match: boolean; lines: { line: number; text: string }[] };
 type SearchResult = {
@@ -86,6 +88,7 @@ type RepoResult = {
   commits: { commit: string; date: string; subject: string }[];
   commits_left_out: number;
 };
+type ReviewResult = { since: string; projects: number; with_repo: number };
 
 /** What the runtime sends on the notes socket (see api/notes.py). */
 type ServerFrame =
@@ -97,10 +100,13 @@ type ServerFrame =
   | { type: "result"; approval_id: string; tool: "obsidian.move_note"; result: MoveResult }
   | { type: "result"; approval_id: string; tool: "projects.read_repo"; result: RepoResult }
   | { type: "result"; approval_id: string; tool: "obsidian.read_inbox"; result: InboxResult }
+  | { type: "result"; approval_id: string; tool: "projects.review"; result: ReviewResult }
   | { type: "drafting"; path: string }
   | { type: "draft"; path: string; text: string }
   | { type: "sorting" }
   | { type: "suggestions"; sort: InboxSort }
+  | { type: "reviewing" }
+  | { type: "review"; review: WeeklyReview }
   | { type: "batch"; approvals: Approval[]; refused: { path: string; code: string }[] }
   | { type: "ended"; approval_id: string; status: string }
   | { type: "refused"; code: string; detail: string; approval_id?: string }
@@ -161,6 +167,13 @@ const REFUSALS: Record<string, string> = {
   sort_failed: "The local model's suggestions weren't usable.",
   no_folders: "Your vault has no folders to suggest.",
   duplicate: "That note was listed twice.",
+  // The weekly project review (ADR-0040).
+  no_projects_folder: "Your vault has no 03_Projects folder, so there are no projects to review.",
+  stale_review: "The week changed since the card was made. Review again.",
+  no_review: "Review your projects first, then save the review.",
+  no_review_folder:
+    "Your vault has no 04_Reviews folder. Create it in Obsidian (right-click the vault, New folder, name it 04_Reviews), then save again.",
+  review_failed: "The local model's review wasn't usable.",
 };
 
 const ENDED: Record<string, string> = {
@@ -186,6 +199,7 @@ const CARD_HEADINGS: Record<string, string> = {
   "obsidian.move_note": "Move this note?",
   "obsidian.read_inbox": "Read the phone inbox?",
   "projects.read_repo": "Read this repository?",
+  "projects.review": "Review your projects?",
 };
 
 /** The text as the runtime edits it: "\n" line breaks (it keeps the file's own endings itself). */
@@ -244,6 +258,8 @@ export function Notes() {
   const [sort, setSort] = useState<InboxSort | null>(null);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [batch, setBatch] = useState<Approval[]>([]);
+  // This week's project review (ADR-0040), kept by the runtime for the rest of the week.
+  const [review, setReview] = useState<WeeklyReview | null>(null);
   const socket = useRef<WebSocket | null>(null);
   // The edited text waiting on a card, so the open note can show it once the edit is written.
   const pendingText = useRef<string | null>(null);
@@ -255,6 +271,7 @@ export function Notes() {
         setStatus(loaded);
         setSort(loaded.sort ?? null);
         setPicks(picksOf(loaded.sort ?? null));
+        setReview(loaded.review ?? null);
       })
       .catch((error: unknown) => setNotice(describeError(error)));
   }, []);
@@ -329,6 +346,12 @@ export function Notes() {
           case "projects.read_repo":
             setNotice(readSummary(frame.result));
             return;
+          case "projects.review": {
+            const { result } = frame;
+            const notes = countNotes(result.projects, "project ");
+            setNotice(`Read ${notes}, ${result.with_repo} with a repository.`);
+            return;
+          }
         }
         return;
       case "drafting":
@@ -351,6 +374,15 @@ export function Notes() {
           frame.sort.suggestions.length === 0
             ? "Nothing is waiting in the phone inbox."
             : "Suggestions ready. Change any folder, then send the move cards.",
+        );
+        return;
+      case "reviewing":
+        setNotice("Your local model is reviewing this week's commits. This can take a minute…");
+        return;
+      case "review":
+        setReview(frame.review);
+        setNotice(
+          frame.review.projects.length === 0 ? "No open project notes to review." : "Review ready.",
         );
         return;
       case "batch": {
@@ -474,6 +506,14 @@ export function Notes() {
 
   function onSort() {
     void send({ type: "sort" });
+  }
+
+  function onReview() {
+    void send({ type: "review" });
+  }
+
+  function onSaveReview() {
+    void send({ type: "save_review" });
   }
 
   function onSendMoves() {
@@ -628,6 +668,37 @@ export function Notes() {
             picks={picks}
             onPick={(path, folder) => setPicks((current) => ({ ...current, [path]: folder }))}
             onSend={onSendMoves}
+            disabled={busy || !status.enabled}
+          />
+        )}
+      </Card>
+
+      <Card id="projects" className="space-y-3" aria-labelledby="projects-heading">
+        <CardTitle id="projects-heading">Projects</CardTitle>
+        <CardDescription>
+          What changed in each project this week, from the commit messages of the last 7 days, and
+          its top Next item. Only git history is read, never your files; your local model writes the
+          summary. You approve it with your passkey, on this PC.
+        </CardDescription>
+        {!status.projects && (
+          <p className="text-sm text-muted-foreground">
+            No projects folder is set. On this PC run{" "}
+            <code>uv run syrion projects set C:\Users\you\Documents\git-project</code>, then
+            restart.
+          </p>
+        )}
+        <Button
+          variant="outline"
+          onClick={onReview}
+          disabled={busy || !status.enabled || !status.code_enabled || !status.projects}
+        >
+          <CalendarRange aria-hidden="true" />
+          Review this week
+        </Button>
+        {review && (
+          <WeeklyReviewView
+            review={review}
+            onSave={onSaveReview}
             disabled={busy || !status.enabled}
           />
         )}

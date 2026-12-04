@@ -32,7 +32,7 @@ STATUS = {"stopped": 423, "phone_off": 403}
 
 
 class BriefSwitchResponse(BaseModel):
-    name: Literal["jobs", "inbox", "projects", "deadlines", "websites", "phone"]
+    name: Literal["jobs", "inbox", "projects", "deadlines", "websites", "review", "phone"]
     label: str
     description: str
     on: bool
@@ -118,6 +118,23 @@ class BriefWebsites(BaseModel):
     items: list[BriefWebsite] = []  # the ones that need a look, worst first
 
 
+class BriefReviewItem(BaseModel):
+    name: str
+    commits: int  # in the last 7 days
+    more: bool = False  # more commits than were read
+
+
+class BriefReview(BaseModel):
+    """Names and commit counts from this week's project review (ADR-0040), read on every open."""
+
+    state: SectionState
+    code: str | None = None
+    week: str | None = None  # 2026-W49
+    reviewed: bool = False  # whether the review has been run this week
+    remind: bool = False  # a Monday without a review yet
+    items: list[BriefReviewItem] = []
+
+
 class BriefResponse(BaseModel):
     day: str  # the local day it was built for
     built_at: int
@@ -126,6 +143,7 @@ class BriefResponse(BaseModel):
     projects: BriefProjects
     deadlines: BriefDeadlines
     websites: BriefWebsites | None = None  # absent from a phone's older cache
+    review: BriefReview | None = None
 
 
 router = APIRouter(prefix="/api/brief", responses=ERRORS)

@@ -6,7 +6,9 @@ allowed; every change is audited as ``brief.enabled``, ``brief.disabled`` or ``b
 
 ``jobs`` needs the Job Finder source on, ``inbox``, ``projects`` and ``deadlines`` the vault
 source. ``websites`` (ADR-0039) needs no source: it reads Syrion's own record of the last
-check of each ticked site. ``phone`` says whether the brief is shown on a paired phone too.
+check of each ticked site. ``review`` (ADR-0040) needs the code source: it shows each project's
+name and commit count from this week's review on the Notes page, kept in memory. ``phone``
+says whether the brief is shown on a paired phone too.
 """
 
 from __future__ import annotations
@@ -15,8 +17,8 @@ from typing import ClassVar, Literal
 
 from syrion_runtime.search.permission import SearchSwitch, StandingPermission
 
-BriefName = Literal["jobs", "inbox", "projects", "deadlines", "websites", "phone"]
-SECTIONS: tuple[str, ...] = ("jobs", "inbox", "projects", "deadlines", "websites")
+BriefName = Literal["jobs", "inbox", "projects", "deadlines", "websites", "review", "phone"]
+SECTIONS: tuple[str, ...] = ("jobs", "inbox", "projects", "deadlines", "websites", "review")
 
 SWITCHES: dict[str, SearchSwitch] = {
     s.name: s
@@ -47,6 +49,11 @@ SWITCHES: dict[str, SearchSwitch] = {
             "The brief may show the last check of the sites ticked on the Websites page",
         ),
         SearchSwitch(
+            "review",
+            "Projects this week",
+            "The brief may show each project's name and commit count from this week's review",
+        ),
+        SearchSwitch(
             "phone",
             "Also on my phone",
             "A paired phone may show the brief through the relay",
@@ -63,6 +70,7 @@ class BriefPermission(StandingPermission):
         "inbox": "vault",
         "projects": "vault",
         "deadlines": "vault",
+        "review": "code",
     }
     ENABLE_TYPE = "syrion.brief.enable"
 

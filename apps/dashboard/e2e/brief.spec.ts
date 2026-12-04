@@ -356,3 +356,47 @@ test("a padlock 8 to 14 days out shows amber in the brief but raises no banner",
   await expect(page.getByRole("region", { name: "Websites" })).toContainText("4 of 4 sites up");
   await expect(page.getByRole("region", { name: /down|within 7 days/ })).toHaveCount(0);
 });
+
+const REVIEW = {
+  state: "ok",
+  code: null,
+  week: "2026-W49",
+  reviewed: true,
+  remind: false,
+  items: [
+    { name: "Syrion", commits: 12, more: false },
+    { name: "DevQuiz", commits: 0, more: false },
+  ],
+};
+
+test("Projects this week shows names and counts, and links to the review", async ({ page }) => {
+  await signedIn(page);
+  await page.route("**/api/brief", (route) =>
+    route.fulfill({ json: { ...BRIEF, review: REVIEW } }),
+  );
+  await page.goto("/");
+  const section = page.getByRole("region", { name: "Projects this week" });
+  await expect(section.getByRole("listitem")).toHaveText(["Syrion: 12 commits", "DevQuiz: quiet"]);
+  await expect(section.getByRole("link", { name: "on the Notes page" })).toHaveAttribute(
+    "href",
+    "/notes/#projects",
+  );
+  await expect(page.getByRole("region", { name: /It's Monday/ })).toHaveCount(0);
+  await noAxeViolations(page);
+});
+
+test("on Monday before a review, Home reminds the owner to review", async ({ page }) => {
+  await signedIn(page);
+  const monday = { ...REVIEW, week: null, reviewed: false, remind: true, items: [] };
+  await page.route("**/api/brief", (route) =>
+    route.fulfill({ json: { ...BRIEF, review: monday } }),
+  );
+  await page.goto("/");
+  const reminder = page.getByRole("region", { name: "It's Monday: review your projects" });
+  await expect(reminder).toBeVisible();
+  await expect(reminder.getByRole("link", { name: "on the Notes page" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Projects this week" })).toContainText(
+    "Not reviewed yet this week.",
+  );
+  await noAxeViolations(page);
+});

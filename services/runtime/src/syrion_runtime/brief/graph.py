@@ -35,6 +35,7 @@ class BriefState(TypedDict, total=False):
     projects: Section
     deadlines: Section
     websites: Section
+    review: Section
     brief: dict[str, Any]
 
 
@@ -63,6 +64,7 @@ def build_graph(readers: BriefReaders) -> BriefGraph:
     graph.add_node("projects", _node("projects", readers.projects))
     graph.add_node("deadlines", _node("deadlines", readers.deadlines, dated=True))
     graph.add_node("websites", _node("websites", readers.websites))
+    graph.add_node("review", _node("review", readers.review, dated=True))
     graph.add_node("compose", _compose)
     for name in SECTIONS:
         graph.add_edge(START, name)

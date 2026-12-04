@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -93,6 +93,7 @@ def test_built_once_a_day_until_refresh(
             "projects": "off",
             "deadlines": "off",
             "websites": "off",
+            "review": "off",
         },
         {
             "by": "pc",
@@ -102,6 +103,7 @@ def test_built_once_a_day_until_refresh(
             "projects": "off",
             "deadlines": "off",
             "websites": "off",
+            "review": "off",
         },
         {
             "by": "pc",
@@ -111,6 +113,7 @@ def test_built_once_a_day_until_refresh(
             "projects": "off",
             "deadlines": "off",
             "websites": "off",
+            "review": "off",
         },
     ]
 
@@ -199,3 +202,28 @@ def test_the_websites_section_is_read_again_on_every_open(
     assert again["websites"] == {"state": "ok", "read": 2}
     assert again["built_at"] == built["built_at"]  # the rest is today's kept brief
     assert service.get()["jobs"] is built["jobs"]
+
+
+def test_projects_this_week_is_read_again_on_every_open(
+    engine: Engine, permission: BriefPermission, day: Day
+) -> None:
+    days: list[date] = []
+
+    def review(today: date) -> dict[str, Any]:
+        days.append(today)
+        return {"state": "ok", "reviewed": len(days) > 1}
+
+    readers = BriefReaders(
+        lambda: {"state": "ok"}, lambda: {"state": "ok"}, lambda: {"state": "ok"}, review=review
+    )
+    service = BriefService(engine, permission, readers, stopped=lambda: False, clock=day)
+    assert service.get()["review"] == {"state": "off"}
+    assert days == []
+    permission.enable_at_pc("review")
+    built = service.get()
+    assert built["review"] == {"state": "ok", "reviewed": False}
+    # A review run since the morning shows on the next open, without building the brief again.
+    again = service.get()
+    assert again["review"] == {"state": "ok", "reviewed": True}
+    assert again["built_at"] == built["built_at"]
+    assert days == [day.now.date()] * 2

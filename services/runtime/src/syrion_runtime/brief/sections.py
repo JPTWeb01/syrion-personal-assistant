@@ -12,6 +12,9 @@
 - ``deadlines``: the open dated lines of ``02_Areas/Renewals.md`` (``- 2027-01-14 Hostinger``),
   due within 30 days or overdue. Only the date and a short name are kept: amounts, currency and
   any run of four or more digits (a card or account number) are cut out first (ADR-0037).
+- ``review``: each project's name and commit count from this week's review on the Notes page
+  (ADR-0040), from the notes agent's memory, and on a Monday without one, a reminder to run it.
+  The brief never reads a repository or asks a model itself.
 
 Everything here is untrusted text (X3): cleaned and capped, shown as plain text and never given
 to a model.
@@ -67,7 +70,7 @@ _LEFTOVER = re.compile(r"[\s\-" + _DASHES + r":,;/|()\[\]]+$|^[\s\-" + _DASHES +
 Section = dict[str, Any]
 
 
-def _frontmatter(text: str) -> dict[str, str]:
+def frontmatter(text: str) -> dict[str, str]:
     lines = text.lstrip("﻿").splitlines()
     if not lines or lines[0].strip() != "---":
         return {}
@@ -81,7 +84,7 @@ def _frontmatter(text: str) -> dict[str, str]:
     return {}  # never closed: no fields
 
 
-def _title(text: str, fallback: str) -> str:
+def title(text: str, fallback: str) -> str:
     for line in text.splitlines():
         found = _HEADING.match(line)
         if found and len(found[1]) == 1:
@@ -159,7 +162,7 @@ def deadlines(text: str, today: date) -> Section:
     }
 
 
-def _stem(relative: str) -> str:
+def stem(relative: str) -> str:
     name = relative.rsplit("/", 1)[-1]
     return name[:-3] if name.casefold().endswith(".md") else name
 
@@ -172,6 +175,10 @@ def _websites_off() -> Section:
     return {"state": "off"}
 
 
+def _review_off(_: date) -> Section:
+    return {"state": "off"}
+
+
 @dataclass(frozen=True, slots=True)
 class BriefReaders:
     jobs: Callable[[], Section]
@@ -179,6 +186,7 @@ class BriefReaders:
     projects: Callable[[], Section]
     deadlines: Callable[[date], Section] = _deadlines_off
     websites: Callable[[], Section] = _websites_off
+    review: Callable[[date], Section] = _review_off
 
 
 def jobs_section(source: JobsSource) -> Section:
@@ -231,7 +239,7 @@ def inbox_section(
         "count": len(waiting),
         "suggested": sum(path in with_folder for path in waiting),
         "more": len(listed) > MAX_INBOX_READ,
-        "notes": [clean_text(_stem(path), 120) for path in waiting[:MAX_INBOX_NAMES]],
+        "notes": [clean_text(stem(path), 120) for path in waiting[:MAX_INBOX_NAMES]],
     }
 
 
@@ -251,13 +259,13 @@ def projects_section(reader: VaultReader) -> Section:
         note = reader.read(vault, path)
         if note is None:
             continue
-        status = _frontmatter(note.text).get("status", "").casefold()
+        status = frontmatter(note.text).get("status", "").casefold()
         if status in FINISHED:
             continue
         items.append(
             {
                 "note": path,
-                "name": _title(note.text, clean_text(_stem(path), 120)),
+                "name": title(note.text, clean_text(stem(path), 120)),
                 "status": clean_text(status, 40) or None,
                 "next": next_item(note.text),
             }
@@ -280,6 +288,7 @@ def readers(
     vault: VaultReader,
     suggested: Callable[[], frozenset[str]] = _none_suggested,
     websites: Callable[[], Section] = _websites_off,
+    review: Callable[[date], Section] = _review_off,
 ) -> BriefReaders:
     return BriefReaders(
         jobs=lambda: jobs_section(jobs),
@@ -287,4 +296,5 @@ def readers(
         projects=lambda: projects_section(vault),
         deadlines=lambda today: deadlines_section(vault, today),
         websites=websites,
+        review=review,
     )

@@ -560,6 +560,12 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   network or a metadata address. Adding a site needs a PC passkey over a challenge naming it;
   the relay never forwards the Websites routes, so a phone can't change the list. The timer
   skips its checks during an emergency stop.
+- The weekly project review (ADR-0040) is one R0 `projects.review` card approved on the PC. It
+  reads only commit subjects from the last 7 days through offline git (no hooks, shell or
+  network), never the working folder or a file, and leaves out subjects that look like a key.
+  Only the local `gemma3:4b` reads them, fenced as data and held to a schema; a cloud model is
+  never used. Saving is an ordinary `obsidian.create_note` card that never overwrites. The brief
+  shows only each project's name and commit count.
 
 ## 14. Supply chain and development
 
