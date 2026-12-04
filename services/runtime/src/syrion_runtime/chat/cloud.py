@@ -72,8 +72,11 @@ class CloudChat:
         usage: CloudUsageLedger,
         clock: Callable[[], float] = time.time,
         enabled: Callable[[str], bool] | None = None,
+        *,
+        agent: str = AGENT,
     ) -> None:
         self._gateway = gateway
+        self._agent = agent  # the agent that proposes and runs the card: chat, or research
         self._engine = engine
         self._usage = usage
         self._clock = clock
@@ -153,7 +156,7 @@ class CloudChat:
         if not (attached or searched) and classification == "PRIVATE":
             risks += " You have not marked it as containing nothing private."
         proposal = OperationProposal(
-            agent_id=AGENT,
+            agent_id=self._agent,
             tool=TOOL,
             target=f"{spec.provider}/{spec.name}",
             params=params,
@@ -182,7 +185,7 @@ class CloudChat:
         nothing is recorded here: the gateway has audited the refusal), or the error that ended
         the request after consumption, usually the router's LLMError.
         """
-        run = self._gateway.execute_stream(pending.approval_id, pending.operation_hash, AGENT)
+        run = self._gateway.execute_stream(pending.approval_id, pending.operation_hash, self._agent)
         consumed = False
         outcome, code = "stopped", None
         usage: dict[str, Any] = {}
@@ -234,7 +237,7 @@ class CloudChat:
                 connection,
                 ts=int(self._clock()),
                 type="cloud.transmitted",
-                actor=f"agent:{AGENT}",
+                actor=f"agent:{self._agent}",
                 approval_id=pending.approval_id,
                 operation_hash=pending.operation_hash,
                 data=data,

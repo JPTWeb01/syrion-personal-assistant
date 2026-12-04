@@ -26,6 +26,7 @@ from syrion_runtime.api import developer as developer_api
 from syrion_runtime.api import jobs as jobs_api
 from syrion_runtime.api import notes as notes_api
 from syrion_runtime.api import relay as relay_api
+from syrion_runtime.api import research as research_api
 from syrion_runtime.api import search as search_api
 from syrion_runtime.api import sources as sources_api
 from syrion_runtime.api import stop as stop_api
@@ -59,6 +60,7 @@ from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor
 from syrion_runtime.relay_client.jobs import RemoteJobs
 from syrion_runtime.relay_client.pairing import PairingService
 from syrion_runtime.relay_client.policy import RelayPolicy
+from syrion_runtime.research_agent import ResearchAgent
 from syrion_runtime.search.indexer import VaultReader
 from syrion_runtime.search.jobs import JobsSource
 from syrion_runtime.search.service import create_chat_search
@@ -225,6 +227,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.search_activity = search.activity
         if settings.search_worker:
             search.indexer.start()
+        # A question answered from your own data by the local model; the cloud gets only the
+        # question after its own card, and saving is a passkey note card (ADR-0048).
+        app.state.research_agent = ResearchAgent(
+            app.state.gateway,
+            vaults,
+            vault_reader,
+            CloudChat(
+                app.state.gateway,
+                engine,
+                app.state.cloud_usage,
+                enabled=provider_on,
+                agent="research",
+            ),
+            stopped=lambda: app.state.stops.status() is not None,
+        )
+        app.state.research_agent.attach(
+            app.state.local_ai.router, search.retriever, search.activity
+        )
         # The morning brief, read under its own switches and built on the first open each day
         # (ADR-0036). LangSmith tracing, which comes with LangGraph, is forced off first.
         force_tracing_off()
@@ -353,6 +373,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     websites_api.install(app)
     developer_api.install(app)
     tasks_api.install(app)
+    research_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

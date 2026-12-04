@@ -75,6 +75,7 @@ from syrion_runtime.llm.errors import LLMError
 from syrion_runtime.notes_agent import InboxSort, NotesAgent
 from syrion_runtime.project_refresh import DraftRefused
 from syrion_runtime.sources import Sources
+from syrion_runtime.tools.cloud import CloudRefused
 from syrion_runtime.tools.job_finder import JobRefused
 from syrion_runtime.tools.notes import (
     MAX_EDITS,
@@ -102,6 +103,7 @@ REFUSALS = (
     DraftRefused,
     LLMError,
     GatewayError,
+    CloudRefused,
 )
 MAX_FRAME_CHARS = 4 * WRITE_CHARS  # a write's text, with room for JSON escapes
 ENDED = frozenset({ApprovalStatus.DENIED, ApprovalStatus.EXPIRED, ApprovalStatus.CANCELLED})
@@ -432,6 +434,8 @@ class CardConnection:
             await self._send({"type": "error", "code": "busy"})  # decide the card first
             return True
         try:
+            if await self._handled(frame):
+                return True
             proposed = await asyncio.to_thread(self._propose, frame)
         except REFUSALS as error:
             await self._refused(error)
@@ -479,6 +483,10 @@ class CardConnection:
 
     async def _after(self, card: PendingApproval, result: dict[str, Any]) -> None:
         """What follows a card's result on this page, if anything."""
+
+    async def _handled(self, frame: Any) -> bool:
+        """Answer a frame that needs no card (a research question); False to propose one."""
+        return False
 
     def _parse(self, value: object) -> BaseModel:
         raise NotImplementedError

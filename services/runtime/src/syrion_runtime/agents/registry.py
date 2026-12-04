@@ -106,6 +106,15 @@ AGENTS: tuple[AgentSpec, ...] = (
         frozenset({PRODUCTIVITY_READ_TASKS, EDIT_TOOL}),
     ),
     AgentSpec(
+        "research",
+        "Research",
+        "Answers a question from your own notes and chats with the local model, citing them; "
+        "sends only the question to a cloud model after you approve it, and saves an answer as "
+        "a note in 04_Resources/Research after you approve that on this PC",
+        frozenset({CLOUD_CHAT, CREATE_TOOL}),
+        reads=("Chat search switches",),
+    ),
+    AgentSpec(
         "brief",
         "Morning brief",
         "Puts together your day: new job matches, notes waiting in the phone inbox, each "

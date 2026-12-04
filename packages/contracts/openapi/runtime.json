@@ -3737,6 +3737,164 @@
         "title": "RepoStatusItem",
         "type": "object"
       },
+      "ResearchAnswer": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "asked_at": {
+            "title": "Asked At",
+            "type": "integer"
+          },
+          "cloud": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchCloud"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fallback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "question",
+          "asked_at",
+          "answer",
+          "sources",
+          "note",
+          "fallback",
+          "cloud"
+        ],
+        "title": "ResearchAnswer",
+        "type": "object"
+      },
+      "ResearchCloud": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "text",
+          "code"
+        ],
+        "title": "ResearchCloud",
+        "type": "object"
+      },
+      "ResearchSource": {
+        "properties": {
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "source",
+          "path",
+          "heading",
+          "excerpt"
+        ],
+        "title": "ResearchSource",
+        "type": "object"
+      },
+      "ResearchStatusResponse": {
+        "properties": {
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "search": {
+            "title": "Search",
+            "type": "boolean"
+          },
+          "vault": {
+            "title": "Vault",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "vault",
+          "search",
+          "last"
+        ],
+        "title": "ResearchStatusResponse",
+        "type": "object"
+      },
       "ResumeOptionsResponse": {
         "properties": {
           "challenge": {
@@ -8080,6 +8238,84 @@
           }
         },
         "summary": "Get Site"
+      }
+    },
+    "/api/research": {
+      "get": {
+        "operationId": "getResearchStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Research Status"
       }
     },
     "/api/search": {

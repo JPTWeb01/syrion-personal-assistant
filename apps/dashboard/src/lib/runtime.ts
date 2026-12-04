@@ -59,6 +59,9 @@ export type TasksStatus = Schemas["TasksStatusResponse"];
 export type TasksList = Schemas["TasksList"];
 export type TaskNote = Schemas["TaskNote"];
 export type TaskItem = Schemas["TaskItem"];
+export type ResearchStatus = Schemas["ResearchStatusResponse"];
+export type ResearchAnswer = Schemas["ResearchAnswer"];
+export type ResearchSource = Schemas["ResearchSource"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -164,6 +167,7 @@ const localApi = {
   careerStatus: () => request<CareerStatus>("GET", "/api/career"),
   developerStatus: () => request<DeveloperStatus>("GET", "/api/developer"),
   tasksStatus: () => request<TasksStatus>("GET", "/api/tasks"),
+  researchStatus: () => request<ResearchStatus>("GET", "/api/research"),
   sources: () => request<Source[]>("GET", "/api/sources"),
   disableSource: (name: string) =>
     request<void>("POST", `/api/sources/${encodeURIComponent(name)}/disable`),
@@ -262,6 +266,12 @@ export function developerSocketUrl(): string {
 export function tasksSocketUrl(): string {
   const base = RUNTIME_URL || window.location.origin;
   return `${base.replace(/^http/, "ws")}/api/tasks/ws`;
+}
+
+/** The Research page's WebSocket (ADR-0048): on this PC only, never through the relay. */
+export function researchSocketUrl(): string {
+  const base = RUNTIME_URL || window.location.origin;
+  return `${base.replace(/^http/, "ws")}/api/research/ws`;
 }
 
 export type ChatSocket = { readonly readyState: number; send(text: string): void; close(): void };

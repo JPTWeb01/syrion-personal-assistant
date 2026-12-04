@@ -616,6 +616,14 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   the agent builds the edits from the note as read and checks them in memory, and the edit tool
   backs the note up and applies them only if its hash is unchanged. The relay has no message for
   either, so only this PC can read or change tasks.
+- The Research agent (ADR-0048) is allowed only `cloud.chat` (R2) and `obsidian.create_note`
+  (R1). Asking reads only what the owner's Chat search switches allow for this PC, re-checked as
+  read and audited without the question, and only the local model reads the passages, fenced as
+  data. The cloud card carries the question alone, as a new conversation, PRIVATE unless the owner
+  ticks otherwise, so a model that trains on free-tier requests, secrets, limits and caps are
+  refused as in Chat. Saving takes no text from the page; the agent writes the note, with source
+  headings but never passages, into an existing `04_Resources/Research`. The relay has no message
+  for it.
 
 ## 14. Supply chain and development
 
