@@ -437,3 +437,40 @@ test("Applications without the folder says so", async ({ page }) => {
     "no 02_Areas/Career/Applications folder",
   );
 });
+
+const STUDY = {
+  state: "ok",
+  code: null,
+  week: "2026-W49",
+  planned: true,
+  remind: false,
+  topics: ["Kubernetes", "GraphQL"],
+};
+
+test("Study this week shows topic names only, and links to the plan", async ({ page }) => {
+  await signedIn(page);
+  await page.route("**/api/brief", (route) => route.fulfill({ json: { ...BRIEF, study: STUDY } }));
+  await page.goto("/");
+  const section = page.getByRole("region", { name: "Study this week" });
+  await expect(section.getByRole("listitem")).toHaveText(["Kubernetes", "GraphQL"]);
+  await expect(section.getByRole("link", { name: "on the Applications page" })).toHaveAttribute(
+    "href",
+    "/applications/",
+  );
+  await expect(page.getByRole("region", { name: /plan your study/ })).toHaveCount(0);
+  await noAxeViolations(page);
+});
+
+test("on Monday before a plan, Home reminds the owner to plan", async ({ page }) => {
+  await signedIn(page);
+  const monday = { ...STUDY, planned: false, remind: true, topics: [] };
+  await page.route("**/api/brief", (route) => route.fulfill({ json: { ...BRIEF, study: monday } }));
+  await page.goto("/");
+  const reminder = page.getByRole("region", { name: "It's Monday: plan your study" });
+  await expect(reminder).toBeVisible();
+  await expect(reminder.getByRole("link", { name: "on the Applications page" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Study this week" })).toContainText(
+    "No plan yet this week.",
+  );
+  await noAxeViolations(page);
+});

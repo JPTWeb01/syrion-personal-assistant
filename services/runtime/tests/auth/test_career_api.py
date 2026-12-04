@@ -62,6 +62,10 @@ def test_status_before_a_load(api: TestClient, device: SoftAuthenticator, vault:
         "follow_up_days": 14,
         "applications": None,
         "more": False,
+        "jobs": False,
+        "study_folder": "02_Areas/Career/Study",
+        "study_folder_ready": False,
+        "plan": None,
     }
 
 
@@ -149,3 +153,79 @@ def test_bad_frames(api: TestClient, device: SoftAuthenticator, vault: Path) -> 
         assert ws.receive_json()["code"] == "not_loaded"
         ws.send_json({"type": "edit", "path": "x.md", "edits": []})
         assert ws.receive_json() == {"type": "error", "code": "invalid_frame"}
+
+
+def test_plan_a_week_of_study_and_save_it(
+    api: TestClient, device: SoftAuthenticator, vault: Path, tmp_path: Path
+) -> None:
+    import json
+
+    from syrion_runtime.tools.job_finder import JobFinderStore
+    from tests.tools.jobfinder_support import JobFinderRepo, match
+
+    from .test_notes_api import _FakeRouter
+
+    state = api.app.state  # type: ignore[attr-defined]
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        ws.send_json({"type": "plan"})
+        assert ws.receive_json()["code"] == "no_repo"
+    found = date.today().isoformat()
+    repo = JobFinderRepo(Path(os.path.realpath(tmp_path)) / "jobs")
+    repo.push(
+        [
+            match("a", company="Initech", gaps=["No Kubernetes"], found=found),
+            match("b", gaps=["kubernetes", "Go"], found=found),
+        ]
+    )
+    clone = repo.make_clone()
+    repo.use_https_origin()
+    store: JobFinderStore = state.jobfinder
+    store.set(clone)
+    content = json.dumps(
+        {
+            "topics": [
+                {"name": "Kubernetes", "why": "Asked a lot.", "lines": [2, 3], "steps": ["kind"]}
+            ]
+        }
+    )
+    router = _FakeRouter(state.local_ai.router.registry, content)
+    state.career_agent.attach_router(router)
+    assert api.get("/api/career").json()["jobs"] is True
+
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        ws.send_json({"type": "save_plan"})
+        assert ws.receive_json()["code"] == "no_plan"
+        card = _card(ws, {"type": "plan"})
+        assert card["approval"]["tool"] == "career.read_gaps"
+        assert router.calls == 0  # nothing reaches the model before the read is approved
+        _approve(api, device, card)
+        result = ws.receive_json()
+        assert result["type"] == "result"
+        assert result["result"] == {"since": result["result"]["since"], "matches": 2, "recent": 2}
+        assert ws.receive_json() == {"type": "planning"}
+        planned = ws.receive_json()
+        assert planned["type"] == "plan"
+        study = planned["plan"]
+        assert (study["by"], study["considered"]) == ("model", 2)
+        assert study["topics"] == [
+            {"name": "Kubernetes", "matches": 2, "why": "Asked a lot.", "steps": ["kind"]}
+        ]
+        assert "Initech" not in json.dumps(planned)
+
+        ws.send_json({"type": "save_plan"})
+        refused = ws.receive_json()
+        assert (refused["code"], refused["detail"]) == (
+            "no_study_folder",
+            "create the 02_Areas/Career/Study folder first",
+        )
+        (vault / "02_Areas" / "Career" / "Study").mkdir()
+        card = _card(ws, {"type": "save_plan"})
+        assert card["approval"]["tool"] == "obsidian.create_note"
+        _approve(api, device, card)
+        assert ws.receive_json()["type"] == "result"
+
+    status = api.get("/api/career").json()
+    assert status["study_folder_ready"] is True
+    assert status["plan"]["topics"][0]["name"] == "Kubernetes"
+    week = status["plan"]["week"]
+    assert (vault / "02_Areas" / "Career" / "Study" / f"{week}.md").is_file()

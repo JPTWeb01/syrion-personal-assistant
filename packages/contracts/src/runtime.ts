@@ -1394,6 +1394,7 @@ export interface components {
             jobs: components["schemas"]["BriefJobs"];
             projects: components["schemas"]["BriefProjects"];
             review?: components["schemas"]["BriefReview"] | null;
+            study?: components["schemas"]["BriefStudy"] | null;
             websites?: components["schemas"]["BriefWebsites"] | null;
         };
         /**
@@ -1438,6 +1439,36 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * BriefStudy
+         * @description This week's study plan (ADR-0042): topic names only, read again on every open.
+         */
+        BriefStudy: {
+            /** Code */
+            code?: string | null;
+            /**
+             * Planned
+             * @default false
+             */
+            planned: boolean;
+            /**
+             * Remind
+             * @default false
+             */
+            remind: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "off" | "unavailable" | "error";
+            /**
+             * Topics
+             * @default []
+             */
+            topics: string[];
+            /** Week */
+            week?: string | null;
+        };
         /** BriefSwitchResponse */
         BriefSwitchResponse: {
             /** Description */
@@ -1450,7 +1481,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "jobs" | "inbox" | "projects" | "deadlines" | "websites" | "review" | "applications" | "phone";
+            name: "jobs" | "inbox" | "projects" | "deadlines" | "websites" | "review" | "applications" | "study" | "phone";
             /** On */
             on: boolean;
             /** Until */
@@ -1531,10 +1562,26 @@ export interface components {
             folder_ready: boolean;
             /** Follow Up Days */
             follow_up_days: number;
+            /**
+             * Jobs
+             * @default false
+             */
+            jobs: boolean;
             /** More */
             more: boolean;
+            plan?: components["schemas"]["StudyPlanResponse"] | null;
             /** Statuses */
             statuses: ("applied" | "interview" | "offer" | "rejected" | "withdrawn")[];
+            /**
+             * Study Folder
+             * @default 02_Areas/Career/Study
+             */
+            study_folder: string;
+            /**
+             * Study Folder Ready
+             * @default false
+             */
+            study_folder_ready: boolean;
             /** Vault */
             vault: boolean;
         };
@@ -2179,6 +2226,45 @@ export interface components {
             stop_id: string | null;
             /** Stopped */
             stopped: boolean;
+        };
+        /** StudyPlanResponse */
+        StudyPlanResponse: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "model" | "list" | "empty";
+            /** Considered */
+            considered: number;
+            /** Day */
+            day: string;
+            /** Fallback */
+            fallback: string | null;
+            /** Guides */
+            guides: string[];
+            /** Left Out */
+            left_out: number;
+            /** Model */
+            model: string;
+            /** Recent */
+            recent: number;
+            /** Since */
+            since: string;
+            /** Topics */
+            topics: components["schemas"]["StudyTopicResponse"][];
+            /** Week */
+            week: string;
+        };
+        /** StudyTopicResponse */
+        StudyTopicResponse: {
+            /** Matches */
+            matches: number;
+            /** Name */
+            name: string;
+            /** Steps */
+            steps: string[];
+            /** Why */
+            why: string;
         };
         /** SwitchResponse */
         SwitchResponse: {

@@ -77,6 +77,7 @@ from syrion_runtime.tools.paths import PathPolicy
 from syrion_runtime.tools.project_repo import ProjectsStore, project_tools
 from syrion_runtime.tools.project_review import review_tools
 from syrion_runtime.tools.roots import RootStore
+from syrion_runtime.tools.study_gaps import study_tools
 from syrion_runtime.tools.vault import VaultStore
 from syrion_runtime.websites.service import WebsiteService
 
@@ -154,6 +155,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     *project_tools(projects, sources),
                     *review_tools(projects, sources, vault_reader),
                     *career_tools(vaults, vault_reader),
+                    *study_tools(jobfinder, sources),
                 ]
             ),
             verifier=verifier,
@@ -162,12 +164,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.notes_agent = NotesAgent(app.state.gateway, vaults, backups, projects)
         app.state.jobs_agent = JobsAgent(app.state.gateway, jobfinder)
         # Job applications as notes, written only after a passkey on this PC (ADR-0041).
-        app.state.career_agent = CareerAgent(app.state.gateway, vaults, vault_reader, backups)
+        app.state.career_agent = CareerAgent(
+            app.state.gateway, vaults, vault_reader, backups, jobfinder
+        )
         # The hardware monitor, the resource guard and the router (ADR-0019). The router sends to
         # the cloud only what the gateway has just consumed for cloud.chat.
         app.state.local_ai = create_local_ai(settings, engine, cloud_gate=cloud.gate)
         # Project notes are drafted by the local model only (ADR-0035).
         app.state.notes_agent.attach_router(app.state.local_ai.router)
+        # The weekly study plan is written by the local model only (ADR-0042).
+        app.state.career_agent.attach_router(app.state.local_ai.router)
         # Every cloud send is counted against the model's limits first (ADR-0023).
         app.state.cloud_usage = CloudUsageLedger(engine, app.state.local_ai.router.registry)
         cloud.attach(
@@ -214,6 +220,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 websites.summary,
                 app.state.notes_agent.review_brief,
                 lambda today: applications_section(vault_reader, today),
+                app.state.career_agent.plan_brief,
             ),
             stopped=stopped,
         )

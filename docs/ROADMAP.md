@@ -250,7 +250,11 @@ jobs. Split in two (2026-12-01):
     Applications page lists them with their status and a "Follow up?" tag after 14 days, a status
     change is an edit card with a backup, all approved on the PC; an "Applications" brief section
     with counts only
-  - [ ] 8b-2: skill gaps turned into a weekly study plan
+  - [x] 8b-2 ([ADR-0042](decisions/0042-study-plan.md)): skill gaps turned into a weekly study
+    plan: one PC-only read of the week's best 30 matches' gaps (no job names), grouped into up to
+    5 topics with small steps by the local model (counted tech names if it can't), saved as a new
+    note in `02_Areas/Career/Study`; a "Study this week" brief section with topic names only and a
+    Monday reminder
   - [ ] 8b-3: an interview prep page from Job Finder's research, the project notes and the study
     guides
   - [ ] 8b-4: an approved `workflow_dispatch` to start a fresh Job Finder run

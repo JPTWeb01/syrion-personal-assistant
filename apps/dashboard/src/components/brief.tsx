@@ -1,7 +1,7 @@
 "use client";
 
 import { startAuthentication } from "@simplewebauthn/browser";
-import { AlertTriangle, CalendarRange, ExternalLink, RefreshCw } from "lucide-react";
+import { AlertTriangle, CalendarRange, ExternalLink, GraduationCap, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -28,6 +28,7 @@ type Websites = NonNullable<Brief["websites"]>;
 type WebsiteItem = Websites["items"][number];
 type Review = NonNullable<Brief["review"]>;
 type Applications = NonNullable<Brief["applications"]>;
+type Study = NonNullable<Brief["study"]>;
 
 /** Where to sort the inbox (ADR-0038): the suggestions themselves stay on the PC's Notes page. */
 function SortLine({ suggested, remote }: { suggested: number; remote: boolean }) {
@@ -65,6 +66,69 @@ function reviewOf(brief: Brief): Review | undefined {
 /** Absent from an older PC's brief: show no section. */
 function applicationsOf(brief: Brief): Applications | undefined {
   return brief.applications ?? undefined;
+}
+
+/** Absent from an older PC's brief: show no section. */
+function studyOf(brief: Brief): Study | undefined {
+  return brief.study ?? undefined;
+}
+
+function StudyLink({ remote }: { remote: boolean }) {
+  if (remote) return <>on the PC&apos;s Applications page</>;
+  return (
+    <Link href="/applications/" className="text-primary underline underline-offset-4">
+      on the Applications page
+    </Link>
+  );
+}
+
+/** "Study this week" (ADR-0042): topic names only; the steps and the gaps stay on the PC. */
+function StudySection({ study, remote }: { study: Study; remote: boolean }) {
+  return (
+    <section aria-labelledby="brief-study" className="space-y-2">
+      <h3 id="brief-study" className="text-sm font-semibold">
+        Study this week
+      </h3>
+      {study.state !== "ok" ? (
+        <Quiet state={study.state} code={study.code} remote={remote} />
+      ) : !study.planned ? (
+        <p className="text-sm text-muted-foreground">
+          No plan yet this week. Make one <StudyLink remote={remote} />.
+        </p>
+      ) : study.topics.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No gaps to plan from this week.</p>
+      ) : (
+        <>
+          <ul className="list-disc space-y-0.5 pl-5 text-sm">
+            {study.topics.map((topic) => (
+              <li key={topic} className="break-words">
+                {topic}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            From this week&apos;s plan ({study.week}). The steps are <StudyLink remote={remote} />.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The Monday reminder to plan the week's study (ADR-0042), until it is done. */
+function StudyReminder({ remote }: { remote: boolean }) {
+  return (
+    <section aria-labelledby="study-reminder" className="rounded-lg border bg-muted p-4 text-sm">
+      <h2 id="study-reminder" className="flex items-center gap-2 font-semibold">
+        <GraduationCap aria-hidden="true" className="size-4" />
+        It&apos;s Monday: plan your study
+      </h2>
+      <p className="mt-1">
+        Turn this week&apos;s job gaps into a few topics. Press Plan this week{" "}
+        <StudyLink remote={remote} />.
+      </p>
+    </section>
+  );
 }
 
 const APPLICATION_STATUSES = ["applied", "interview", "offer", "rejected", "withdrawn"] as const;
@@ -322,6 +386,7 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
   const websites = websitesOf(brief);
   const review = reviewOf(brief);
   const applications = applicationsOf(brief);
+  const study = studyOf(brief);
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <section aria-labelledby="brief-jobs" className="space-y-2">
@@ -462,6 +527,7 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
       {websites && <WebsitesSection websites={websites} remote={remote} />}
       {review && <ReviewSection review={review} remote={remote} />}
       {applications && <ApplicationsSection applications={applications} remote={remote} />}
+      {study && <StudySection study={study} remote={remote} />}
     </div>
   );
 }
@@ -587,6 +653,9 @@ export function MorningBrief() {
       )}
       {brief && reviewOf(brief)?.state === "ok" && reviewOf(brief)?.remind && (
         <ReviewReminder remote={mode === "remote"} />
+      )}
+      {brief && studyOf(brief)?.state === "ok" && studyOf(brief)?.remind && (
+        <StudyReminder remote={mode === "remote"} />
       )}
       <Card className="space-y-3" aria-labelledby="brief-heading">
         <div className="flex flex-wrap items-center justify-between gap-2">

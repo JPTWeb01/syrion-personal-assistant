@@ -574,6 +574,13 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   `02_Areas/Career/Applications` only, a folder it never creates. Creates never overwrite, a
   logged job is refused, and an edit keeps a backup and is refused if the note changed. The brief
   shows only counts by status. Syrion never applies for a job or sends anything.
+- The study plan (ADR-0042) adds one tool to the Career agent, `career.read_gaps`: R0,
+  `local_only`, no fetch. It reads only the score, gap lines and tech stack of the week's best 30
+  eligible matches (never a company, title, letter or link, never `profile.json` or `seen.json`)
+  and leaves out lines that look like a key. Only the local model reads them, fenced as data;
+  Syrion counts how many matches asked for each topic itself and falls back to counted tech names,
+  never to another model. Saving is an ordinary create card that never overwrites, in a folder
+  Syrion never makes. The brief shows only topic names.
 
 ## 14. Supply chain and development
 

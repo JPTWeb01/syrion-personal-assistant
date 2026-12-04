@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import { NoteCard } from "@/components/notes";
 import { RequireSession } from "@/components/session";
+import { StudyPlanCard, type StudyPlan } from "@/components/study-plan";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -23,6 +24,7 @@ import {
 } from "@/lib/runtime";
 
 export const CAREER_FOLDER = "02_Areas/Career/Applications";
+const STUDY_FOLDER = "02_Areas/Career/Study";
 
 /** What the runtime sends on the career socket (see api/career.py). */
 type ServerFrame =
@@ -33,17 +35,33 @@ type ServerFrame =
       tool: "career.read_applications";
       result: { applications: Application[]; more: boolean };
     }
+  | {
+      type: "result";
+      approval_id: string;
+      tool: "career.read_gaps";
+      result: { since: string; matches: number; recent: number };
+    }
   | { type: "result"; approval_id: string; tool: "obsidian.create_note"; result: { path?: string } }
   | { type: "result"; approval_id: string; tool: "obsidian.edit_note"; result: { path?: string } }
+  | { type: "planning" }
+  | { type: "plan"; plan: StudyPlan }
   | { type: "ended"; approval_id: string; status: string }
   | { type: "refused"; code: string; detail: string; approval_id?: string }
   | { type: "error"; code: string };
 
 const REFUSALS: Record<string, string> = {
   no_vault: "No vault is set. On this PC run `syrion vault set C:\\Vault`, then restart.",
-  source_off: "The vault is switched off in Settings → Sources.",
+  source_off: "The vault or Job Finder is switched off in Settings → Sources.",
+  no_repo: "Job Finder isn't set up. On this PC run `uv run syrion jobs set PATH`, then restart.",
+  not_fetched:
+    "Job Finder's matches haven't been downloaded yet. Press Load matches on the Jobs page first.",
+  stale_plan: "The week changed since the card was made. Plan again.",
+  moved: "Job Finder's folder changed since the card was made. Plan again.",
+  no_plan: "Plan this week first, then save it.",
+  no_study_folder: `Your vault has no ${STUDY_FOLDER} folder. Create it in Obsidian (right-click the Career folder, New folder, name it Study), then press Save as note again. Syrion never makes folders.`,
   no_career_folder: `Your vault has no ${CAREER_FOLDER} folder. Create it in Obsidian (right-click the vault, New folder, name it 02_Areas/Career/Applications), then try again. Syrion never makes folders.`,
-  exists: "This application is already logged: a note with that company and role exists.",
+  exists:
+    "A note with that name exists: this application is already logged, or this week's plan is already saved.",
   already_logged: "This job is already logged.",
   invalid_params: "Fill in the company and the role (120 characters each at most).",
   invalid_date: "Pick the day you applied: today or up to a year ago, not in the future.",
@@ -72,6 +90,7 @@ const ENDED: Record<string, string> = {
 
 const HEADINGS: Record<string, string> = {
   "career.read_applications": "Read your applications?",
+  "career.read_gaps": "Read this week's job gaps for your study plan?",
   "obsidian.create_note": "Log this application?",
   "obsidian.edit_note": "Change this status?",
 };
@@ -100,14 +119,20 @@ function today(): string {
  * The career socket and its one waiting card. `onResult` gets each approved result; a refusal,
  * an ended card or a lost socket becomes `notice`.
  */
-function useCareerSocket(onResult: (frame: Extract<ServerFrame, { type: "result" }>) => void) {
+function useCareerSocket(
+  onResult: (frame: Extract<ServerFrame, { type: "result" }>) => void,
+  onPlan: (plan: StudyPlan) => void = () => {},
+) {
   const [card, setCard] = useState<Approval | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [planning, setPlanning] = useState(false);
   const socket = useRef<WebSocket | null>(null);
   const handler = useRef(onResult);
+  const planHandler = useRef(onPlan);
   useEffect(() => {
     handler.current = onResult;
-  }, [onResult]);
+    planHandler.current = onPlan;
+  }, [onResult, onPlan]);
 
   const onFrame = useCallback((frame: ServerFrame) => {
     switch (frame.type) {
@@ -118,12 +143,20 @@ function useCareerSocket(onResult: (frame: Extract<ServerFrame, { type: "result"
         setCard(null);
         handler.current(frame);
         return;
+      case "planning":
+        setPlanning(true);
+        return;
+      case "plan":
+        setPlanning(false);
+        planHandler.current(frame.plan);
+        return;
       case "ended":
         setCard(null);
         setNotice(ENDED[frame.status] ?? `The request ended (${frame.status}).`);
         return;
       case "refused":
         setCard(null);
+        setPlanning(false);
         setNotice(careerRefusal(frame.code, frame.detail));
         return;
       case "error":
@@ -150,6 +183,7 @@ function useCareerSocket(onResult: (frame: Extract<ServerFrame, { type: "result"
         if (socket.current === ws) socket.current = null;
         // The runtime cancels the waiting card when the socket closes.
         setCard(null);
+        setPlanning(false);
         reject(new Error("closed"));
       };
     });
@@ -171,7 +205,7 @@ function useCareerSocket(onResult: (frame: Extract<ServerFrame, { type: "result"
 
   const discard = useCallback(() => void send({ type: "cancel" }), [send]);
 
-  return { card, notice, setNotice, send, discard };
+  return { card, notice, setNotice, planning, send, discard };
 }
 
 function CareerCard({
@@ -358,24 +392,35 @@ function Tracker() {
   }, []);
   useEffect(reload, [reload]);
 
-  const { card, notice, setNotice, send, discard } = useCareerSocket((frame) => {
-    if (frame.tool === "career.read_applications") {
+  const { card, notice, setNotice, planning, send, discard } = useCareerSocket(
+    (frame) => {
+      if (frame.tool === "career.read_gaps") return; // the plan follows in its own frame
+      if (frame.tool === "career.read_applications") {
+        setDone(null);
+        setStatus((old) =>
+          old ? { ...old, applications: frame.result.applications, more: frame.result.more } : old,
+        );
+        return;
+      }
+      if (frame.tool === "obsidian.create_note") {
+        setCompany("");
+        setRole("");
+        setLink("");
+        setApplied(today());
+        setDone(
+          frame.result.path?.startsWith(STUDY_FOLDER)
+            ? "Saved. The study plan is a new note in your vault."
+            : "Logged. The note is in your vault.",
+        );
+      } else setDone("Status changed. A backup of the note was kept first.");
+      // The runtime updated its loaded list; show it.
+      reload();
+    },
+    (plan) => {
       setDone(null);
-      setStatus((old) =>
-        old ? { ...old, applications: frame.result.applications, more: frame.result.more } : old,
-      );
-      return;
-    }
-    if (frame.tool === "obsidian.create_note") {
-      setCompany("");
-      setRole("");
-      setLink("");
-      setApplied(today());
-      setDone("Logged. The note is in your vault.");
-    } else setDone("Status changed. A backup of the note was kept first.");
-    // The runtime updated its loaded list; show it.
-    reload();
-  });
+      setStatus((old) => (old ? { ...old, plan } : old));
+    },
+  );
 
   function onLog(event: FormEvent) {
     event.preventDefault();
@@ -464,6 +509,21 @@ function Tracker() {
           </>
         )}
       </section>
+
+      <StudyPlanCard
+        status={status}
+        plan={status.plan ?? null}
+        planning={planning}
+        busy={card !== null}
+        onPlan={() => {
+          setDone(null);
+          void send({ type: "plan" });
+        }}
+        onSave={() => {
+          setDone(null);
+          void send({ type: "save_plan" });
+        }}
+      />
 
       <Card className="space-y-3">
         <CardTitle className="text-lg">Log an application</CardTitle>

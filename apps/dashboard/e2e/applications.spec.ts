@@ -21,6 +21,32 @@ const STATUS = {
   follow_up_days: 14,
   applications: null,
   more: false,
+  jobs: true,
+  study_folder: "02_Areas/Career/Study",
+  study_folder_ready: false,
+  plan: null,
+};
+
+const PLAN = {
+  day: "2026-12-03",
+  week: "2026-W49",
+  since: "2026-11-27",
+  considered: 12,
+  recent: 12,
+  topics: [
+    {
+      name: "Kubernetes",
+      matches: 7,
+      why: "Most backend roles deploy with it.",
+      steps: ["Run a cluster with kind", "Deploy the Syrion runtime to it"],
+    },
+    { name: "GraphQL", matches: 3, why: "", steps: [] },
+  ],
+  guides: ["syrion"],
+  left_out: 0,
+  by: "model",
+  fallback: null,
+  model: "gemma3:4b",
 };
 
 const ITEMS = [
@@ -181,4 +207,80 @@ test("the form logs an application, and a duplicate is explained", async ({ page
   await expect(
     page.getByText("This application is already logged", { exact: false }),
   ).toBeVisible();
+});
+
+test("planning asks for approval, then shows the local model's topics", async ({ page }) => {
+  await signedIn(page);
+  let socket: WebSocketRoute | null = null;
+  const sent = await fakeSocket(page, (frame, ws) => {
+    socket = ws;
+    if (frame.type === "plan") ws.send(JSON.stringify(card("career.read_gaps", "g")));
+    if (frame.type === "save_plan")
+      ws.send(
+        JSON.stringify({ type: "refused", code: "no_study_folder", detail: "create it first" }),
+      );
+  });
+  await page.goto("/applications/");
+  const study = page.getByRole("region", { name: "Study plan" });
+  await expect(study.getByText("no company, title or link", { exact: false })).toBeVisible();
+  await study.getByRole("button", { name: "Plan this week" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Read this week's job gaps for your study plan?" }),
+  ).toBeVisible();
+  expect(sent).toEqual([{ type: "plan" }]);
+
+  // As if the card was just approved: counts only, then the plan.
+  const ws = socket as WebSocketRoute | null;
+  ws?.send(
+    JSON.stringify({
+      type: "result",
+      approval_id: "g".repeat(32),
+      tool: "career.read_gaps",
+      result: { since: "2026-11-27", matches: 12, recent: 12 },
+    }),
+  );
+  ws?.send(JSON.stringify({ type: "planning" }));
+  await expect(study.getByText("Planning with the local model", { exact: false })).toBeVisible();
+  ws?.send(JSON.stringify({ type: "plan", plan: PLAN }));
+  const topics = study.getByRole("list").first();
+  await expect(topics.getByText("Kubernetes", { exact: true })).toBeVisible();
+  await expect(topics.getByText("7 of 12 matches")).toBeVisible();
+  await expect(topics.getByText("Run a cluster with kind")).toBeVisible();
+  await expect(study.getByText("Written by gemma3:4b on this PC", { exact: false })).toBeVisible();
+  await expect(
+    study.getByText("Create the 02_Areas/Career/Study folder in Obsidian first", { exact: false }),
+  ).toBeVisible();
+
+  await study.getByRole("button", { name: "Save as note" }).click();
+  expect(sent.at(-1)).toEqual({ type: "save_plan" });
+  await expect(page.getByText("Syrion never makes folders", { exact: false })).toBeVisible();
+
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+});
+
+test("a plan without the local model says why, and Job Finder off hides the button", async ({
+  page,
+}) => {
+  await signedIn(page, {
+    ...STATUS,
+    plan: {
+      ...PLAN,
+      by: "list",
+      fallback: "unavailable",
+      topics: [{ name: "Kubernetes", matches: 7, why: "", steps: [] }],
+    },
+  });
+  await page.goto("/applications/");
+  const study = page.getByRole("region", { name: "Study plan" });
+  await expect(study.getByText("The local AI isn't running", { exact: false })).toBeVisible();
+  await expect(study.getByRole("button", { name: "Plan again" })).toBeVisible();
+
+  await page.unroute("**/api/career");
+  await page.route("**/api/career", (route) => route.fulfill({ json: { ...STATUS, jobs: false } }));
+  await page.reload();
+  await expect(study.getByRole("button", { name: /Plan/ })).toHaveCount(0);
+  await expect(study.getByRole("link", { name: "Jobs page" })).toHaveAttribute("href", "/jobs/");
 });

@@ -1046,6 +1046,16 @@
               }
             ]
           },
+          "study": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BriefStudy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "websites": {
             "anyOf": [
               {
@@ -1151,6 +1161,66 @@
         "title": "BriefReviewItem",
         "type": "object"
       },
+      "BriefStudy": {
+        "description": "This week's study plan (ADR-0042): topic names only, read again on every open.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "planned": {
+            "default": false,
+            "title": "Planned",
+            "type": "boolean"
+          },
+          "remind": {
+            "default": false,
+            "title": "Remind",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "off",
+              "unavailable",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "topics": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "BriefStudy",
+        "type": "object"
+      },
       "BriefSwitchResponse": {
         "properties": {
           "description": {
@@ -1174,6 +1244,7 @@
               "websites",
               "review",
               "applications",
+              "study",
               "phone"
             ],
             "title": "Name",
@@ -1379,9 +1450,24 @@
             "title": "Follow Up Days",
             "type": "integer"
           },
+          "jobs": {
+            "default": false,
+            "title": "Jobs",
+            "type": "boolean"
+          },
           "more": {
             "title": "More",
             "type": "boolean"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyPlanResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "statuses": {
             "items": {
@@ -1396,6 +1482,16 @@
             },
             "title": "Statuses",
             "type": "array"
+          },
+          "study_folder": {
+            "default": "02_Areas/Career/Study",
+            "title": "Study Folder",
+            "type": "string"
+          },
+          "study_folder_ready": {
+            "default": false,
+            "title": "Study Folder Ready",
+            "type": "boolean"
           },
           "vault": {
             "title": "Vault",
@@ -3374,6 +3470,118 @@
           "in_flight"
         ],
         "title": "StopStatusResponse",
+        "type": "object"
+      },
+      "StudyPlanResponse": {
+        "properties": {
+          "by": {
+            "enum": [
+              "model",
+              "list",
+              "empty"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "considered": {
+            "title": "Considered",
+            "type": "integer"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "fallback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback"
+          },
+          "guides": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Guides",
+            "type": "array"
+          },
+          "left_out": {
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "recent": {
+            "title": "Recent",
+            "type": "integer"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          },
+          "topics": {
+            "items": {
+              "$ref": "#/components/schemas/StudyTopicResponse"
+            },
+            "title": "Topics",
+            "type": "array"
+          },
+          "week": {
+            "title": "Week",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "week",
+          "since",
+          "considered",
+          "recent",
+          "topics",
+          "guides",
+          "left_out",
+          "by",
+          "fallback",
+          "model"
+        ],
+        "title": "StudyPlanResponse",
+        "type": "object"
+      },
+      "StudyTopicResponse": {
+        "properties": {
+          "matches": {
+            "title": "Matches",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "matches",
+          "why",
+          "steps"
+        ],
+        "title": "StudyTopicResponse",
         "type": "object"
       },
       "SwitchResponse": {

@@ -17,6 +17,8 @@
   The brief never reads a repository or asks a model itself.
 - ``applications``: how many application notes in ``02_Areas/Career/Applications`` are at each
   status, and how many to follow up (ADR-0041); counts only, read by ``tools/career.py``.
+- ``study``: the topic names of this week's study plan on the Applications page (ADR-0042), from
+  the career agent's memory, and on a Monday without one, a reminder to plan.
 
 Everything here is untrusted text (X3): cleaned and capped, shown as plain text and never given
 to a model.
@@ -185,6 +187,10 @@ def _applications_off(_: date) -> Section:
     return {"state": "off"}
 
 
+def _study_off(_: date) -> Section:
+    return {"state": "off"}
+
+
 @dataclass(frozen=True, slots=True)
 class BriefReaders:
     jobs: Callable[[], Section]
@@ -194,6 +200,7 @@ class BriefReaders:
     websites: Callable[[], Section] = _websites_off
     review: Callable[[date], Section] = _review_off
     applications: Callable[[date], Section] = _applications_off
+    study: Callable[[date], Section] = _study_off
 
 
 def jobs_section(source: JobsSource) -> Section:
@@ -297,6 +304,7 @@ def readers(
     websites: Callable[[], Section] = _websites_off,
     review: Callable[[date], Section] = _review_off,
     applications: Callable[[date], Section] = _applications_off,
+    study: Callable[[date], Section] = _study_off,
 ) -> BriefReaders:
     return BriefReaders(
         jobs=lambda: jobs_section(jobs),
@@ -306,4 +314,5 @@ def readers(
         websites=websites,
         review=review,
         applications=applications,
+        study=study,
     )

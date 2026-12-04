@@ -413,7 +413,7 @@ def test_the_registry_allows_the_career_agent_only_its_tools() -> None:
     registry = AgentRegistry()
     spec = registry.get(AGENT_ID)
     assert spec is not None
-    assert spec.tools == {TOOL, "obsidian.create_note", "obsidian.edit_note"}
+    assert spec.tools == {TOOL, "career.read_gaps", "obsidian.create_note", "obsidian.edit_note"}
     assert not registry.allows(AGENT_ID, "obsidian.move_note")
     assert not registry.allows(AGENT_ID, "cloud.chat")
 
