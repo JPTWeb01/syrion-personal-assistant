@@ -49,6 +49,9 @@ export type AgentTask = Schemas["TaskResponse"];
 export type Website = Schemas["WebsiteResponse"];
 export type WebsiteCheck = Schemas["WebsiteCheckResponse"];
 export type WebsiteEvery = Website["every"];
+export type CareerStatus = Schemas["CareerStatusResponse"];
+export type Application = Schemas["ApplicationResponse"];
+export type ApplicationStatus = CareerStatus["statuses"][number];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -151,6 +154,7 @@ const localApi = {
     request<void>("POST", `/api/relay/devices/${encodeURIComponent(id)}/revoke`),
   notesStatus: () => request<NotesStatus>("GET", "/api/notes"),
   jobsStatus: () => request<JobsStatus>("GET", "/api/jobs"),
+  careerStatus: () => request<CareerStatus>("GET", "/api/career"),
   sources: () => request<Source[]>("GET", "/api/sources"),
   disableSource: (name: string) =>
     request<void>("POST", `/api/sources/${encodeURIComponent(name)}/disable`),
@@ -231,6 +235,12 @@ export function notesSocketUrl(): string {
 export function jobsSocketUrl(): string {
   const base = RUNTIME_URL || window.location.origin;
   return `${base.replace(/^http/, "ws")}/api/jobs/ws`;
+}
+
+/** The Applications page's WebSocket (ADR-0041): on this PC only, never through the relay. */
+export function careerSocketUrl(): string {
+  const base = RUNTIME_URL || window.location.origin;
+  return `${base.replace(/^http/, "ws")}/api/career/ws`;
 }
 
 export type ChatSocket = { readonly readyState: number; send(text: string): void; close(): void };

@@ -12,7 +12,7 @@ with the state of each section, never its content.
 The Websites section (ADR-0039) is the exception to once a day: it is read again on every open,
 from Syrion's own record of the last checks, so a site that went down since the morning shows.
 So is "Projects this week" (ADR-0040), from the notes agent's memory, so a review run since the
-morning shows at once.
+morning shows at once, and "Applications" (ADR-0041), so a status changed since shows.
 """
 
 from __future__ import annotations
@@ -67,6 +67,7 @@ class BriefService:
         self._graph = build_graph(readers)
         self._websites = readers.websites
         self._review = readers.review
+        self._applications = readers.applications
         self._stopped = stopped
         self._clock = clock
         self._lock = threading.Lock()
@@ -113,11 +114,12 @@ class BriefService:
             return brief
 
     def _live(self, brief: dict[str, Any], allowed: dict[str, bool], today: date) -> dict[str, Any]:
-        """The kept brief with the Websites and "Projects this week" sections read again."""
+        """The kept brief with its live sections read again (see the module's docstring)."""
         live: dict[str, Any] = {}
         for name, read in (
             ("websites", self._websites),
             ("review", lambda: self._review(today)),
+            ("applications", lambda: self._applications(today)),
         ):
             if not allowed.get(name):
                 continue

@@ -233,6 +233,11 @@ def test_the_tool_runs_after_approval(gateway: PermissionGateway, code: Path) ->
     assert _by_name(result)["Syrion"]["commits"]
 
 
+def test_the_review_is_approved_on_the_pc_only(gateway: PermissionGateway) -> None:
+    # ADR-0040: a phone can't approve it; the relay refuses it as local_only.
+    assert gateway.local_only(TOOL)
+
+
 def test_the_tool_refuses_odd_requests(
     gateway: PermissionGateway, code: Path, sources: Sources
 ) -> None:

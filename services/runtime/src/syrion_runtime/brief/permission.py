@@ -7,7 +7,9 @@ allowed; every change is audited as ``brief.enabled``, ``brief.disabled`` or ``b
 ``jobs`` needs the Job Finder source on, ``inbox``, ``projects`` and ``deadlines`` the vault
 source. ``websites`` (ADR-0039) needs no source: it reads Syrion's own record of the last
 check of each ticked site. ``review`` (ADR-0040) needs the code source: it shows each project's
-name and commit count from this week's review on the Notes page, kept in memory. ``phone``
+name and commit count from this week's review on the Notes page, kept in memory.
+``applications`` (ADR-0041) needs the vault source: it counts the application notes in
+``02_Areas/Career/Applications`` by status, never naming a company or a role. ``phone``
 says whether the brief is shown on a paired phone too.
 """
 
@@ -17,8 +19,18 @@ from typing import ClassVar, Literal
 
 from syrion_runtime.search.permission import SearchSwitch, StandingPermission
 
-BriefName = Literal["jobs", "inbox", "projects", "deadlines", "websites", "review", "phone"]
-SECTIONS: tuple[str, ...] = ("jobs", "inbox", "projects", "deadlines", "websites", "review")
+BriefName = Literal[
+    "jobs", "inbox", "projects", "deadlines", "websites", "review", "applications", "phone"
+]
+SECTIONS: tuple[str, ...] = (
+    "jobs",
+    "inbox",
+    "projects",
+    "deadlines",
+    "websites",
+    "review",
+    "applications",
+)
 
 SWITCHES: dict[str, SearchSwitch] = {
     s.name: s
@@ -54,6 +66,11 @@ SWITCHES: dict[str, SearchSwitch] = {
             "The brief may show each project's name and commit count from this week's review",
         ),
         SearchSwitch(
+            "applications",
+            "Applications",
+            "The brief may count your application notes by status, never naming a company",
+        ),
+        SearchSwitch(
             "phone",
             "Also on my phone",
             "A paired phone may show the brief through the relay",
@@ -71,6 +88,7 @@ class BriefPermission(StandingPermission):
         "projects": "vault",
         "deadlines": "vault",
         "review": "code",
+        "applications": "vault",
     }
     ENABLE_TYPE = "syrion.brief.enable"
 

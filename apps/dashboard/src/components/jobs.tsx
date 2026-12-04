@@ -4,6 +4,7 @@ import { BriefcaseBusiness, Check, Copy, ExternalLink, RefreshCw } from "lucide-
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { LogFromMatch } from "@/components/applications";
 import { AskInChat } from "@/components/ask-in-chat";
 import { NoteCard } from "@/components/notes";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +23,7 @@ import {
 } from "@/lib/jobs";
 import { guideAttachment, matchAttachment, TOP_COUNT, topAttachment } from "@/lib/attachment";
 import { ApiError } from "@/lib/errors";
+import { useMode } from "@/lib/mode";
 import {
   describeError,
   openJobsSocket,
@@ -524,6 +526,8 @@ function Guides({ guides }: { guides: Guide[] }) {
 }
 
 function MatchCard({ match }: { match: Match }) {
+  // Logging an application is a vault write, approved on this PC only (ADR-0041).
+  const local = useMode() === "local";
   const facts = [
     match.location,
     match.remote ? "remote" : "",
@@ -561,8 +565,9 @@ function MatchCard({ match }: { match: Match }) {
             Open the posting
           </a>
         )}
-        <div>
+        <div className="flex flex-wrap items-start gap-2">
           <AskInChat attachment={() => matchAttachment(match)} />
+          {local && <LogFromMatch match={match} />}
         </div>
         {match.trimmed && (
           <p className="text-sm text-muted-foreground">

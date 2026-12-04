@@ -1,6 +1,7 @@
 import {
   Bot,
   BriefcaseBusiness,
+  ClipboardList,
   ChartColumn,
   Globe,
   House,
@@ -20,6 +21,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/chat/", label: "Chat", icon: MessageSquare, remote: true },
   { href: "/notes/", label: "Notes", icon: NotebookText },
   { href: "/jobs/", label: "Jobs", icon: BriefcaseBusiness, remote: true },
+  { href: "/applications/", label: "Applications", icon: ClipboardList },
   { href: "/agents/", label: "Agents", icon: Bot },
   { href: "/websites/", label: "Websites", icon: Globe },
   { href: "/approvals/", label: "Approvals", icon: ShieldCheck, remote: true },

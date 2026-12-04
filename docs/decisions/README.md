@@ -45,3 +45,4 @@ adding a new record that supersedes the old one, never by rewriting history.
 | [0038](0038-sorting-the-phone-inbox.md) | Sorting the phone inbox: one PC-only read card, folders suggested by the local model (word rules without it), then one move card per note | Accepted |
 | [0039](0039-website-check.md) | A read-only website check from the PC: https home pages only, public addresses only, sites added with a passkey, shown in the brief under its own switch | Accepted |
 | [0040](0040-weekly-project-review.md) | The weekly project review: one PC card reads only the last 7 days of commit subjects, the local model summarises, saved only on request, names and counts in the brief | Accepted |
+| [0041](0041-application-tracker.md) | The application tracker: a Career agent with no model logs "I applied" as a new note in 02_Areas/Career/Applications, status changes are edit cards with a backup, all on the PC, counts only in the brief | Accepted |

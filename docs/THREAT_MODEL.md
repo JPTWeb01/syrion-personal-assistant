@@ -86,13 +86,14 @@ Risk = likelihood × impact *after* mitigation (L/M/H).
 | **T-29** | A phone inbox note's text steers sorting: it injects instructions, gets a note moved somewhere it shouldn't go, or its text leaves the PC | X3 / TB3, TB7 | `obsidian.read_inbox` reads only `00_Inbox/Mobile`, skips RESTRICTED notes and is approved on the PC only; only the local `gemma3:4b` reads the notes, fenced as data, and its answer is held to a schema of listed folders, which never include `99_Restricted`, restricted, hidden, template or inbox folders; the page gets names, not text; every move is its own PC-only `obsidian.move_note` card that never overwrites (ADR-0038) | **L** |
 | **T-30** | The website check is turned into a request-maker (SSRF): a site added or redirected to point at the home network, a router or a metadata address, a phone or injected text changes the list, or a check signs in or sends data | X2, X3, X7 / TB2 | `https://` home pages by name only, no IP literals, paths or other ports; every resolved address must be public and the connected peer is checked again; no redirects followed; one `GET /` with no cookies or credentials, only the status line read; adding needs a PC passkey over a challenge naming the address; the relay never forwards the routes; skipped during an emergency stop (ADR-0039) | **L** |
 | **T-31** | A commit message steers the weekly review: it injects instructions, carries a pasted key to the page, a note or a phone, or the review reads files in the working folder | X3, X4 / TB3, TB7 | Only commit subjects of the last 7 days read through offline git, never the working folder; subjects matching a secret pattern left out; only the local `gemma3:4b` reads them, fenced as data, held to a schema, with key-like lines dropped; one PC-only R0 card; saving is a create card that never overwrites, with wiki links broken apart; the brief carries names and counts only (ADR-0040) | **L** |
+| **T-32** | The application tracker leaks or damages private job data: a page or phone writes a note it names, overwrites an application, sends company names off the PC or into the brief, or Syrion applies for a job | X1, X4 / TB3, TB7 | A Career agent with only three tools and no model; every card PC-only (socket checks session and origin, the relay never forwards it, the read tool is `local_only`); the page names a job or a loaded note, the agent builds the path and text; creates never overwrite and a logged job is refused; edits are two lines against the loaded version, with a backup first; never makes a folder; the brief carries counts only; nothing is ever submitted (ADR-0041) | **L** |
 
 ## 5. OWASP Top 10 for LLM Applications: coverage
 
 | Risk | Covered by |
 |---|---|
 | Prompt injection | T-07, T-08, T-22, T-26, T-29 |
-| Sensitive information disclosure | T-01, T-13, T-14 |
+| Sensitive information disclosure | T-01, T-13, T-14, T-32 |
 | Supply chain | T-16 |
 | Data and model poisoning | T-16, T-17 |
 | Improper output handling | T-08, T-09, tool parameter validation |

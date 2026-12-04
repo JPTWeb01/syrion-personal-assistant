@@ -400,3 +400,40 @@ test("on Monday before a review, Home reminds the owner to review", async ({ pag
   );
   await noAxeViolations(page);
 });
+
+const APPLICATIONS = {
+  state: "ok",
+  code: null,
+  total: 5,
+  statuses: { applied: 3, interview: 1, offer: 0, rejected: 1, withdrawn: 0, other: 0 },
+  follow_up: 2,
+  more: false,
+};
+
+test("Applications shows counts by status only, and links to the page", async ({ page }) => {
+  await signedIn(page);
+  await page.route("**/api/brief", (route) =>
+    route.fulfill({ json: { ...BRIEF, applications: APPLICATIONS } }),
+  );
+  await page.goto("/");
+  const section = page.getByRole("region", { name: "Applications" });
+  await expect(section).toContainText("5 applications: 3 applied, 1 interview, 1 rejected");
+  await expect(section).toContainText("2 have been at applied for 14 days or more.");
+  await expect(section.getByRole("link", { name: /Applications page/ })).toHaveAttribute(
+    "href",
+    "/applications/",
+  );
+  await noAxeViolations(page);
+});
+
+test("Applications without the folder says so", async ({ page }) => {
+  await signedIn(page);
+  const missing = { ...APPLICATIONS, state: "unavailable", code: "no_folder", total: 0 };
+  await page.route("**/api/brief", (route) =>
+    route.fulfill({ json: { ...BRIEF, applications: missing } }),
+  );
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Applications" })).toContainText(
+    "no 02_Areas/Career/Applications folder",
+  );
+});

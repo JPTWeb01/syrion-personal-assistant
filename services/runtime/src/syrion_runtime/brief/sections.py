@@ -15,6 +15,8 @@
 - ``review``: each project's name and commit count from this week's review on the Notes page
   (ADR-0040), from the notes agent's memory, and on a Monday without one, a reminder to run it.
   The brief never reads a repository or asks a model itself.
+- ``applications``: how many application notes in ``02_Areas/Career/Applications`` are at each
+  status, and how many to follow up (ADR-0041); counts only, read by ``tools/career.py``.
 
 Everything here is untrusted text (X3): cleaned and capped, shown as plain text and never given
 to a model.
@@ -179,6 +181,10 @@ def _review_off(_: date) -> Section:
     return {"state": "off"}
 
 
+def _applications_off(_: date) -> Section:
+    return {"state": "off"}
+
+
 @dataclass(frozen=True, slots=True)
 class BriefReaders:
     jobs: Callable[[], Section]
@@ -187,6 +193,7 @@ class BriefReaders:
     deadlines: Callable[[date], Section] = _deadlines_off
     websites: Callable[[], Section] = _websites_off
     review: Callable[[date], Section] = _review_off
+    applications: Callable[[date], Section] = _applications_off
 
 
 def jobs_section(source: JobsSource) -> Section:
@@ -289,6 +296,7 @@ def readers(
     suggested: Callable[[], frozenset[str]] = _none_suggested,
     websites: Callable[[], Section] = _websites_off,
     review: Callable[[date], Section] = _review_off,
+    applications: Callable[[date], Section] = _applications_off,
 ) -> BriefReaders:
     return BriefReaders(
         jobs=lambda: jobs_section(jobs),
@@ -297,4 +305,5 @@ def readers(
         deadlines=lambda today: deadlines_section(vault, today),
         websites=websites,
         review=review,
+        applications=applications,
     )

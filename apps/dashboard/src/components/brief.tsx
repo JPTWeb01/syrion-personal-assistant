@@ -27,6 +27,7 @@ type Deadline = Brief["deadlines"]["items"][number];
 type Websites = NonNullable<Brief["websites"]>;
 type WebsiteItem = Websites["items"][number];
 type Review = NonNullable<Brief["review"]>;
+type Applications = NonNullable<Brief["applications"]>;
 
 /** Where to sort the inbox (ADR-0038): the suggestions themselves stay on the PC's Notes page. */
 function SortLine({ suggested, remote }: { suggested: number; remote: boolean }) {
@@ -59,6 +60,66 @@ function websitesOf(brief: Brief): Websites | undefined {
 /** Absent from an older PC's brief: show no section. */
 function reviewOf(brief: Brief): Review | undefined {
   return brief.review ?? undefined;
+}
+
+/** Absent from an older PC's brief: show no section. */
+function applicationsOf(brief: Brief): Applications | undefined {
+  return brief.applications ?? undefined;
+}
+
+const APPLICATION_STATUSES = ["applied", "interview", "offer", "rejected", "withdrawn"] as const;
+
+/** "Applications" (ADR-0041): counts by status only, never a company or a role. */
+function ApplicationsSection({
+  applications,
+  remote,
+}: {
+  applications: Applications;
+  remote: boolean;
+}) {
+  const { statuses } = applications;
+  const shown = APPLICATION_STATUSES.filter((status) => statuses[status] > 0);
+  return (
+    <section aria-labelledby="brief-applications" className="space-y-2">
+      <h3 id="brief-applications" className="text-sm font-semibold">
+        Applications
+      </h3>
+      {applications.state !== "ok" ? (
+        applications.code === "no_folder" ? (
+          <p className="text-sm text-muted-foreground">
+            There&apos;s no 02_Areas/Career/Applications folder in your vault yet.
+          </p>
+        ) : (
+          <Quiet state={applications.state} code={applications.code} remote={remote} />
+        )
+      ) : applications.total === 0 ? (
+        <p className="text-sm text-muted-foreground">No applications logged yet.</p>
+      ) : (
+        <>
+          <p className="text-sm">
+            {count(applications.total, "application", "applications")}
+            {applications.more && " or more"}
+            {shown.length > 0 && `: ${shown.map((s) => `${statuses[s]} ${s}`).join(", ")}`}
+          </p>
+          {applications.follow_up > 0 && (
+            <p className="text-sm">
+              <Badge tone="warning">Follow up?</Badge>{" "}
+              {count(applications.follow_up, "has", "have")} been at applied for 14 days or more.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {remote ? (
+              "See them on the PC's Applications page."
+            ) : (
+              <Link href="/applications/" className="text-primary underline underline-offset-4">
+                See them on the Applications page
+              </Link>
+            )}
+          </p>
+        </>
+      )}
+    </section>
+  );
 }
 
 function ReviewLink({ remote }: { remote: boolean }) {
@@ -260,6 +321,7 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
   const deadlines = deadlinesOf(brief);
   const websites = websitesOf(brief);
   const review = reviewOf(brief);
+  const applications = applicationsOf(brief);
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <section aria-labelledby="brief-jobs" className="space-y-2">
@@ -399,6 +461,7 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
 
       {websites && <WebsitesSection websites={websites} remote={remote} />}
       {review && <ReviewSection review={review} remote={remote} />}
+      {applications && <ApplicationsSection applications={applications} remote={remote} />}
     </div>
   );
 }
