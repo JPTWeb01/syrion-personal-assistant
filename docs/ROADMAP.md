@@ -255,8 +255,10 @@ jobs. Split in two (2026-12-01):
     5 topics with small steps by the local model (counted tech names if it can't), saved as a new
     note in `02_Areas/Career/Study`; a "Study this week" brief section with topic names only and a
     Monday reminder
-  - [ ] 8b-3: an interview prep page from Job Finder's research, the project notes and the study
-    guides
+  - [x] 8b-3 ([ADR-0043](decisions/0043-interview-prep.md)): an interview prep page: "Prepare"
+    on an interview logged from Job Finder reads that match's research in one PC-only card, lists
+    the project notes, guide sections and study topics naming its tech stack (matched by Syrion,
+    no model), and saves it as a new note in `02_Areas/Career/Interviews`; nothing in the brief
   - [ ] 8b-4: an approved `workflow_dispatch` to start a fresh Job Finder run
 
 **Exit:** Job Finder is unchanged and still works on its own; adapter tests pass.

@@ -25,6 +25,9 @@ const STATUS = {
   study_folder: "02_Areas/Career/Study",
   study_folder_ready: false,
   plan: null,
+  prep_folder: "02_Areas/Career/Interviews",
+  prep_folder_ready: false,
+  prep: null,
 };
 
 const PLAN = {
@@ -283,4 +286,127 @@ test("a plan without the local model says why, and Job Finder off hides the butt
   await page.reload();
   await expect(study.getByRole("button", { name: /Plan/ })).toHaveCount(0);
   await expect(study.getByRole("link", { name: "Jobs page" })).toHaveAttribute("href", "/jobs/");
+});
+
+const INTERVIEW = {
+  path: `${FOLDER}/Initech - Backend Developer.md`,
+  company: "Initech",
+  role: "Backend Developer",
+  status: "interview",
+  applied: "2026-11-20",
+  updated: "2026-12-02",
+  link: "https://jobs.example/a",
+  job_id: "a",
+  follow_up: false,
+};
+
+const PREP = {
+  path: INTERVIEW.path,
+  company: "Initech",
+  role: "Backend Developer",
+  day: "2026-12-03",
+  committed: "2026-12-03T08:00:00Z",
+  job: {
+    id: "a",
+    title: "Backend Developer",
+    company: "Initech",
+    location: "Ottawa",
+    url: "https://jobs.example/a",
+    score: 82,
+    company_summary: "Makes TPS reports.",
+    facts: [{ fact: "Founded 1999", source: "https://initech.example" }],
+    tech_stack: ["FastAPI", "Kubernetes"],
+    why: [],
+    gaps: ["No Kubernetes"],
+    questions: [{ type: "technical", question: "Why FastAPI?", talking_points: ["Speed"] }],
+    ask_them: ["How big is the team?"],
+  },
+  vault: true,
+  projects: [
+    {
+      note: "03_Projects/Syrion.md",
+      name: "Syrion",
+      status: null,
+      next: "Ship 8b-3",
+      techs: ["FastAPI"],
+    },
+  ],
+  guides: [{ project: "syrion", sections: ["FastAPI basics"] }],
+  study: ["Kubernetes"],
+};
+
+test("Prepare on an interview from Job Finder shows its prep, and saving explains the folder", async ({
+  page,
+}) => {
+  await signedIn(page);
+  let socket: WebSocketRoute | null = null;
+  const sent = await fakeSocket(page, (frame, ws) => {
+    socket = ws;
+    if (frame.type === "read") ws.send(JSON.stringify(card("career.read_applications", "r")));
+    if (frame.type === "prep") ws.send(JSON.stringify(card("career.read_prep", "p")));
+    if (frame.type === "save_prep")
+      ws.send(
+        JSON.stringify({ type: "refused", code: "no_interview_folder", detail: "create it" }),
+      );
+  });
+  await page.goto("/applications/");
+  await page.getByRole("button", { name: "Load your applications" }).click();
+  const ws = () => socket as WebSocketRoute | null;
+  await expect(page.getByRole("heading", { name: "Read your applications?" })).toBeVisible();
+  ws()?.send(
+    JSON.stringify({
+      type: "result",
+      approval_id: "r".repeat(32),
+      tool: "career.read_applications",
+      result: { applications: [INTERVIEW, ...ITEMS], more: false },
+    }),
+  );
+  const list = page.getByRole("region", { name: "Your applications" });
+  await expect(list.getByText("Backend Developer at Initech")).toBeVisible();
+  // Only an interview logged from Job Finder has research to prepare from.
+  const prepare = list.getByRole("button", { name: /Prepare for the interview/ });
+  await expect(prepare).toHaveCount(1);
+  await prepare.click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Read Job Finder's research and your project notes for this interview?",
+    }),
+  ).toBeVisible();
+  expect(sent.at(-1)).toEqual({ type: "prep", path: INTERVIEW.path });
+
+  // As if the card was just approved: the job id, then the prep.
+  ws()?.send(
+    JSON.stringify({
+      type: "result",
+      approval_id: "p".repeat(32),
+      tool: "career.read_prep",
+      result: { job_id: "a" },
+    }),
+  );
+  ws()?.send(JSON.stringify({ type: "prep", prep: PREP }));
+  const prep = page.getByRole("region", { name: /Interview prep/ });
+  await expect(prep.getByText("Makes TPS reports.")).toBeVisible();
+  await expect(prep.getByText("Why FastAPI?", { exact: false })).toBeVisible();
+  await expect(prep.getByText("How big is the team?")).toBeVisible();
+  await expect(prep.getByText("Syrion", { exact: true })).toBeVisible();
+  await expect(prep.getByText("Guide syrion: FastAPI basics")).toBeVisible();
+  await expect(prep.getByText("This week's study plan: Kubernetes")).toBeVisible();
+  await expect(prep.getByRole("link", { name: "Open the posting" })).toHaveAttribute(
+    "rel",
+    /noopener/,
+  );
+  await expect(
+    prep.getByText("Create the 02_Areas/Career/Interviews folder in Obsidian first", {
+      exact: false,
+    }),
+  ).toBeVisible();
+
+  await prep.getByRole("button", { name: "Save as note" }).click();
+  expect(sent.at(-1)).toEqual({ type: "save_prep" });
+  await expect(page.getByText("name it Interviews", { exact: false })).toBeVisible();
+
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
 });

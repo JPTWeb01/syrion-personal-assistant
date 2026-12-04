@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from syrion_runtime.tools.career import TOOL as CAREER_READ
 from syrion_runtime.tools.cloud import TOOL as CLOUD_CHAT
+from syrion_runtime.tools.interview_prep import TOOL as CAREER_PREP
 from syrion_runtime.tools.job_finder import TOOL as JOBFINDER_READ
 from syrion_runtime.tools.notes import (
     CREATE_TOOL,
@@ -77,8 +78,9 @@ AGENTS: tuple[AgentSpec, ...] = (
         "Career",
         "Tracks your job applications as notes in 02_Areas/Career/Applications: logs one you "
         "applied to and changes its status after you approve it on this PC, and plans a week of "
-        "study from Job Finder's gaps with the local model only. Never applies",
-        frozenset({CAREER_READ, CAREER_GAPS, CREATE_TOOL, EDIT_TOOL}),
+        "study from Job Finder's gaps with the local model only, and gathers an interview's prep "
+        "from Job Finder's research and your project notes. Never applies",
+        frozenset({CAREER_READ, CAREER_GAPS, CAREER_PREP, CREATE_TOOL, EDIT_TOOL}),
     ),
     AgentSpec(
         "brief",

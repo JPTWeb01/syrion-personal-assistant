@@ -7,7 +7,10 @@ propose these things, and its registry entry allows no other tool:
 - a new application note there (``obsidian.create_note``), from a Job Finder match or the form,
 - a status change on one of them (``obsidian.edit_note``, with a backup first),
 - reading the gaps in this week's Job Finder matches for a study plan (``career.read_gaps``,
-  ADR-0042), and saving that plan as a new note in ``02_Areas/Career/Study``.
+  ADR-0042), and saving that plan as a new note in ``02_Areas/Career/Study``,
+- reading one Job Finder match's research, the project notes and the study guides that touch its
+  tech stack for an interview prep page (``career.read_prep``, ADR-0043), and saving that page as
+  a new note in ``02_Areas/Career/Interviews``.
 
 Every card is approved with a passkey on this PC. The page never sends a path to write, a note's
 text or an edit: it names the job or the note, and the agent builds the rest itself. Only the
@@ -51,6 +54,14 @@ from syrion_runtime.tools.career import (
     parse_application,
     status_edits,
 )
+from syrion_runtime.tools.interview_prep import (
+    PREP_FOLDER,
+    Prep,
+    prep_note,
+    prep_path,
+    study_topics,
+)
+from syrion_runtime.tools.interview_prep import TOOL as PREP_TOOL
 from syrion_runtime.tools.job_finder import JobFinderStore, JobRefused
 from syrion_runtime.tools.note_backups import KEEP, NoteBackups
 from syrion_runtime.tools.notes import CREATE_TOOL, EDIT_TOOL, check_create
@@ -92,6 +103,9 @@ class CareerAgent:
         self._kept: Applications | None = None
         self._router: DraftRouter | None = None
         self._plan: StudyPlan | None = None
+        self._prep: Prep | None = None
+        # The application each waiting prep card is for.
+        self._preps: dict[str, Application] = {}
         # What each waiting write card changes in the kept list once it has run.
         self._writes: dict[str, Callable[[dict[str, Any]], None]] = {}
 
@@ -402,6 +416,87 @@ class CareerAgent:
             ),
         )
 
+    # -- the interview prep page (ADR-0043) -----------------------------------------------------
+
+    def propose_prep(self, path: str) -> PendingApproval:
+        """Read one interview's Job Finder research, matching project notes and guides."""
+        application = self._find(path)
+        if not application.job_id:
+            raise CareerRefused("no_research", "only a job logged from Job Finder has research")
+        if application.status != "interview":
+            raise CareerRefused("not_interview", "prepare once the status is interview")
+        repo = self._jobfinder.get() if self._jobfinder is not None else None
+        if repo is None:
+            raise JobRefused("no_repo", "run `syrion jobs set PATH` at the PC")
+        name = " - ".join(p for p in (application.company, application.role) if p)
+        pending = self._gateway.propose(
+            OperationProposal(
+                agent_id=AGENT_ID,
+                tool=PREP_TOOL,
+                target=repo,
+                params={"job_id": application.job_id},
+                scope=f"Prepare for your interview: {name}",
+                data_read=(
+                    "That one match in Job Finder's matches as last downloaded (no new "
+                    "download): its research, interview questions, gaps and tech stack; the "
+                    "titles of the study guide sections that mention that stack; and the name, "
+                    "status and Next item of the notes in 03_Projects that mention it. RESTRICTED "
+                    "notes are skipped. Never profile.json, seen.json or the clone's files."
+                ),
+                data_written_or_sent="Nothing is written. No model is used; nothing leaves the PC.",
+                destination=DESTINATION,
+                expected_result="An interview prep page on the Applications page",
+                risks=(
+                    "None: nothing is changed. Job Finder's research was written by its models "
+                    "from the web, so check the facts." + PC_ONLY
+                ),
+            )
+        )
+        with self._lock:
+            self._preps[pending.approval_id] = application
+        return pending
+
+    def _keep_prep(self, application: Application, result: dict[str, Any]) -> Prep:
+        study = self.last_plan()
+        topics = [t.name for t in study.topics] if study is not None else []
+        prep = Prep(
+            path=application.path,
+            company=application.company,
+            role=application.role,
+            day=self._today(),
+            read=result,
+            study=study_topics(topics, result.get("job", {}).get("tech_stack", [])),
+        )
+        with self._lock:
+            self._prep = prep
+        return prep
+
+    def last_prep(self) -> Prep | None:
+        """The last prep page, kept until another one or a restart."""
+        with self._lock:
+            return self._prep
+
+    def propose_prep_note(self) -> PendingApproval:
+        """Save the prep page as a new note in 02_Areas/Career/Interviews; never overwrites."""
+        prep = self.last_prep()
+        if prep is None:
+            raise CareerRefused("no_prep", "prepare for an interview first")
+        vault = self._vault()
+        if not os.path.isdir(self._absolute(vault, PREP_FOLDER)):
+            raise CareerRefused("no_interview_folder", f"create the {PREP_FOLDER} folder first")
+        relative = prep_path(prep)
+        return self._propose_note(
+            vault,
+            relative,
+            prep_note(prep),
+            scope=f"Save your interview prep: a new note {relative}",
+            expected=f"New interview prep note {relative}",
+            risks=(
+                "None beyond the new note. It is refused if a prep note for that job is already "
+                "there, so nothing is overwritten." + PC_ONLY
+            ),
+        )
+
     # -- running cards --------------------------------------------------------------------------
 
     def status(self, pending: PendingApproval) -> tuple[ApprovalStatus, datetime] | None:
@@ -411,9 +506,12 @@ class CareerAgent:
     def execute(self, pending: PendingApproval) -> dict[str, Any]:
         with self._lock:
             written = self._writes.pop(pending.approval_id, None)
+            application = self._preps.pop(pending.approval_id, None)
         result = self._gateway.execute(pending.approval_id, pending.operation_hash, AGENT_ID)
         if pending.operation.tool == TOOL:
             return self._remember(result)
+        if application is not None and pending.operation.tool == PREP_TOOL:
+            self._keep_prep(application, result)
         if written is not None:
             written(result)
         return result
@@ -421,6 +519,7 @@ class CareerAgent:
     def cancel(self, pending: PendingApproval, reason: str, *, actor: str) -> None:
         with self._lock:
             self._writes.pop(pending.approval_id, None)
+            self._preps.pop(pending.approval_id, None)
         self._gateway.cancel(pending.approval_id, reason, actor=actor)
 
     def _remember(self, result: dict[str, Any]) -> dict[str, Any]:

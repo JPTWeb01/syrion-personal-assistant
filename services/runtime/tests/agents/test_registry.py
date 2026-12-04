@@ -35,6 +35,7 @@ from tests.gateway.support import FakeClock, FakeVerifier, evidence_for, make_pr
 RUNTIME_TOOLS = (
     "career.read_applications",
     "career.read_gaps",
+    "career.read_prep",
     "cloud.chat",
     "files.list",
     "files.read",
