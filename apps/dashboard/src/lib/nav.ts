@@ -12,6 +12,7 @@ import {
   ScrollText,
   Search,
   Settings,
+  TrendingUp,
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
@@ -27,6 +28,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/applications/", label: "Applications", icon: ClipboardList },
   { href: "/tasks/", label: "Tasks", icon: ListTodo },
   { href: "/research/", label: "Research", icon: Search },
+  { href: "/insights/", label: "Insights", icon: TrendingUp },
   { href: "/agents/", label: "Agents", icon: Bot },
   { href: "/developer/", label: "Developer", icon: Code },
   { href: "/websites/", label: "Websites", icon: Globe },
