@@ -115,6 +115,12 @@ function ReposSection({ repos, remote }: { repos: Repos; remote: boolean }) {
         <p className="text-sm text-muted-foreground">
           Not checked today. Check them <DeveloperLink remote={remote} />.
         </p>
+      ) : repos.total === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Today&apos;s check found no repository it could read. A project note needs a{" "}
+          <code>repo:</code> line naming a git folder in your projects folder. See why{" "}
+          <DeveloperLink remote={remote} />.
+        </p>
       ) : repos.items.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           All {count(repos.total, "repository is", "repositories are")} clear.

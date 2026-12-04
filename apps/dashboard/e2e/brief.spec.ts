@@ -523,4 +523,14 @@ test("Repos before today's check, and with all clear, say so", async ({ page }) 
   repos = { ...REPOS, items: [] };
   await page.reload();
   await expect(section).toContainText("All 3 repositories are clear.");
+  // A check that found no repository to read never says "All 0 repositories are clear".
+  repos = { ...REPOS, total: 0, items: [] };
+  await page.reload();
+  await expect(section).toContainText("Today's check found no repository it could read.");
+  await expect(section).not.toContainText("All 0");
+  await expect(section.getByRole("link", { name: "on the Developer page" })).toHaveAttribute(
+    "href",
+    "/developer/",
+  );
+  await noAxeViolations(page);
 });
