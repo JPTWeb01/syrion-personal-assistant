@@ -2458,6 +2458,10 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "github_key": {
+            "title": "Github Key",
+            "type": "boolean"
+          },
           "repo": {
             "anyOf": [
               {
@@ -2472,7 +2476,8 @@
         },
         "required": [
           "repo",
-          "enabled"
+          "enabled",
+          "github_key"
         ],
         "title": "JobsStatusResponse",
         "type": "object"

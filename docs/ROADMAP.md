@@ -262,7 +262,9 @@ jobs. Split in two (2026-12-01):
   - [x] 8b-3b ([ADR-0044](decisions/0044-hand-logged-interview-prep.md)): "Prepare" on an
     interview logged by hand asks for its tech stack and shows the matching projects and study
     topics in one PC-only card, saved the same way with empty question sections
-  - [ ] 8b-4: an approved `workflow_dispatch` to start a fresh Job Finder run
+  - [x] 8b-4 ([ADR-0045](decisions/0045-start-job-finder-run.md)): "Start a fresh run" on the
+    Jobs page starts Job Finder's `daily.yml` on GitHub after a passkey, on the PC only, with a
+    fine-grained token, no double starts and at most 3 in 24 hours
 
 **Exit:** Job Finder is unchanged and still works on its own; adapter tests pass.
 

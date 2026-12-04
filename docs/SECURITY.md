@@ -476,6 +476,10 @@ most restrictive applicable class wins.
   Credential Manager generic credential (`Syrion/groq`, `Syrion/gemini`) for the Windows account
   that runs it, read with a hidden prompt. In memory a key never shows in `repr`, logs or
   pickles. The runtime reads no API key from environment variables or `.env`.
+- **Built (Phase 8b-4, ADR-0045):** `syrion keys set|remove github` stores the owner's
+  fine-grained GitHub token (`Syrion/github`) the same way: the job-finder repository only, only
+  "Actions: Read and write", with an expiry. It is read only into the `Authorization` header of
+  requests to api.github.com.
 - **Built (Phase 5b, ADR-0025):** the relay device token (`Syrion/relay-token`, set by
   `syrion relay setup`, which prints only its SHA-256) and each paired device's envelope keys
   (`Syrion/relay-device-<id>`) live in Credential Manager, never in the database.
@@ -592,6 +596,11 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   of at most 60 characters, refused if one looks like a key or password. It reads the project
   notes as above and, only when Job Finder is set and on, the study guides through a read that
   never opens a match, `profile.json` or `seen.json`.
+- Starting a fresh Job Finder run (ADR-0045) adds `jobfinder.run`: R2, irreversible,
+  `local_only`, no params. The repository comes from the clone's `https://github.com/OWNER/REPO`
+  origin; `daily.yml` and `main` are fixed and no inputs are passed. It contacts only
+  api.github.com (no environment proxy, no redirects), refuses while a run is queued or running
+  and after 3 starts in 24 hours, and shows only short codes, never GitHub's text or the token.
 
 ## 14. Supply chain and development
 

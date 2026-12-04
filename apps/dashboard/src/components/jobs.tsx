@@ -1,6 +1,6 @@
 "use client";
 
-import { BriefcaseBusiness, Check, Copy, ExternalLink, RefreshCw } from "lucide-react";
+import { BriefcaseBusiness, Check, Copy, ExternalLink, Play, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -38,11 +38,21 @@ import {
 type ServerFrame =
   | { type: "approval_needed"; approval: Approval }
   | { type: "result"; approval_id: string; tool: "jobfinder.read"; result: JobsResult }
+  | { type: "result"; approval_id: string; tool: "jobfinder.run"; result: RunStarted }
   /** Only from the phone's relay socket: approved, and `loaded` of `pages` have arrived. */
   | { type: "progress"; loaded: number; pages: number | null }
   | { type: "ended"; approval_id: string; status: string }
   | { type: "refused"; code: string; detail: string }
   | { type: "error"; code: string };
+
+/** A fresh Job Finder run started on GitHub (ADR-0045). */
+type RunStarted = {
+  started: true;
+  repo: string;
+  workflow: string;
+  branch: string;
+  runs_url: string;
+};
 
 const OLD_RUNTIME =
   "Syrion on your PC is older than this page and doesn't know about Jobs yet. Restart Syrion on the PC, then reload this page.";
@@ -72,12 +82,43 @@ const REFUSALS: Record<string, string> = {
   unreachable: "Couldn't reach your PC. Is it online?",
   unknown_type: OLD_RUNTIME,
   unavailable: OLD_RUNTIME,
+  no_github_key:
+    "No GitHub token is set. On your PC run `uv run syrion keys set github`, then restart the runtime.",
+  not_github:
+    "Job Finder's clone doesn't point at GitHub (its origin must be https://github.com/OWNER/REPO).",
+  run_limit: "Syrion already started 3 runs in the last 24 hours. Try again later.",
+  run_going: "A Job Finder run is already queued or running on GitHub. Nothing new was started.",
+  github_key_rejected:
+    "GitHub refused the token. It may have expired: make a new one and run `uv run syrion keys set github`.",
+  github_forbidden:
+    "GitHub didn't allow it. Check the token has Actions: Read and write for the job-finder repository.",
+  github_not_found:
+    "GitHub couldn't find the repository or its daily.yml workflow, or the token can't see it.",
+  github_refused:
+    "GitHub wouldn't start the workflow. Is it switched on in the repository's Actions?",
+  github_error: "GitHub answered with an error. Nothing was started. Try again later.",
+  github_timeout: "GitHub didn't answer in time. Check on GitHub before trying again.",
+  github_offline: "Couldn't reach GitHub. Is this PC online?",
 };
 
-const ENDED: Record<string, string> = {
-  denied: "The request was denied. Nothing was read.",
-  expired: "The request expired. Nothing was read.",
-  cancelled: "The request was discarded. Nothing was read.",
+type CardKind = "read" | "run";
+
+const ENDED: Record<CardKind, Record<string, string>> = {
+  read: {
+    denied: "The request was denied. Nothing was read.",
+    expired: "The request expired. Nothing was read.",
+    cancelled: "The request was discarded. Nothing was read.",
+  },
+  run: {
+    denied: "The request was denied. No run was started.",
+    expired: "The request expired. No run was started.",
+    cancelled: "The request was discarded. No run was started.",
+  },
+};
+
+const HEADINGS: Record<CardKind, string> = {
+  read: "Read Job Finder's matches?",
+  run: "Start a fresh Job Finder run on GitHub?",
 };
 
 const PAGE = 25;
@@ -117,6 +158,12 @@ export function Jobs() {
   const [card, setCard] = useState<Approval | null>(null);
   /** Approved and on its way; `pages` is null until the read is done and the pages are known. */
   const [loading, setLoading] = useState<{ loaded: number; pages: number | null } | null>(null);
+  /** Which card was asked for last: a read, or a fresh run on GitHub (ADR-0045). */
+  const [kind, setKind] = useState<CardKind>("read");
+  const kindRef = useRef<CardKind>("read");
+  const [starting, setStarting] = useState(false);
+  const [started, setStarted] = useState<RunStarted | null>(null);
+  const local = useMode() === "local";
   const last = useLastJobs();
   const socket = useRef<ChatSocket | null>(null);
 
@@ -139,16 +186,20 @@ export function Jobs() {
       case "result":
         setCard(null);
         setLoading(null);
-        rememberJobs(frame.result);
+        setStarting(false);
+        if (frame.tool === "jobfinder.run") setStarted(frame.result);
+        else rememberJobs(frame.result);
         return;
       case "ended":
         setCard(null);
         setLoading(null);
-        setNotice(ENDED[frame.status] ?? `The request ended (${frame.status}).`);
+        setStarting(false);
+        setNotice(ENDED[kindRef.current][frame.status] ?? `The request ended (${frame.status}).`);
         return;
       case "refused":
         setCard(null);
         setLoading(null);
+        setStarting(false);
         setNotice(refusal(frame.code, frame.detail));
         return;
       case "error":
@@ -174,6 +225,7 @@ export function Jobs() {
           if (socket.current === ws) socket.current = null;
           setCard(null); // the runtime cancels a waiting card when the socket closes
           setLoading(null);
+          setStarting(false);
           reject(new Error("closed"));
         },
       });
@@ -185,6 +237,11 @@ export function Jobs() {
 
   async function send(frame: Record<string, unknown>) {
     setNotice(null);
+    if (frame.type === "read" || frame.type === "run") {
+      kindRef.current = frame.type;
+      setKind(frame.type);
+      if (frame.type === "run") setStarted(null);
+    }
     try {
       (await connect()).send(JSON.stringify(frame));
     } catch {
@@ -218,14 +275,40 @@ export function Jobs() {
             <Badge tone="warning">switched off in Settings → Sources</Badge>
           )}
         </p>
-        <Button
-          onClick={() => void send({ type: "read" })}
-          disabled={card !== null || loading !== null || !status.enabled}
-        >
-          <RefreshCw aria-hidden="true" />
-          {last ? "Load again" : "Load today's matches"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {local && (
+            <Button
+              variant="outline"
+              onClick={() => void send({ type: "run" })}
+              disabled={
+                card !== null ||
+                loading !== null ||
+                starting ||
+                !status.enabled ||
+                !status.github_key
+              }
+            >
+              <Play aria-hidden="true" />
+              Start a fresh run
+            </Button>
+          )}
+          <Button
+            onClick={() => void send({ type: "read" })}
+            disabled={card !== null || loading !== null || starting || !status.enabled}
+          >
+            <RefreshCw aria-hidden="true" />
+            {last ? "Load again" : "Load today's matches"}
+          </Button>
+        </div>
       </div>
+
+      {local && !status.github_key && (
+        <p className="text-sm text-muted-foreground">
+          To start a fresh Job Finder run from here, make a GitHub token for the job-finder
+          repository with only Actions: Read and write, then on your PC run{" "}
+          <code>uv run syrion keys set github</code> and restart the runtime.
+        </p>
+      )}
 
       {notice && (
         <p role="status" className="text-sm">
@@ -236,15 +319,24 @@ export function Jobs() {
       {card && (
         <NoteCard
           approval={card}
-          heading="Read Job Finder's matches?"
+          heading={HEADINGS[kind]}
           onDiscard={() => void send({ type: "cancel" })}
           onError={setNotice}
           onApproved={() => {
             setCard(null);
-            setLoading({ loaded: 0, pages: null });
+            if (kind === "run") setStarting(true);
+            else setLoading({ loaded: 0, pages: null });
           }}
         />
       )}
+
+      {starting && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Asking GitHub to start the run…
+        </p>
+      )}
+
+      {started && <RunStartedCard run={started} />}
 
       {loading && <Loading {...loading} />}
 
@@ -260,6 +352,30 @@ export function Jobs() {
         )
       )}
     </div>
+  );
+}
+
+/** A run started on GitHub: where to watch it, and what to do when it ends (ADR-0045). */
+function RunStartedCard({ run }: { run: RunStarted }) {
+  return (
+    <Card className="space-y-2" role="region" aria-label="Run started">
+      <CardTitle>Job Finder run started</CardTitle>
+      <CardDescription>
+        GitHub is running {run.workflow} for {run.repo}. It usually takes 10 to 30 minutes. When it
+        has finished, press Load again to see the new matches.
+      </CardDescription>
+      {run.runs_url.startsWith("https://github.com/") && (
+        <a
+          href={run.runs_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonVariants({ variant: "outline" })}
+        >
+          <ExternalLink aria-hidden="true" />
+          Watch it on GitHub
+        </a>
+      )}
+    </Card>
   );
 }
 

@@ -266,9 +266,11 @@ proposes `jobfinder.read` (R0). Once approved, it fetches GitHub's `main` into t
 never changed; if the fetch fails it reads the last copy fetched and says why. The page shows the
 morning brief (also on Home, from memory) and every match. Since 8a-1b a paired phone does the same
 through the relay: it asks for the card with sealed `jobs.*` requests, approves it with its own
-passkey, and takes the matches in pages that each fit one sealed message. Later the adapter reads `reports/` (8a-2)
-and can trigger its GitHub workflow (`workflow_dispatch`) as an
-approved operation. Job Finder's own agents run in GitHub Actions outside Syrion's gateway; that
+passkey, and takes the matches in pages that each fit one sealed message. Later the adapter reads `reports/` (8a-2).
+Since 8b-4 (ADR-0045) "Start a fresh run" on the PC proposes `jobfinder.run` (R2): once approved it
+asks api.github.com, with the owner's fine-grained token from Credential Manager, to dispatch the
+fixed `daily.yml` on `main` for the clone's GitHub origin, unless a run is going or 3 were started
+in the last 24 hours. Job Finder's own agents run in GitHub Actions outside Syrion's gateway; that
 boundary is documented, not hidden. Syrion never applies to jobs.
 
 ## 10. Voice (designed now, built in Phase 9)

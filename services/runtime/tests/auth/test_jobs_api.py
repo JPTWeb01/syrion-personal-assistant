@@ -1,4 +1,4 @@
-"""The Jobs page's socket and Job Finder's status (ADR-0031)."""
+"""The Jobs page's socket and Job Finder's status (ADR-0031), and starting a run (ADR-0045)."""
 
 from __future__ import annotations
 
@@ -11,10 +11,11 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from syrion_runtime.api.app import create_app
+from syrion_runtime.credentials import ApiKey, MemoryKeyStore
 from syrion_runtime.gateway import ApprovalStatus
 from syrion_runtime.settings import Settings
 from syrion_runtime.tools.job_finder import JobFinderStore
-from tests.tools.jobfinder_support import JobFinderRepo, match
+from tests.tools.jobfinder_support import JobFinderRepo, git, match
 
 from .authenticator import SoftAuthenticator
 from .test_api import BASE, _enroll, _login, _post
@@ -55,11 +56,11 @@ def test_jobs_status_needs_a_session(api: TestClient) -> None:
 
 
 def test_jobs_status(api: TestClient, device: SoftAuthenticator, clone: Path) -> None:
-    assert api.get("/api/jobs").json() == {"repo": str(clone), "enabled": True}
+    assert api.get("/api/jobs").json() == {"repo": str(clone), "enabled": True, "github_key": False}
 
 
 def test_jobs_status_before_a_clone_is_set(api: TestClient, device: SoftAuthenticator) -> None:
-    assert api.get("/api/jobs").json() == {"repo": None, "enabled": True}
+    assert api.get("/api/jobs").json() == {"repo": None, "enabled": True, "github_key": False}
 
 
 def test_the_socket_needs_a_session_and_the_origin(api: TestClient) -> None:
@@ -135,3 +136,33 @@ def test_closing_the_page_cancels_the_card(
     with api.websocket_connect(WS, headers=ORIGIN) as ws:
         card = _card(ws, {"type": "read"})
     assert _status(api, card["approval"]["approval_id"]) is ApprovalStatus.CANCELLED
+
+
+def test_start_a_run_needs_a_github_origin_and_a_token_then_offers_a_pc_only_card(
+    api: TestClient, device: SoftAuthenticator, clone: Path, key_store: MemoryKeyStore
+) -> None:
+    # ADR-0045. The card is only proposed here; running it is tested with a fake GitHub.
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        ws.send_json({"type": "run"})
+        assert ws.receive_json()["code"] == "not_github"
+        git(clone, "remote", "set-url", "origin", "https://github.com/example/job-finder.git")
+        ws.send_json({"type": "run", "repo": "someone/else"})
+        assert ws.receive_json() == {"type": "error", "code": "invalid_frame"}
+        ws.send_json({"type": "run"})
+        assert ws.receive_json() == {
+            "type": "refused",
+            "code": "no_github_key",
+            "detail": "run `syrion keys set github` at the PC",
+        }
+        key_store.set("github", ApiKey("github_pat_" + "k" * 60))
+        assert api.get("/api/jobs").json()["github_key"] is True
+        card = _card(ws, {"type": "run"})
+        approval = card["approval"]
+        assert approval["tool"] == "jobfinder.run"
+        assert approval["agent_id"] == "jobs"
+        assert approval["risk_tier"] == "R2"
+        assert approval["params"] == {}
+        assert approval["target"] == str(clone)
+        ws.send_json({"type": "cancel"})
+        assert ws.receive_json()["status"] == "cancelled"
+    assert _status(api, approval["approval_id"]) is ApprovalStatus.CANCELLED

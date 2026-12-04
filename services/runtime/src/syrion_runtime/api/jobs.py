@@ -6,6 +6,8 @@ header naming the runtime's own origin. The read's result goes to this page and 
 
 Protocol, one JSON object per text frame:
   client  {"type": "read"}      propose reading Job Finder's latest matches
+          {"type": "run"}       propose starting a fresh Job Finder run on GitHub (ADR-0045);
+                                approved only on this PC
           {"type": "cancel"}    the card waiting, if any
   server  the same frames as /api/notes/ws: approval_needed, result, ended, refused, error
 """
@@ -16,7 +18,7 @@ import asyncio
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, FastAPI, Request, WebSocket
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from syrion_runtime.api.auth import COOKIE, ERRORS, CurrentSession
 from syrion_runtime.api.chat import ChatSocket, SessionCheck
@@ -25,6 +27,7 @@ from syrion_runtime.gateway import PendingApproval
 from syrion_runtime.jobs_agent import JobsAgent
 from syrion_runtime.sources import Sources
 from syrion_runtime.tools.job_finder import SOURCE, JobFinderStore
+from syrion_runtime.tools.job_finder_run import JobFinderRun
 
 router = APIRouter(prefix="/api/jobs", responses=ERRORS)
 
@@ -32,6 +35,7 @@ router = APIRouter(prefix="/api/jobs", responses=ERRORS)
 class JobsStatusResponse(BaseModel):
     repo: str | None  # the clone set with `syrion jobs set`, or None
     enabled: bool  # the Job Finder source switch
+    github_key: bool  # a GitHub token is in Credential Manager (never the token itself)
 
 
 @router.get("", operation_id="getJobsStatus", response_model=JobsStatusResponse)
@@ -39,15 +43,24 @@ def jobs_status(request: Request, _: CurrentSession) -> JobsStatusResponse:
     # Only what the runtime has recorded; git isn't run without an approval.
     store: JobFinderStore = request.app.state.jobfinder
     sources: Sources = request.app.state.sources
-    return JobsStatusResponse(repo=store.get(), enabled=sources.enabled(SOURCE))
+    run: JobFinderRun = request.app.state.jobfinder_run
+    return JobsStatusResponse(
+        repo=store.get(), enabled=sources.enabled(SOURCE), github_key=run.key_set()
+    )
 
 
 class ReadFrame(BaseModel):
     type: Literal["read"]
 
 
+class RunFrame(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # the page can't name a repository or workflow
+
+    type: Literal["run"]
+
+
 class _Frame(BaseModel):
-    frame: Annotated[ReadFrame | CancelFrame, Field(discriminator="type")]
+    frame: Annotated[ReadFrame | RunFrame | CancelFrame, Field(discriminator="type")]
 
 
 class JobsConnection(CardConnection):
@@ -63,7 +76,9 @@ class JobsConnection(CardConnection):
     def _parse(self, value: object) -> BaseModel:
         return _Frame.model_validate({"frame": value}).frame
 
-    def _propose(self, frame: ReadFrame) -> PendingApproval:
+    def _propose(self, frame: ReadFrame | RunFrame) -> PendingApproval:
+        if isinstance(frame, RunFrame):
+            return self._jobs.propose_run()
         return self._jobs.propose_read()
 
 

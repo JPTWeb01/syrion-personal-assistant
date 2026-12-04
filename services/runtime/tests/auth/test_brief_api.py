@@ -157,7 +157,7 @@ def test_the_agent_center_lists_every_agent(api: TestClient, device: SoftAuthent
     assert response.status_code == 200
     agents = {a["id"]: a for a in response.json()["agents"]}
     assert sorted(agents) == ["brief", "career", "chat", "jobs", "notes"]
-    assert agents["jobs"]["tools"] == ["jobfinder.read"]
+    assert agents["jobs"]["tools"] == ["jobfinder.read", "jobfinder.run"]
     assert agents["career"]["tools"] == [
         "career.read_applications",
         "career.read_gaps",

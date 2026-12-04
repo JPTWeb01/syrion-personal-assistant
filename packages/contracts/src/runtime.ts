@@ -1926,6 +1926,8 @@ export interface components {
         JobsStatusResponse: {
             /** Enabled */
             enabled: boolean;
+            /** Github Key */
+            github_key: boolean;
             /** Repo */
             repo: string | null;
         };

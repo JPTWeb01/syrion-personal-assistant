@@ -6,6 +6,9 @@ removed with ``syrion keys`` at the PC, never through the dashboard, and is neve
 a log, the database or an error message. ``ApiKey`` hides its value from ``repr`` and ``str`` so a
 stray log line or traceback can't show it.
 
+The owner's GitHub token for starting Job Finder runs (ADR-0045) is kept the same way, as
+``Syrion/github``: a fine-grained token for one repository with only Actions read and write.
+
 Credential Manager exists only on Windows. Elsewhere there is no store, so cloud providers report
 that no key is set.
 
@@ -21,10 +24,10 @@ import re
 import sys
 from typing import Protocol
 
-PROVIDERS: tuple[str, ...] = ("groq", "gemini")
+PROVIDERS: tuple[str, ...] = ("groq", "gemini", "github")
 TARGET_PREFIX = "Syrion/"
 
-# Printable ASCII, no spaces or quotes. Both providers' keys fit; anything else is a paste error.
+# Printable ASCII, no spaces or quotes. Every provider's key fits; anything else is a paste error.
 _KEY_PATTERN = re.compile(r"^[A-Za-z0-9_.~+/=-]{20,256}$")
 
 
