@@ -1,9 +1,10 @@
 "use client";
 
-import { ClipboardCheck, ExternalLink, FilePlus, RefreshCw } from "lucide-react";
+import { ClipboardCheck, ExternalLink, FilePlus, MessagesSquare, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
+import { PrepCard, type Prep } from "@/components/interview-prep";
 import { NoteCard } from "@/components/notes";
 import { RequireSession } from "@/components/session";
 import { StudyPlanCard, type StudyPlan } from "@/components/study-plan";
@@ -25,6 +26,7 @@ import {
 
 export const CAREER_FOLDER = "02_Areas/Career/Applications";
 const STUDY_FOLDER = "02_Areas/Career/Study";
+const PREP_FOLDER = "02_Areas/Career/Interviews";
 
 /** What the runtime sends on the career socket (see api/career.py). */
 type ServerFrame =
@@ -41,10 +43,17 @@ type ServerFrame =
       tool: "career.read_gaps";
       result: { since: string; matches: number; recent: number };
     }
+  | {
+      type: "result";
+      approval_id: string;
+      tool: "career.read_prep";
+      result: { job_id: string };
+    }
   | { type: "result"; approval_id: string; tool: "obsidian.create_note"; result: { path?: string } }
   | { type: "result"; approval_id: string; tool: "obsidian.edit_note"; result: { path?: string } }
   | { type: "planning" }
   | { type: "plan"; plan: StudyPlan }
+  | { type: "prep"; prep: Prep }
   | { type: "ended"; approval_id: string; status: string }
   | { type: "refused"; code: string; detail: string; approval_id?: string }
   | { type: "error"; code: string };
@@ -58,10 +67,16 @@ const REFUSALS: Record<string, string> = {
   stale_plan: "The week changed since the card was made. Plan again.",
   moved: "Job Finder's folder changed since the card was made. Plan again.",
   no_plan: "Plan this week first, then save it.",
+  no_research:
+    "Prepare works for applications logged with I applied on the Jobs page, where Job Finder has researched the job.",
+  not_interview: "Set the application's status to interview first, then press Prepare.",
+  gone: "That job is no longer in Job Finder's matches. Press Load matches on the Jobs page, then try again.",
+  no_prep: "Press Prepare on an interview first, then save it.",
+  no_interview_folder: `Your vault has no ${PREP_FOLDER} folder. Create it in Obsidian (right-click the Career folder, New folder, name it Interviews), then press Save as note again. Syrion never makes folders.`,
   no_study_folder: `Your vault has no ${STUDY_FOLDER} folder. Create it in Obsidian (right-click the Career folder, New folder, name it Study), then press Save as note again. Syrion never makes folders.`,
   no_career_folder: `Your vault has no ${CAREER_FOLDER} folder. Create it in Obsidian (right-click the vault, New folder, name it 02_Areas/Career/Applications), then try again. Syrion never makes folders.`,
   exists:
-    "A note with that name exists: this application is already logged, or this week's plan is already saved.",
+    "A note with that name exists: this application is already logged, or this plan or prep is already saved.",
   already_logged: "This job is already logged.",
   invalid_params: "Fill in the company and the role (120 characters each at most).",
   invalid_date: "Pick the day you applied: today or up to a year ago, not in the future.",
@@ -91,6 +106,7 @@ const ENDED: Record<string, string> = {
 const HEADINGS: Record<string, string> = {
   "career.read_applications": "Read your applications?",
   "career.read_gaps": "Read this week's job gaps for your study plan?",
+  "career.read_prep": "Read Job Finder's research and your project notes for this interview?",
   "obsidian.create_note": "Log this application?",
   "obsidian.edit_note": "Change this status?",
 };
@@ -122,6 +138,7 @@ function today(): string {
 function useCareerSocket(
   onResult: (frame: Extract<ServerFrame, { type: "result" }>) => void,
   onPlan: (plan: StudyPlan) => void = () => {},
+  onPrep: (prep: Prep) => void = () => {},
 ) {
   const [card, setCard] = useState<Approval | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -129,10 +146,12 @@ function useCareerSocket(
   const socket = useRef<WebSocket | null>(null);
   const handler = useRef(onResult);
   const planHandler = useRef(onPlan);
+  const prepHandler = useRef(onPrep);
   useEffect(() => {
     handler.current = onResult;
     planHandler.current = onPlan;
-  }, [onResult, onPlan]);
+    prepHandler.current = onPrep;
+  }, [onResult, onPlan, onPrep]);
 
   const onFrame = useCallback((frame: ServerFrame) => {
     switch (frame.type) {
@@ -149,6 +168,9 @@ function useCareerSocket(
       case "plan":
         setPlanning(false);
         planHandler.current(frame.plan);
+        return;
+      case "prep":
+        prepHandler.current(frame.prep);
         return;
       case "ended":
         setCard(null);
@@ -312,11 +334,13 @@ function ApplicationItem({
   statuses,
   busy,
   onChange,
+  onPrepare,
 }: {
   item: Application;
   statuses: ApplicationStatus[];
   busy: boolean;
   onChange: (status: ApplicationStatus) => void;
+  onPrepare: () => void;
 }) {
   const [pick, setPick] = useState<ApplicationStatus | "">("");
   const name = `${item.role || "Untitled role"} at ${item.company || "an unnamed company"}`;
@@ -370,6 +394,17 @@ function ApplicationItem({
         >
           Change
         </Button>
+        {item.status === "interview" && item.job_id && (
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={onPrepare}
+            aria-label={`Prepare for the interview: ${name}`}
+          >
+            <MessagesSquare aria-hidden="true" />
+            Prepare
+          </Button>
+        )}
       </div>
     </li>
   );
@@ -394,7 +429,8 @@ function Tracker() {
 
   const { card, notice, setNotice, planning, send, discard } = useCareerSocket(
     (frame) => {
-      if (frame.tool === "career.read_gaps") return; // the plan follows in its own frame
+      // The plan and the prep follow in their own frames.
+      if (frame.tool === "career.read_gaps" || frame.tool === "career.read_prep") return;
       if (frame.tool === "career.read_applications") {
         setDone(null);
         setStatus((old) =>
@@ -407,10 +443,13 @@ function Tracker() {
         setRole("");
         setLink("");
         setApplied(today());
+        const path = frame.result.path ?? "";
         setDone(
-          frame.result.path?.startsWith(STUDY_FOLDER)
+          path.startsWith(STUDY_FOLDER)
             ? "Saved. The study plan is a new note in your vault."
-            : "Logged. The note is in your vault.",
+            : path.startsWith(PREP_FOLDER)
+              ? "Saved. The interview prep is a new note in your vault."
+              : "Logged. The note is in your vault.",
         );
       } else setDone("Status changed. A backup of the note was kept first.");
       // The runtime updated its loaded list; show it.
@@ -419,6 +458,10 @@ function Tracker() {
     (plan) => {
       setDone(null);
       setStatus((old) => (old ? { ...old, plan } : old));
+    },
+    (prep) => {
+      setDone(null);
+      setStatus((old) => (old ? { ...old, prep } : old));
     },
   );
 
@@ -503,12 +546,28 @@ function Tracker() {
                     setDone(null);
                     void send({ type: "status", path: item.path, status: next });
                   }}
+                  onPrepare={() => {
+                    setDone(null);
+                    void send({ type: "prep", path: item.path });
+                  }}
                 />
               ))}
             </ul>
           </>
         )}
       </section>
+
+      {status.prep && (
+        <PrepCard
+          prep={status.prep}
+          status={status}
+          busy={card !== null}
+          onSave={() => {
+            setDone(null);
+            void send({ type: "save_prep" });
+          }}
+        />
+      )}
 
       <StudyPlanCard
         status={status}

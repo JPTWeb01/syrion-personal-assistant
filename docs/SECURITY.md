@@ -581,6 +581,12 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   Syrion counts how many matches asked for each topic itself and falls back to counted tech names,
   never to another model. Saving is an ordinary create card that never overwrites, in a folder
   Syrion never makes. The brief shows only topic names.
+- Interview prep (ADR-0043) adds `career.read_prep` to the Career agent: R0, `local_only`, no
+  fetch, and no model. The page sends only a loaded application's path; the agent takes the job
+  id from its own load and reads that one match (never `profile.json` or `seen.json`). Project
+  notes are read as Chat search reads them, and only their title, status, Next item and the tech
+  names they mention are kept. The saved note breaks up wiki links and embeds, never overwrites
+  and goes in a folder Syrion never makes. Nothing reaches the brief or the phone.
 
 ## 14. Supply chain and development
 

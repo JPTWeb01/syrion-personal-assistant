@@ -1469,6 +1469,26 @@
               }
             ]
           },
+          "prep": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrepResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prep_folder": {
+            "default": "02_Areas/Career/Interviews",
+            "title": "Prep Folder",
+            "type": "string"
+          },
+          "prep_folder_ready": {
+            "default": false,
+            "title": "Prep Folder Ready",
+            "type": "boolean"
+          },
           "statuses": {
             "items": {
               "enum": [
@@ -3033,6 +3053,299 @@
           "revoked_at"
         ],
         "title": "PasskeyResponse",
+        "type": "object"
+      },
+      "PrepFactResponse": {
+        "properties": {
+          "fact": {
+            "title": "Fact",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "fact",
+          "source"
+        ],
+        "title": "PrepFactResponse",
+        "type": "object"
+      },
+      "PrepGuideResponse": {
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project",
+          "sections"
+        ],
+        "title": "PrepGuideResponse",
+        "type": "object"
+      },
+      "PrepJobResponse": {
+        "properties": {
+          "ask_them": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ask Them",
+            "type": "array"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "company_summary": {
+            "title": "Company Summary",
+            "type": "string"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/PrepFactResponse"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/PrepQuestionResponse"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "tech_stack": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tech Stack",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "why": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Why",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "company",
+          "location",
+          "url",
+          "score",
+          "company_summary",
+          "facts",
+          "tech_stack",
+          "why",
+          "gaps",
+          "questions",
+          "ask_them"
+        ],
+        "title": "PrepJobResponse",
+        "type": "object"
+      },
+      "PrepProjectResponse": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "techs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Techs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "note",
+          "name",
+          "status",
+          "next",
+          "techs"
+        ],
+        "title": "PrepProjectResponse",
+        "type": "object"
+      },
+      "PrepQuestionResponse": {
+        "properties": {
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "talking_points": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Talking Points",
+            "type": "array"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "question",
+          "talking_points"
+        ],
+        "title": "PrepQuestionResponse",
+        "type": "object"
+      },
+      "PrepResponse": {
+        "properties": {
+          "committed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "guides": {
+            "items": {
+              "$ref": "#/components/schemas/PrepGuideResponse"
+            },
+            "title": "Guides",
+            "type": "array"
+          },
+          "job": {
+            "$ref": "#/components/schemas/PrepJobResponse"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/PrepProjectResponse"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "study": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Study",
+            "type": "array"
+          },
+          "vault": {
+            "title": "Vault",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "company",
+          "role",
+          "day",
+          "committed",
+          "job",
+          "vault",
+          "projects",
+          "guides",
+          "study"
+        ],
+        "title": "PrepResponse",
         "type": "object"
       },
       "ProvenanceResponse": {

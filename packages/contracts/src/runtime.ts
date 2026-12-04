@@ -1570,6 +1570,17 @@ export interface components {
             /** More */
             more: boolean;
             plan?: components["schemas"]["StudyPlanResponse"] | null;
+            prep?: components["schemas"]["PrepResponse"] | null;
+            /**
+             * Prep Folder
+             * @default 02_Areas/Career/Interviews
+             */
+            prep_folder: string;
+            /**
+             * Prep Folder Ready
+             * @default false
+             */
+            prep_folder_ready: boolean;
             /** Statuses */
             statuses: ("applied" | "interview" | "offer" | "rejected" | "withdrawn")[];
             /**
@@ -2090,6 +2101,93 @@ export interface components {
             last_used_at: number | null;
             /** Revoked At */
             revoked_at: number | null;
+        };
+        /** PrepFactResponse */
+        PrepFactResponse: {
+            /** Fact */
+            fact: string;
+            /** Source */
+            source: string | null;
+        };
+        /** PrepGuideResponse */
+        PrepGuideResponse: {
+            /** Project */
+            project: string;
+            /** Sections */
+            sections: string[];
+        };
+        /** PrepJobResponse */
+        PrepJobResponse: {
+            /** Ask Them */
+            ask_them: string[];
+            /** Company */
+            company: string;
+            /** Company Summary */
+            company_summary: string;
+            /** Facts */
+            facts: components["schemas"]["PrepFactResponse"][];
+            /** Gaps */
+            gaps: string[];
+            /** Id */
+            id: string;
+            /** Location */
+            location: string;
+            /** Questions */
+            questions: components["schemas"]["PrepQuestionResponse"][];
+            /** Score */
+            score: number;
+            /** Tech Stack */
+            tech_stack: string[];
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
+            /** Why */
+            why: string[];
+        };
+        /** PrepProjectResponse */
+        PrepProjectResponse: {
+            /** Name */
+            name: string;
+            /** Next */
+            next: string | null;
+            /** Note */
+            note: string;
+            /** Status */
+            status: string | null;
+            /** Techs */
+            techs: string[];
+        };
+        /** PrepQuestionResponse */
+        PrepQuestionResponse: {
+            /** Question */
+            question: string;
+            /** Talking Points */
+            talking_points: string[];
+            /** Type */
+            type: string;
+        };
+        /** PrepResponse */
+        PrepResponse: {
+            /** Committed */
+            committed: string | null;
+            /** Company */
+            company: string;
+            /** Day */
+            day: string;
+            /** Guides */
+            guides: components["schemas"]["PrepGuideResponse"][];
+            job: components["schemas"]["PrepJobResponse"];
+            /** Path */
+            path: string;
+            /** Projects */
+            projects: components["schemas"]["PrepProjectResponse"][];
+            /** Role */
+            role: string;
+            /** Study */
+            study: string[];
+            /** Vault */
+            vault: boolean;
         };
         /** ProvenanceResponse */
         ProvenanceResponse: {
