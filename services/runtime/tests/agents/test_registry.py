@@ -154,11 +154,11 @@ def test_s08_an_agent_proposes_only_from_its_allowlist(
     assert all('"not_allowed"' in row.data for row in refused)
 
 
-@pytest.mark.parametrize("agent", [*(a.id for a in AGENTS), "research"])
+@pytest.mark.parametrize("agent", [*(a.id for a in AGENTS), "finance"])
 def test_s08_a_subagent_or_unknown_agent_proposes_nothing(
     gateway: PermissionGateway, agent: str
 ) -> None:
-    for who in (f"{agent}.helper", agent) if agent == "research" else (f"{agent}.helper",):
+    for who in (f"{agent}.helper", agent) if agent == "finance" else (f"{agent}.helper",):
         for tool in RUNTIME_TOOLS:
             with pytest.raises(ProposalError) as raised:
                 gateway.propose(make_proposal(agent_id=who, tool=tool, params={}))

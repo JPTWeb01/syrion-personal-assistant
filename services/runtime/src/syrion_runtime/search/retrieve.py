@@ -116,6 +116,7 @@ class Retriever:
         budget_chars: int,
         remote: bool,
         conversation_id: str | None,
+        actor: str = AGENT,
     ) -> Retrieval:
         sources = self._permission.searchable(remote=remote)
         if not sources:
@@ -152,7 +153,7 @@ class Retriever:
         if not found:
             return Retrieval(note="none")
         result = Retrieval(tuple(found))
-        self._audit(result, sources, remote)
+        self._audit(result, sources, remote, actor)
         return result
 
     def _still_valid(self, vault: Vault, hit: Hit) -> bool:
@@ -168,7 +169,9 @@ class Retriever:
             return False
         return True
 
-    def _audit(self, result: Retrieval, sources: list[str], remote: bool) -> None:
+    def _audit(
+        self, result: Retrieval, sources: list[str], remote: bool, actor: str = AGENT
+    ) -> None:
         notes: list[dict[str, str]] = []
         jobs: list[str] = []
         for f in result.found:
@@ -187,7 +190,7 @@ class Retriever:
                 connection,
                 ts=int(self._clock()),
                 type="chat.searched",
-                actor=AGENT,
+                actor=actor,
                 data={
                     "sources": sources,
                     "passages": len(result.found),

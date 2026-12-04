@@ -36,6 +36,7 @@ AGENTS = {
     "career_agent.py": {"propose", "execute", "cancel"},
     "developer_agent.py": {"propose", "execute", "cancel"},
     "productivity_agent.py": {"propose", "execute", "cancel"},
+    "research_agent.py": {"propose", "execute", "cancel"},
 }
 
 

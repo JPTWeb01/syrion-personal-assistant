@@ -166,10 +166,12 @@ def test_the_agent_center_lists_every_agent(api: TestClient, device: SoftAuthent
         "jobs",
         "notes",
         "productivity",
+        "research",
     ]
     assert agents["jobs"]["tools"] == ["jobfinder.read", "jobfinder.run"]
     assert agents["developer"]["tools"] == ["developer.repo_status"]
     assert agents["productivity"]["tools"] == ["obsidian.edit_note", "productivity.read_tasks"]
+    assert agents["research"]["tools"] == ["cloud.chat", "obsidian.create_note"]
     assert agents["career"]["tools"] == [
         "career.read_applications",
         "career.read_gaps",

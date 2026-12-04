@@ -634,6 +634,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Research Status */
+        get: operations["getResearchStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/search": {
         parameters: {
             query?: never;
@@ -2401,6 +2418,52 @@ export interface components {
              * @default 0
              */
             worktrees: number;
+        };
+        /** ResearchAnswer */
+        ResearchAnswer: {
+            /** Answer */
+            answer: string;
+            /** Asked At */
+            asked_at: number;
+            cloud: components["schemas"]["ResearchCloud"] | null;
+            /** Fallback */
+            fallback: string | null;
+            /** Note */
+            note: string | null;
+            /** Question */
+            question: string;
+            /** Sources */
+            sources: components["schemas"]["ResearchSource"][];
+        };
+        /** ResearchCloud */
+        ResearchCloud: {
+            /** Code */
+            code: string | null;
+            /** Model */
+            model: string;
+            /** Text */
+            text: string;
+        };
+        /** ResearchSource */
+        ResearchSource: {
+            /** Excerpt */
+            excerpt: string;
+            /** Heading */
+            heading: string;
+            /** N */
+            n: number;
+            /** Path */
+            path: string;
+            /** Source */
+            source: string;
+        };
+        /** ResearchStatusResponse */
+        ResearchStatusResponse: {
+            last: components["schemas"]["ResearchAnswer"] | null;
+            /** Search */
+            search: boolean;
+            /** Vault */
+            vault: boolean;
         };
         /** ResumeOptionsResponse */
         ResumeOptionsResponse: {
@@ -5647,6 +5710,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResearchStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchStatusResponse"];
                 };
             };
             /** @description Bad Request */
