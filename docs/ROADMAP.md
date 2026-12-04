@@ -1,6 +1,7 @@
 # Syrion Roadmap
 
-**Status:** Phases 0–4 complete · **Last updated:** 2026-12-01
+**Status:** Phases 0–4, 6 and 8 complete; Phase 5 waits on one approval from a phone; Phase 7 in
+progress · **Last updated:** 2026-12-04
 
 Each phase ships on short-lived branches through pull requests. A phase is complete only when its
 exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
@@ -151,6 +152,8 @@ UI shows no fabricated metrics.
     [`benchmarks/2026-12-01-relay.md`](benchmarks/2026-12-01-relay.md); an active phone stays
     invisible against the host's baseline, and the polling intervals stay as they are
   - [x] T-03 reassessed (2026-12-01, ADR-0028): the browser client stays, R2 stays on the PC
+- [ ] The last exit check: an approval made with the phone's passkey, end to end (chat from the
+  phone already works)
 
 **Exit:** S-12 passes; end-to-end remote chat and approval from a phone; relay load measured;
 T-03 reassessed.
@@ -177,7 +180,7 @@ source has its own switch.
 - [x] Part 6c ([ADR-0034](decisions/0034-importing-chatgpt-and-claude-chats.md)): `syrion import
   chats` for ChatGPT and Claude exports into `05_Archive\AI Chats`, with their switches off by
   default
-- [ ] Part 6d ([ADR-0033](decisions/0033-chat-search-standing-permission.md)): Chat searches the
+- [x] Part 6d ([ADR-0033](decisions/0033-chat-search-standing-permission.md)): Chat searches the
   owner's data under a standing permission per source ("Chat may search this", passkey on the PC,
   90 days), local index and embeddings, answers with sources, local model first
   - [x] 6d-1: the switches, the index over vault notes and past chats, search-then-answer in Chat
@@ -244,7 +247,7 @@ jobs. Split in two (2026-12-01):
       approved read, on the Jobs page on the PC and the phone (guides paged), as plain text
     - [x] 8a-2b: Chat attachments (a match, today's top 20, a study guide, a vault note): local
       model first, Groq if picked and always PRIVATE, never Gemini's free tier (ADR-0032)
-- [ ] Part 8b (with Phase 7's Career agent)
+- [x] Part 8b (with Phase 7's Career agent)
   - [x] 8b-1 ([ADR-0041](decisions/0041-application-tracker.md)): application tracking in
     `02_Areas/Career/Applications`: "I applied" on a match (or a form) proposes a new note, an
     Applications page lists them with their status and a "Follow up?" tag after 14 days, a status
