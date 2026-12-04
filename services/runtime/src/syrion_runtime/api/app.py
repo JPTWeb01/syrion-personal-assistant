@@ -72,6 +72,7 @@ from syrion_runtime.tools.cloud_usage import CloudUsageLedger
 from syrion_runtime.tools.files import file_tools
 from syrion_runtime.tools.interview_prep import prep_tools, stack_prep_tools
 from syrion_runtime.tools.job_finder import JobFinderStore, job_finder_tools
+from syrion_runtime.tools.job_finder_run import JobFinderRun, job_finder_run_tools
 from syrion_runtime.tools.note_backups import NoteBackups
 from syrion_runtime.tools.notes import note_tools
 from syrion_runtime.tools.paths import PathPolicy
@@ -130,6 +131,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Job Finder's clone, read through git and never changed (ADR-0031).
         jobfinder = JobFinderStore(engine, protected=(str(settings.data_dir),))
         app.state.jobfinder = jobfinder
+        # Starting a fresh Job Finder run on GitHub, approved on this PC only (ADR-0045).
+        jobfinder_run = JobFinderRun(engine, jobfinder, sources)
+        app.state.jobfinder_run = jobfinder_run
         # The folder of code projects whose repositories refresh project notes (ADR-0035).
         projects = ProjectsStore(engine, protected=(str(settings.data_dir),))
         app.state.projects = projects
@@ -153,6 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     *cloud_tools(cloud),
                     *note_tools(policy, vaults, sources, backups),
                     *job_finder_tools(jobfinder, sources),
+                    *job_finder_run_tools(jobfinder_run),
                     *project_tools(projects, sources),
                     *review_tools(projects, sources, vault_reader),
                     *career_tools(vaults, vault_reader),

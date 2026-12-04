@@ -141,7 +141,7 @@ def test_list_says_only_set_or_not_set(
     key_store.set("groq", ApiKey(KEY))
     assert main(["keys", "list"]) == EXIT_OK
     out = capsys.readouterr().out
-    assert out.splitlines() == ["groq     set", "gemini   not set"]
+    assert out.splitlines() == ["groq     set", "gemini   not set", "github   not set"]
 
 
 def test_list_reports_an_unreadable_key(
@@ -167,6 +167,37 @@ def test_remove_deletes_the_key_and_audits_it(
     assert main(["keys", "remove", "groq"]) == EXIT_OK
     assert "No Groq API key was set" in capsys.readouterr().out
     assert len(_events(data_dir)) == 1
+
+
+def test_the_github_token_is_set_and_removed_like_a_key(
+    data_dir: Path,
+    key_store: MemoryKeyStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # ADR-0045: the token that starts Job Finder runs, audited under its own name.
+    token = "github_pat_" + "g" * 70
+    prompts = _typed(monkeypatch, token)
+    assert main(["keys", "set", "github"]) == EXIT_OK
+    assert key_store.get("github") == ApiKey(token)
+    assert prompts == ["Paste the GitHub token (it won't be shown): "]
+    out = capsys.readouterr().out
+    assert token not in out
+    assert "Saved the GitHub token in Credential Manager (Syrion/github)" in out
+    assert "Actions: Read and write" in out
+    assert "cloud" not in out
+    assert main(["keys", "remove", "github"]) == EXIT_OK
+    assert key_store.get("github") is None
+    out = capsys.readouterr().out
+    assert "Removed the GitHub token" in out
+    assert "Fine-grained tokens" in out
+    assert main(["keys", "remove", "github"]) == EXIT_OK
+    assert "No GitHub token was set." in capsys.readouterr().out
+    assert _events(data_dir) == [
+        ("github.key_set", '{"provider":"github","replaced":false}'),
+        ("github.key_removed", '{"provider":"github"}'),
+    ]
+    assert token.encode() not in _database_text(data_dir)
 
 
 def test_models_lists_cloud_models_by_key_state(

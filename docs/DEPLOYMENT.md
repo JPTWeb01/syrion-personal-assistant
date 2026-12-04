@@ -147,6 +147,9 @@ npm run dev
    - Groq: create the key at console.groq.com and keep no card under Settings, Billing.
    - Gemini: create the key in AI Studio in a Google Cloud project with no billing account.
      Google may use free-tier content, so Syrion never sends PRIVATE content to it.
+   - Optional, for "Start a fresh run" on the Jobs page (ADR-0045): `uv run syrion keys set
+     github` with a fine-grained token for the job-finder repository only, with only "Actions:
+     Read and write" and an expiry.
    - `uv run syrion cloud limits` shows each model's daily limits, a tenth below the free tier's,
      and what was used in the last 24 hours. Change them with `syrion cloud limits set`
      (ADR-0023). They are kept in the runtime's database, so after `-Apply` run it as

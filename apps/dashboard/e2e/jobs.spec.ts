@@ -120,11 +120,28 @@ const RESULT: JobsResult = {
   ],
 };
 
-async function signedIn(page: Page, repo: string | null = REPO) {
+async function signedIn(page: Page, repo: string | null = REPO, githubKey = false) {
   await page.route("**/api/auth/session", (route) => route.fulfill({ json: SESSION }));
   await page.route("**/api/approvals", (route) => route.fulfill({ json: [] }));
-  await page.route("**/api/jobs", (route) => route.fulfill({ json: { repo, enabled: true } }));
+  await page.route("**/api/jobs", (route) =>
+    route.fulfill({ json: { repo, enabled: true, github_key: githubKey } }),
+  );
 }
+
+const RUN_CARD = {
+  type: "approval_needed",
+  approval: {
+    ...CARD.approval,
+    approval_id: "r".repeat(32),
+    tool: "jobfinder.run",
+    scope: "Start Job Finder's daily.yml workflow on GitHub now",
+    data_written_or_sent:
+      "One request to api.github.com to start daily.yml on main, with no inputs.",
+    destination: "GitHub, for the repository in the clone's origin",
+    risk_tier: "R2",
+    reversible: false,
+  },
+};
 
 async function fakeSocket(
   page: Page,
@@ -250,6 +267,85 @@ test("discarding the card cancels it and a refusal is explained", async ({ page 
   await page.getByRole("button", { name: "Load today's matches" }).click();
   await expect(page.getByText("Job Finder is switched off in Settings")).toBeVisible();
   expect(sent.map((f) => f.type)).toEqual(["read", "cancel", "read"]);
+});
+
+test("without a GitHub token, Start a fresh run is off and says how to set one", async ({
+  page,
+}) => {
+  await signedIn(page);
+  await page.goto("/jobs/");
+  await expect(page.getByRole("button", { name: "Start a fresh run" })).toBeDisabled();
+  await expect(page.getByText("uv run syrion keys set github")).toBeVisible();
+});
+
+test("Start a fresh run asks for approval, then links to the run on GitHub", async ({ page }) => {
+  await signedIn(page, REPO, true);
+  let socket: WebSocketRoute | null = null;
+  let runs = 0;
+  const sent = await fakeSocket(page, (frame, ws) => {
+    socket = ws;
+    if (frame.type !== "run") {
+      if (frame.type === "cancel")
+        ws.send(
+          JSON.stringify({
+            type: "ended",
+            approval_id: RUN_CARD.approval.approval_id,
+            status: "cancelled",
+          }),
+        );
+      return;
+    }
+    runs += 1;
+    if (runs === 2) ws.send(JSON.stringify({ type: "refused", code: "run_going", detail: "" }));
+    else ws.send(JSON.stringify(RUN_CARD));
+  });
+  await page.goto("/jobs/");
+  await expect(page.getByText("uv run syrion keys set github")).toBeHidden();
+  const start = page.getByRole("button", { name: "Start a fresh run" });
+
+  await start.click();
+  await expect(
+    page.getByRole("heading", { name: "Start a fresh Job Finder run on GitHub?" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByText("The request was discarded. No run was started.")).toBeVisible();
+
+  await start.click();
+  await expect(page.getByText("A Job Finder run is already queued or running")).toBeVisible();
+
+  await start.click();
+  await expect(page.getByRole("button", { name: "Approve with passkey" })).toBeVisible();
+  (socket as WebSocketRoute | null)?.send(
+    JSON.stringify({
+      type: "result",
+      approval_id: RUN_CARD.approval.approval_id,
+      tool: "jobfinder.run",
+      result: {
+        started: true,
+        repo: "JPTWeb01/job-finder",
+        workflow: "daily.yml",
+        branch: "main",
+        runs_url: "https://github.com/JPTWeb01/job-finder/actions/workflows/daily.yml",
+      },
+    }),
+  );
+  const done = page.getByRole("region", { name: "Run started" });
+  await expect(done.getByText("Job Finder run started")).toBeVisible();
+  await expect(done.getByText("press Load again", { exact: false })).toBeVisible();
+  const watch = done.getByRole("link", { name: "Watch it on GitHub" });
+  await expect(watch).toHaveAttribute(
+    "href",
+    "https://github.com/JPTWeb01/job-finder/actions/workflows/daily.yml",
+  );
+  await expect(watch).toHaveAttribute("rel", /noopener/);
+  // Nothing was read: the matches still need their own approved load.
+  await expect(page.getByRole("button", { name: "Load today's matches" })).toBeEnabled();
+  expect(sent.map((f) => f.type)).toEqual(["run", "cancel", "run", "run"]);
+
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
 });
 
 test("a runtime older than the Jobs page says to restart it", async ({ page }) => {

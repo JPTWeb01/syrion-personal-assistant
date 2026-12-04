@@ -16,9 +16,10 @@ stop. ``syrion-tray`` starts it without a console window and logs to ``tray.log`
 message through the LLM router to the local model and streams the reply (ADR-0018).
 ``syrion system`` shows what the PC has free and which models fit now (ADR-0019).
 
-``syrion keys set|list|remove groq|gemini`` keeps the cloud API keys in Windows Credential Manager
-(ADR-0021). A key is typed or pasted at a hidden prompt, never given as an argument (that would put
-it in the shell history), and is never printed: ``list`` says only whether each key is set.
+``syrion keys set|list|remove groq|gemini|github`` keeps the cloud API keys in Windows Credential
+Manager (ADR-0021), and the GitHub token that starts Job Finder runs (ADR-0045). A key is typed or
+pasted at a hidden prompt, never given as an argument (that would put it in the shell history), and
+is never printed: ``list`` says only whether each key is set.
 
 ``syrion cloud limits`` shows each cloud model's daily limits, its spending cap and what was used in
 the last 24 hours; ``set`` and ``reset`` change them (ADR-0023). They are changed only here, at the
@@ -529,7 +530,7 @@ def search_rebuild(settings: Settings) -> int:
     return EXIT_OK
 
 
-_PROVIDER_LABELS = {"groq": "Groq", "gemini": "Gemini"}
+_PROVIDER_LABELS = {"groq": "Groq", "gemini": "Gemini", "github": "GitHub"}
 _FREE_TIER_NOTES = {
     "groq": (
         "Syrion uses Groq's free plan only. Check that the Groq account has no card:",
@@ -540,7 +541,13 @@ _FREE_TIER_NOTES = {
         "billing account. Google may use free-tier requests and have people read them, so",
         "Syrion never sends PRIVATE content to Gemini.",
     ),
+    "github": (
+        "Syrion uses it only to start Job Finder's daily workflow after you approve each start",
+        "with your passkey on this PC. Make it a fine-grained token for the job-finder repository",
+        "only, with only Actions: Read and write, and an expiry date.",
+    ),
 }
+_KEY_EVENTS = {"groq": "cloud", "gemini": "cloud", "github": "github"}
 
 
 def _audit_key_change(settings: Settings, event: str, provider: str, **data: object) -> None:
@@ -561,15 +568,20 @@ def _audit_key_change(settings: Settings, event: str, provider: str, **data: obj
         engine.dispose()
 
 
+def _key_word(provider: str) -> str:
+    return "token" if provider == "github" else "API key"
+
+
 def keys_set(settings: Settings, provider: str) -> int:
     label = _PROVIDER_LABELS[provider]
+    what = _key_word(provider)
     store = credentials.default_key_store()
     try:
         replaced = store.get(provider) is not None
     except KeyStoreError:
         replaced = True  # an unreadable key is being replaced
     try:
-        key = ApiKey(getpass.getpass(f"Paste the {label} API key (it won't be shown): "))
+        key = ApiKey(getpass.getpass(f"Paste the {label} {what} (it won't be shown): "))
         store.set(provider, key)
     except KeyStoreError as error:
         print(f"Not saved: {error}", file=sys.stderr)
@@ -577,14 +589,17 @@ def keys_set(settings: Settings, provider: str) -> int:
     except (EOFError, KeyboardInterrupt):
         print("Not saved.", file=sys.stderr)
         return EXIT_BROKEN
-    _audit_key_change(settings, "cloud.key_set", provider, replaced=replaced)
+    _audit_key_change(settings, f"{_KEY_EVENTS[provider]}.key_set", provider, replaced=replaced)
     target = credentials.TARGET_PREFIX + provider
     action = "Replaced" if replaced else "Saved"
-    print(f"{action} the {label} API key in Credential Manager ({target}).")
+    print(f"{action} the {label} {what} in Credential Manager ({target}).")
     print("It is stored for this Windows account only.")
     for line in _FREE_TIER_NOTES[provider]:
         print(line)
-    print("Nothing is sent to the cloud without your approval for each message.")
+    if provider == "github":
+        print("Restart the runtime, then use Start a fresh run on the Jobs page.")
+    else:
+        print("Nothing is sent to the cloud without your approval for each message.")
     return EXIT_OK
 
 
@@ -601,15 +616,23 @@ def keys_list() -> int:
 
 def keys_remove(settings: Settings, provider: str) -> int:
     label = _PROVIDER_LABELS[provider]
+    what = _key_word(provider)
     try:
         removed = credentials.default_key_store().remove(provider)
     except KeyStoreError as error:
         print(f"Not removed: {error}", file=sys.stderr)
         return EXIT_BROKEN
     if not removed:
-        print(f"No {label} API key was set.")
+        print(f"No {label} {what} was set.")
         return EXIT_OK
-    _audit_key_change(settings, "cloud.key_removed", provider)
+    _audit_key_change(settings, f"{_KEY_EVENTS[provider]}.key_removed", provider)
+    if provider == "github":
+        print(
+            "Removed the GitHub token. Syrion can't start Job Finder runs until one is set again."
+        )
+        print("To stop the token working anywhere, also delete it on GitHub:")
+        print("Settings, Developer settings, Personal access tokens, Fine-grained tokens.")
+        return EXIT_OK
     print(f"Removed the {label} API key. {label} models can't be used until a key is set again.")
     print(f"To stop the key working anywhere, also delete it in {label}'s console.")
     return EXIT_OK
@@ -1274,7 +1297,9 @@ def build_parser() -> argparse.ArgumentParser:
     ask_command.add_argument("--model", default=None, help="a registered model (see syrion models)")
     ask_command.add_argument("--think", action="store_true", help="reason first and show it")
     commands.add_parser("system", help="show CPU, RAM, disk and GPU now, and which models fit")
-    keys = commands.add_parser("keys", help="cloud API keys in Windows Credential Manager")
+    keys = commands.add_parser(
+        "keys", help="cloud API keys and the GitHub token in Windows Credential Manager"
+    )
     keys_commands = keys.add_subparsers(dest="keys_command", required=True)
     keys_set_command = keys_commands.add_parser("set", help="save a key (asked for, never shown)")
     keys_set_command.add_argument("provider", choices=PROVIDERS)

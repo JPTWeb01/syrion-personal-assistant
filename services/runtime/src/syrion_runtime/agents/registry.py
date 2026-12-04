@@ -18,6 +18,7 @@ from syrion_runtime.tools.cloud import TOOL as CLOUD_CHAT
 from syrion_runtime.tools.interview_prep import STACK_TOOL as CAREER_STACK_PREP
 from syrion_runtime.tools.interview_prep import TOOL as CAREER_PREP
 from syrion_runtime.tools.job_finder import TOOL as JOBFINDER_READ
+from syrion_runtime.tools.job_finder_run import TOOL as JOBFINDER_RUN
 from syrion_runtime.tools.notes import (
     CREATE_TOOL,
     EDIT_TOOL,
@@ -71,8 +72,9 @@ AGENTS: tuple[AgentSpec, ...] = (
     AgentSpec(
         "jobs",
         "Jobs",
-        "Reads Job Finder's newest results from GitHub after you approve it; never applies",
-        frozenset({JOBFINDER_READ}),
+        "Reads Job Finder's newest results from GitHub after you approve it, and starts a fresh "
+        "Job Finder run there after you approve that on this PC; never applies",
+        frozenset({JOBFINDER_READ, JOBFINDER_RUN}),
     ),
     AgentSpec(
         "career",
