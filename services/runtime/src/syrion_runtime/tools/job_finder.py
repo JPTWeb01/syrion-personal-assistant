@@ -406,8 +406,8 @@ class JobFinderReader:
             return _fetch_problem(error)
         return None
 
-    def read(self, repo: str) -> dict[str, Any]:
-        """The matches at the clone's last fetched origin/main."""
+    def _commit(self, repo: str) -> str:
+        """The clone's last fetched origin/main; refused before the first download."""
         try:
             commit = self.git(
                 repo, ["rev-parse", "--verify", "--quiet", f"{REF}^{{commit}}"], GIT_TIMEOUT_S
@@ -417,6 +417,15 @@ class JobFinderReader:
         sha = commit.decode("ascii", "replace").strip()
         if not _SHA1.match(sha):
             raise JobRefused("not_fetched", "the clone has no copy of origin/main yet")
+        return sha
+
+    def guides(self, repo: str) -> list[dict[str, Any]]:
+        """Only the study guides at the clone's last fetched origin/main; no match is read."""
+        return self._guides(repo, self._commit(repo))
+
+    def read(self, repo: str) -> dict[str, Any]:
+        """The matches at the clone's last fetched origin/main."""
+        sha = self._commit(repo)
         try:
             when = self.git(repo, ["show", "-s", "--format=%cI", sha], GIT_TIMEOUT_S)
             size = self.git(repo, ["cat-file", "-s", f"{sha}:{MATCHES_PATH}"], GIT_TIMEOUT_S)

@@ -323,3 +323,30 @@ def test_prepare_for_an_interview_and_save_it(
     text = note.read_text(encoding="utf-8")
     assert "- [ ] (technical) Why FastAPI?" in text
     assert "- Syrion: FastAPI" in text
+
+    # One logged by hand has no research: the owner types its stack instead (ADR-0044).
+    elsewhere = f"{FOLDER}/Elsewhere - Designer.md"
+    with api.websocket_connect(WS, headers=ORIGIN) as ws:
+        _approve(api, device, _card(ws, {"type": "read"}))
+        assert ws.receive_json()["type"] == "result"
+        ws.send_json({"type": "stack_prep", "path": elsewhere, "stack": []})
+        assert ws.receive_json()["code"] == "invalid_stack"
+        ws.send_json({"type": "stack_prep", "path": elsewhere, "stack": ["x" * 61]})
+        assert ws.receive_json()["type"] == "error"
+        card = _card(ws, {"type": "stack_prep", "path": elsewhere, "stack": ["FastAPI", "Figma"]})
+        assert card["approval"]["tool"] == "career.read_stack_prep"
+        assert card["approval"]["params"] == {"stack": ["FastAPI", "Figma"]}
+        _approve(api, device, card)
+        result = ws.receive_json()
+        assert (result["type"], result["result"]) == (
+            "result",
+            {"stack": ["FastAPI", "Figma"]},
+        )
+        prep = ws.receive_json()["prep"]
+        assert (prep["company"], prep["job"], prep["stack"]) == (
+            "Elsewhere",
+            None,
+            ["FastAPI", "Figma"],
+        )
+        assert prep["guides_state"] == "ok"
+        assert [p["name"] for p in prep["projects"]] == ["Syrion"]

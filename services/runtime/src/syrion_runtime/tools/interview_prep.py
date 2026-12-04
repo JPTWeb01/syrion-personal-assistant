@@ -12,6 +12,12 @@ page, for one application logged from a Job Finder match whose status is "interv
   are skipped, as are finished ones), the name, status and "Next" item of those that mention a
   tech in the stack, and which techs. The vault is optional: with it off, no projects are shown.
 
+A second R0 tool, ``career.read_stack_prep`` (ADR-0044, part 8b-3b), is for an interview logged
+by hand, which has no Job Finder research. Its only params are the tech stack the owner typed for
+that job. It reads the same project notes, and the study guides through
+``JobFinderReader.guides`` (only when Job Finder is set and its source is on), which reads no
+match at all. Without Job Finder the guides are left out and the page says so.
+
 No model is used. Everything is untrusted text (X3): cleaned by the readers, matched by Syrion
 itself and shown as plain text on this PC only.
 """
@@ -29,11 +35,15 @@ from syrion_runtime.brief.sections import FINISHED, PROJECTS, frontmatter, next_
 from syrion_runtime.gateway import OperationFields, OperationRequest, RiskTier, ToolSpec
 from syrion_runtime.search.indexer import VaultReader
 from syrion_runtime.sources import Sources
-from syrion_runtime.tools.career import file_name
+from syrion_runtime.tools.career import CareerRefused, file_name
+from syrion_runtime.tools.cloud import find_secret
 from syrion_runtime.tools.job_finder import SOURCE, JobFinderReader, JobFinderStore, JobRefused
 from syrion_runtime.tools.untrusted import clean_text
 
 TOOL = "career.read_prep"
+STACK_TOOL = "career.read_stack_prep"
+STACK_TARGET = PROJECTS  # the stack prep reads the project notes, and maybe the study guides
+TECH_CHARS = 60
 PREP_FOLDER = "02_Areas/Career/Interviews"
 MAX_PROJECT_NOTES = 50  # project notes looked at
 MAX_PROJECTS = 5  # shown, the ones mentioning the most of the stack
@@ -42,6 +52,7 @@ MAX_GUIDE_SECTIONS = 3
 MAX_TECHS = 30
 LINE_CHARS = 600
 _JOB_ID = re.compile(r"^[^\x00-\x1f\x7f]{1,200}$")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 SHORT = 3  # a tech this short ("Go", "AWS") must match its case exactly
 
 
@@ -189,6 +200,90 @@ def prep_tools(
     ]
 
 
+# -- the stack prep, for an interview logged by hand (ADR-0044) ----------------------------------
+
+
+def typed_stack(value: object) -> list[str]:
+    """The stack the owner typed: 1 to 30 techs of at most 60 characters, once each.
+
+    Refused (``invalid_stack``) when it isn't that, or when an item looks like a key or password.
+    """
+    if not isinstance(value, list) or not value or len(value) > MAX_TECHS:
+        raise CareerRefused("invalid_stack", f"type 1 to {MAX_TECHS} techs, separated by commas")
+    techs: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str) or _CONTROL.search(item):
+            raise CareerRefused("invalid_stack", "each tech is a short name on one line")
+        tech = " ".join(item.split())
+        if not 2 <= len(tech) <= TECH_CHARS:
+            raise CareerRefused("invalid_stack", f"each tech is 2 to {TECH_CHARS} characters long")
+        if tech.casefold() not in seen:
+            seen.add(tech.casefold())
+            techs.append(tech)
+    if find_secret(techs) is not None:
+        raise CareerRefused("invalid_stack", "that looks like a key or password, not a tech")
+    return techs
+
+
+def stack_prep_tools(
+    store: JobFinderStore,
+    sources: Sources,
+    vault_reader: VaultReader,
+    reader: JobFinderReader | None = None,
+) -> list[ToolSpec]:
+    """``career.read_stack_prep``: R0, approved on the PC only."""
+    reader = reader or JobFinderReader()
+
+    def checked(operation: OperationFields) -> list[str]:
+        params = operation.params
+        if set(params) != {"stack"} or operation.target != STACK_TARGET:
+            raise CareerRefused("invalid_params", "this tool takes the tech stack you typed")
+        stack = typed_stack(params["stack"])
+        if stack != params["stack"]:
+            raise CareerRefused("invalid_params", "the stack wasn't cleaned before it was proposed")
+        return stack
+
+    def validate(operation: OperationFields) -> None:
+        checked(operation)
+
+    def guides_for(terms: Sequence[str]) -> tuple[str, list[dict[str, Any]]]:
+        repo = store.get()
+        if repo is None:
+            return "not_set", []
+        if not sources.enabled(SOURCE):
+            return "off", []
+        try:
+            return "ok", matching_guides(reader.guides(repo), terms)
+        except JobRefused:
+            return "unavailable", []
+
+    def execute(operation: OperationRequest) -> dict[str, Any]:
+        stack = checked(operation)
+        terms = tech_terms(stack)
+        projects = matching_projects(vault_reader, terms)
+        state, guides = guides_for(terms)
+        return {
+            "stack": stack,
+            "vault": projects is not None,
+            "projects": projects or [],
+            "guides_state": state,
+            "guides": guides,
+        }
+
+    # Approved on the PC only: the page shows private notes.
+    return [
+        ToolSpec(
+            STACK_TOOL,
+            RiskTier.R0,
+            reversible=True,
+            validate=validate,
+            execute=execute,
+            local_only=True,
+        )
+    ]
+
+
 # -- the prep kept in memory, and its note ------------------------------------------------------
 
 
@@ -198,7 +293,7 @@ class Prep:
     company: str
     role: str
     day: date
-    read: dict[str, Any]  # what career.read_prep returned
+    read: dict[str, Any]  # what career.read_prep or career.read_stack_prep returned
     study: tuple[str, ...]  # this week's study plan topics that touch the stack
 
 
@@ -225,21 +320,68 @@ def prep_path(prep: Prep) -> str:
     return f"{PREP_FOLDER}/{file_name(prep.company, prep.role)}"
 
 
-def prep_note(prep: Prep) -> str:
-    """The prep as a new Markdown note: plain lines, a checkbox per question."""
-    job = prep.read["job"]
+def _header(prep: Prep, job_id: str | None) -> list[str]:
     out = [
         "---",
         "type: interview-prep",
         f"company: {_quoted(_line(prep.company, 120))}",
         f"role: {_quoted(_line(prep.role, 120))}",
-        f"job_id: {_quoted(_line(job['id'], 200))}",
-        f"created: {prep.day.isoformat()}",
-        "---",
-        "",
-        f"# Interview prep: {_line(' - '.join(p for p in (prep.company, prep.role) if p), 250)}",
-        "",
     ]
+    if job_id is not None:
+        out.append(f"job_id: {_quoted(_line(job_id, 200))}")
+    out.extend(
+        [
+            f"created: {prep.day.isoformat()}",
+            "---",
+            "",
+            "# Interview prep: "
+            + _line(" - ".join(p for p in (prep.company, prep.role) if p), 250),
+            "",
+        ]
+    )
+    return out
+
+
+def _projects_and_study(prep: Prep) -> list[str]:
+    out: list[str] = []
+    projects = prep.read.get("projects", [])
+    if projects:
+        out.extend(["## Your projects to talk about", ""])
+        for project in projects:
+            techs = ", ".join(project["techs"])
+            out.append(f"- {_line(project['name'], 120)}: {_line(techs, 400)}")
+        out.append("")
+    guides = prep.read.get("guides", [])
+    if guides or prep.study:
+        out.extend(["## Study", ""])
+        for guide in guides:
+            out.append(
+                f"- Guide {_line(guide['project'], 100)}: {_line(', '.join(guide['sections']))}"
+            )
+        out.extend(f"- This week's study plan: {_line(topic, 60)}" for topic in prep.study)
+        out.append("")
+    return out
+
+
+def _stack_note(prep: Prep) -> str:
+    """A hand-logged interview's prep: the typed stack, the matches and empty sections to fill."""
+    out = _header(prep, None)
+    out.append("Logged by hand, so there is no company research. The tech stack is what you typed.")
+    out.append("")
+    out.extend(["## Tech stack", "", _line(", ".join(prep.read.get("stack", [])), 2000), ""])
+    out.extend(_projects_and_study(prep))
+    out.extend(["## Questions they may ask", "", "- [ ] ", ""])
+    out.extend(["## Questions to ask them", "", "- [ ] ", ""])
+    out.extend(["## My answers", "", ""])
+    return "\n".join(out)
+
+
+def prep_note(prep: Prep) -> str:
+    """The prep as a new Markdown note: plain lines, a checkbox per question."""
+    if "job" not in prep.read:
+        return _stack_note(prep)
+    job = prep.read["job"]
+    out = _header(prep, job["id"])
     if job.get("url"):
         out.extend([f"Job posting: {_line(job['url'], 2000)}", ""])
     out.append("From Job Finder's research. Check the facts before you rely on them.")
@@ -272,21 +414,6 @@ def prep_note(prep: Prep) -> str:
         out.extend(["## Gaps to be ready for", ""])
         out.extend(f"- {_line(gap)}" for gap in job["gaps"])
         out.append("")
-    projects = prep.read.get("projects", [])
-    if projects:
-        out.extend(["## Your projects to talk about", ""])
-        for project in projects:
-            techs = ", ".join(project["techs"])
-            out.append(f"- {_line(project['name'], 120)}: {_line(techs, 400)}")
-        out.append("")
-    guides = prep.read.get("guides", [])
-    if guides or prep.study:
-        out.extend(["## Study", ""])
-        for guide in guides:
-            out.append(
-                f"- Guide {_line(guide['project'], 100)}: {_line(', '.join(guide['sections']))}"
-            )
-        out.extend(f"- This week's study plan: {_line(topic, 60)}" for topic in prep.study)
-        out.append("")
+    out.extend(_projects_and_study(prep))
     out.extend(["## My answers", "", ""])
     return "\n".join(out)

@@ -1,4 +1,4 @@
-"""The interview prep page (ADR-0043): the read, the matching, the agent and the note."""
+"""The interview prep page (ADR-0043, ADR-0044): the reads, the matching, the agent and the note."""
 
 from __future__ import annotations
 
@@ -11,7 +11,13 @@ import pytest
 from sqlalchemy import Engine
 
 from syrion_runtime.career_agent import CareerAgent
-from syrion_runtime.gateway import ExecutionError, PermissionGateway, ProposalError, ToolRegistry
+from syrion_runtime.gateway import (
+    ExecutionError,
+    OperationProposal,
+    PermissionGateway,
+    ProposalError,
+    ToolRegistry,
+)
 from syrion_runtime.search.indexer import VaultReader
 from syrion_runtime.sources import Sources
 from syrion_runtime.study_plan import StudyPlan, StudyTopic
@@ -19,6 +25,8 @@ from syrion_runtime.tools.career import CareerRefused, career_tools
 from syrion_runtime.tools.interview_prep import (
     MAX_PROJECTS,
     PREP_FOLDER,
+    STACK_TARGET,
+    STACK_TOOL,
     TOOL,
     Prep,
     matching_guides,
@@ -27,8 +35,10 @@ from syrion_runtime.tools.interview_prep import (
     pick_prep,
     prep_note,
     prep_tools,
+    stack_prep_tools,
     study_topics,
     tech_terms,
+    typed_stack,
 )
 from syrion_runtime.tools.job_finder import JobFinderReader, JobFinderStore, JobRefused
 from syrion_runtime.tools.note_backups import NoteBackups
@@ -150,6 +160,7 @@ def gateway(
             [
                 *career_tools(vaults, reader),
                 *prep_tools(jobstore, sources, reader, JobFinderReader(local_git)),
+                *stack_prep_tools(jobstore, sources, reader, JobFinderReader(local_git)),
                 *note_tools(policy, vaults, sources, NoteBackups(data_dir)),
             ]
         ),
@@ -383,5 +394,134 @@ def test_saving_needs_a_prep_and_the_folder_and_never_overwrites(
     _run(gateway, agent, pending)
     saved = notes / PREP_FOLDER / "Initech - Backend Developer.md"
     assert "- This week's study plan: Kubernetes" in saved.read_text(encoding="utf-8")
+    with pytest.raises(ProposalError, match="exists"):
+        agent.propose_prep_note()
+
+
+# -- an interview logged by hand (ADR-0044) -----------------------------------------------------
+
+MANUAL = f"{APPLICATIONS}/Manual - Backend Developer.md"
+
+
+def test_the_typed_stack_is_cleaned_and_kept_once() -> None:
+    assert typed_stack([" FastAPI ", "Go", "fastapi", "Node  js"]) == ["FastAPI", "Go", "Node js"]
+
+
+@pytest.mark.parametrize(
+    "stack",
+    [
+        [],
+        "FastAPI",
+        ["x"] * 31,
+        ["C"],
+        ["a" * 61],
+        [3],
+        ["Fast\nAPI"],
+        ["sk-" + "a" * 24],
+        ["password: hunter2"],
+    ],
+)
+def test_a_stack_that_is_not_a_list_of_short_techs_is_refused(stack: object) -> None:
+    with pytest.raises(CareerRefused) as refused:
+        typed_stack(stack)
+    assert refused.value.code == "invalid_stack"
+
+
+def test_stack_prep_reads_the_projects_and_guides_but_no_match(
+    gateway: PermissionGateway, agent: CareerAgent
+) -> None:
+    _loaded(gateway, agent)
+    pending = agent.propose_stack_prep(MANUAL, ["FastAPI", "Go", "go"])
+    assert pending.operation.tool == STACK_TOOL
+    assert pending.operation.target == STACK_TARGET
+    assert pending.operation.params == {"stack": ["FastAPI", "Go"]}
+    assert gateway.local_only(STACK_TOOL)
+    result = _run(gateway, agent, pending)
+    assert result["stack"] == ["FastAPI", "Go"]
+    assert [p["name"] for p in result["projects"]] == ["Syrion", "Blog"]
+    assert result["guides_state"] == "ok"
+    assert result["guides"] == [
+        {"project": "syrion", "sections": ["FastAPI basics", "Go channels"]}
+    ]
+    assert "Initech" not in json.dumps(result)
+    assert "TPS" not in json.dumps(result)
+    prep = agent.last_prep()
+    assert prep is not None
+    assert (prep.company, prep.path) == ("Manual", MANUAL)
+
+
+def test_stack_prep_leaves_the_guides_out_without_job_finder(
+    gateway: PermissionGateway, agent: CareerAgent, sources: Sources, jobstore: JobFinderStore
+) -> None:
+    _loaded(gateway, agent)
+    sources.disable("jobs", actor="owner")
+    result = _run(gateway, agent, agent.propose_stack_prep(MANUAL, ["FastAPI"]))
+    assert (result["guides_state"], result["guides"]) == ("off", [])
+    assert [p["name"] for p in result["projects"]] == ["Blog", "Syrion"]
+    jobstore.clear()
+    result = _run(gateway, agent, agent.propose_stack_prep(MANUAL, ["FastAPI"]))
+    assert (result["guides_state"], result["guides"]) == ("not_set", [])
+
+
+def test_stack_prep_needs_an_interview_and_a_clean_stack(
+    gateway: PermissionGateway, agent: CareerAgent
+) -> None:
+    with pytest.raises(CareerRefused) as refused:
+        agent.propose_stack_prep(MANUAL, ["FastAPI"])
+    assert refused.value.code == "not_loaded"
+    _loaded(gateway, agent)
+    with pytest.raises(CareerRefused) as refused:
+        agent.propose_stack_prep(f"{APPLICATIONS}/Other - Backend Developer.md", ["FastAPI"])
+    assert refused.value.code == "not_interview"
+    with pytest.raises(CareerRefused) as refused:
+        agent.propose_stack_prep(MANUAL, [])
+    assert refused.value.code == "invalid_stack"
+
+
+@pytest.mark.parametrize(
+    ("target", "params"),
+    [
+        (STACK_TARGET, {"stack": ["FastAPI", "fastapi"]}),
+        (STACK_TARGET, {"stack": ["FastAPI"], "job_id": "a"}),
+        ("02_Areas", {"stack": ["FastAPI"]}),
+    ],
+)
+def test_the_tool_refuses_a_stack_that_was_not_cleaned(
+    gateway: PermissionGateway, target: str, params: dict[str, Any]
+) -> None:
+    with pytest.raises(ProposalError):
+        gateway.propose(
+            OperationProposal(
+                agent_id="career",
+                tool=STACK_TOOL,
+                target=target,
+                params=params,
+                scope="x",
+                data_read="x",
+                data_written_or_sent="x",
+                destination="this PC",
+                expected_result="x",
+                risks="x",
+            )
+        )
+
+
+def test_a_hand_logged_prep_saves_with_empty_sections_to_fill(
+    gateway: PermissionGateway, agent: CareerAgent, notes: Path
+) -> None:
+    _loaded(gateway, agent)
+    _run(gateway, agent, agent.propose_stack_prep(MANUAL, ["FastAPI", "Go"]))
+    (notes / PREP_FOLDER).mkdir(parents=True)
+    _run(gateway, agent, agent.propose_prep_note())
+    text = (notes / PREP_FOLDER / "Manual - Backend Developer.md").read_text(encoding="utf-8")
+    assert text.startswith('---\ntype: interview-prep\ncompany: "Manual"\n')
+    assert "job_id" not in text
+    assert "Logged by hand, so there is no company research." in text
+    assert "## Tech stack\n\nFastAPI, Go\n" in text
+    assert "- Syrion: FastAPI, Go" in text
+    assert "- Guide syrion: FastAPI basics, Go channels" in text
+    assert "## Questions they may ask\n\n- [ ] \n" in text
+    assert "## Questions to ask them\n\n- [ ] \n" in text
+    assert text.endswith("## My answers\n\n")
     with pytest.raises(ProposalError, match="exists"):
         agent.propose_prep_note()

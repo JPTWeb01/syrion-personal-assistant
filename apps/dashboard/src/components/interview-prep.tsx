@@ -9,11 +9,19 @@ import { type CareerStatus } from "@/lib/runtime";
 
 export type Prep = NonNullable<CareerStatus["prep"]>;
 
+const GUIDES_LEFT_OUT: Record<string, string> = {
+  not_set: "Job Finder isn't set up, so its study guides weren't looked at.",
+  off: "Job Finder is switched off in Settings, so its study guides weren't looked at.",
+  unavailable:
+    "Job Finder's study guides couldn't be read (press Load matches on the Jobs page once), so they were left out.",
+};
+
 /**
  * An interview's prep (ADR-0043), on this PC only: what Job Finder already researched for the
  * match, the project notes and guide sections that mention its tech stack, and this week's study
- * topics that touch it. No AI model writes any of it; saving is an ordinary create card for
- * 02_Areas/Career/Interviews/<Company - Role>.md, which never overwrites.
+ * topics that touch it. For an interview logged by hand (ADR-0044) there is no research: the
+ * stack is what the owner typed. No AI model writes any of it; saving is an ordinary create card
+ * for 02_Areas/Career/Interviews/<Company - Role>.md, which never overwrites.
  */
 export function PrepCard({
   prep,
@@ -27,18 +35,28 @@ export function PrepCard({
   onSave: () => void;
 }) {
   const { job } = prep;
+  const stack = job ? job.tech_stack : prep.stack;
+  const leftOut = GUIDES_LEFT_OUT[prep.guides_state];
   return (
     <Card className="space-y-4" aria-labelledby="interview-prep">
       <div className="space-y-1">
         <CardTitle id="interview-prep" className="text-lg break-words">
-          Interview prep: {prep.role || job.title} at {prep.company || job.company}
+          Interview prep: {prep.role || job?.title || "Untitled role"} at{" "}
+          {prep.company || job?.company || "an unnamed company"}
         </CardTitle>
-        <CardDescription>
-          From Job Finder&apos;s research
-          {prep.committed && ` (downloaded ${prep.committed.slice(0, 10)})`}. Research can be wrong
-          or out of date, so check the facts before the interview.
-        </CardDescription>
-        {job.url && (
+        {job ? (
+          <CardDescription>
+            From Job Finder&apos;s research
+            {prep.committed && ` (downloaded ${prep.committed.slice(0, 10)})`}. Research can be
+            wrong or out of date, so check the facts before the interview.
+          </CardDescription>
+        ) : (
+          <CardDescription>
+            Logged by hand, so no company research is available. These are your notes that match the
+            tech stack you typed.
+          </CardDescription>
+        )}
+        {job?.url && (
           <a
             href={job.url}
             target="_blank"
@@ -51,7 +69,7 @@ export function PrepCard({
         )}
       </div>
 
-      {(job.company_summary || job.facts.length > 0) && (
+      {job && (job.company_summary || job.facts.length > 0) && (
         <section className="space-y-1">
           <h3 className="font-medium">The company</h3>
           {job.company_summary && (
@@ -70,11 +88,11 @@ export function PrepCard({
         </section>
       )}
 
-      {job.tech_stack.length > 0 && (
+      {stack.length > 0 && (
         <section className="space-y-1">
           <h3 className="font-medium">Tech stack</h3>
           <div className="flex flex-wrap gap-1">
-            {job.tech_stack.map((tech) => (
+            {stack.map((tech) => (
               <Badge key={tech} tone="neutral">
                 {tech}
               </Badge>
@@ -83,34 +101,36 @@ export function PrepCard({
         </section>
       )}
 
-      <section className="space-y-1">
-        <h3 className="font-medium">Questions they may ask</h3>
-        {job.questions.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Job Finder wrote no questions for this job.
-          </p>
-        ) : (
-          <ul className="space-y-2 text-sm">
-            {job.questions.map((item, index) => (
-              <li key={index} className="space-y-0.5">
-                <span className="break-words">
-                  {item.type && <span className="text-muted-foreground">({item.type}) </span>}
-                  {item.question}
-                </span>
-                {item.talking_points.length > 0 && (
-                  <ul className="list-disc pl-5 text-muted-foreground">
-                    {item.talking_points.map((point, i) => (
-                      <li key={i}>{point}</li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {job && (
+        <section className="space-y-1">
+          <h3 className="font-medium">Questions they may ask</h3>
+          {job.questions.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Job Finder wrote no questions for this job.
+            </p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {job.questions.map((item, index) => (
+                <li key={index} className="space-y-0.5">
+                  <span className="break-words">
+                    {item.type && <span className="text-muted-foreground">({item.type}) </span>}
+                    {item.question}
+                  </span>
+                  {item.talking_points.length > 0 && (
+                    <ul className="list-disc pl-5 text-muted-foreground">
+                      {item.talking_points.map((point, i) => (
+                        <li key={i}>{point}</li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
-      {job.ask_them.length > 0 && (
+      {job && job.ask_them.length > 0 && (
         <section className="space-y-1">
           <h3 className="font-medium">Questions to ask them</h3>
           <ul className="list-disc space-y-0.5 pl-5 text-sm">
@@ -121,7 +141,7 @@ export function PrepCard({
         </section>
       )}
 
-      {job.gaps.length > 0 && (
+      {job && job.gaps.length > 0 && (
         <section className="space-y-1">
           <h3 className="font-medium">Gaps to be ready for</h3>
           <ul className="list-disc space-y-0.5 pl-5 text-sm">
@@ -140,7 +160,7 @@ export function PrepCard({
           </p>
         ) : prep.projects.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            None of your notes in 03_Projects mention this job&apos;s tech stack.
+            None of your notes in 03_Projects mention {job ? "this job's" : "that"} tech stack.
           </p>
         ) : (
           <ul className="space-y-1 text-sm">
@@ -157,9 +177,10 @@ export function PrepCard({
         )}
       </section>
 
-      {(prep.guides.length > 0 || prep.study.length > 0) && (
+      {(prep.guides.length > 0 || prep.study.length > 0 || leftOut) && (
         <section className="space-y-1">
           <h3 className="font-medium">Study</h3>
+          {leftOut && <p className="text-sm text-muted-foreground">{leftOut}</p>}
           <ul className="list-disc space-y-0.5 pl-5 text-sm">
             {prep.guides.map((guide) => (
               <li key={guide.project}>
@@ -174,10 +195,11 @@ export function PrepCard({
       )}
 
       <CardDescription>
-        Save it as a new note in {status.prep_folder}, with a box to tick per question and room for
-        your answers.
-        {!status.prep_folder_ready &&
-          ` Create the ${status.prep_folder} folder in Obsidian first.`}{" "}
+        Save it as a new note in {status.prep_folder},{" "}
+        {job
+          ? "with a box to tick per question and room for your answers."
+          : "with empty sections for the questions they may ask, the questions to ask them and your answers."}
+        {!status.prep_folder_ready && ` Create the ${status.prep_folder} folder in Obsidian first.`}{" "}
         Syrion never overwrites a note.
       </CardDescription>
       <Button variant="outline" onClick={onSave} disabled={busy}>

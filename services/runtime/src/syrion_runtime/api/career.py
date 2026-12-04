@@ -11,6 +11,7 @@ Protocol, one JSON object per text frame:
           {"type": "plan"}                         propose reading this week's gaps (ADR-0042)
           {"type": "save_plan"}                    propose saving that plan as a new note
           {"type": "prep", "path"}                 propose reading an interview's prep (ADR-0043)
+          {"type": "stack_prep", "path", "stack"}  the same for one logged by hand (ADR-0044)
           {"type": "save_prep"}                    propose saving that prep as a new note
           {"type": "cancel"}                       the card waiting, if any
   server  the same frames as /api/notes/ws: approval_needed, result, ended, refused, error, and
@@ -37,7 +38,7 @@ from syrion_runtime.search.indexer import VaultReader
 from syrion_runtime.sources import Sources
 from syrion_runtime.study_plan import STUDY_FOLDER, STUDY_MODEL, StudyPlan
 from syrion_runtime.tools.career import FOLDER, FOLLOW_UP_DAYS, LINK_CHARS, STATUSES
-from syrion_runtime.tools.interview_prep import PREP_FOLDER, Prep
+from syrion_runtime.tools.interview_prep import PREP_FOLDER, STACK_TOOL, TECH_CHARS, Prep
 from syrion_runtime.tools.interview_prep import TOOL as PREP_TOOL
 from syrion_runtime.tools.job_finder import SOURCE as JOBS_SOURCE
 from syrion_runtime.tools.job_finder import JobFinderStore
@@ -147,7 +148,11 @@ class PrepResponse(BaseModel):
     role: str
     day: str
     committed: str | None  # when Job Finder's matches were last downloaded
-    job: PrepJobResponse
+    job: PrepJobResponse | None  # None for an interview logged by hand (ADR-0044)
+    stack: list[str]  # the techs typed for one logged by hand; empty otherwise
+    # For one logged by hand: "ok", or why the study guides were left out
+    # ("not_set", "off", "unavailable"). Always "ok" for one from Job Finder.
+    guides_state: Literal["ok", "not_set", "off", "unavailable"]
     vault: bool  # the vault was on, so project notes could be matched
     projects: list[PrepProjectResponse]
     guides: list[PrepGuideResponse]
@@ -162,7 +167,9 @@ def prep_response(prep: Prep) -> PrepResponse:
         role=prep.role,
         day=prep.day.isoformat(),
         committed=read.get("committed") or None,
-        job=PrepJobResponse.model_validate(read["job"]),
+        job=PrepJobResponse.model_validate(read["job"]) if "job" in read else None,
+        stack=list(read.get("stack", [])),
+        guides_state=read.get("guides_state", "ok"),
         vault=bool(read.get("vault")),
         projects=[PrepProjectResponse.model_validate(p) for p in read.get("projects", [])],
         guides=[PrepGuideResponse.model_validate(g) for g in read.get("guides", [])],
@@ -264,12 +271,25 @@ class PrepFrame(BaseModel):
     path: str = Field(max_length=512)
 
 
+class StackPrepFrame(BaseModel):
+    type: Literal["stack_prep"]
+    path: str = Field(max_length=512)
+    stack: list[Annotated[str, Field(max_length=TECH_CHARS)]] = Field(max_length=30)
+
+
 class SavePrepFrame(BaseModel):
     type: Literal["save_prep"]
 
 
 _Proposal = (
-    ReadFrame | LogFrame | StatusFrame | PlanFrame | SavePlanFrame | PrepFrame | SavePrepFrame
+    ReadFrame
+    | LogFrame
+    | StatusFrame
+    | PlanFrame
+    | SavePlanFrame
+    | PrepFrame
+    | StackPrepFrame
+    | SavePrepFrame
 )
 
 
@@ -296,6 +316,8 @@ class CareerConnection(CardConnection):
     def _propose(self, frame: _Proposal) -> PendingApproval:
         if isinstance(frame, PrepFrame):
             return self._career.propose_prep(frame.path)
+        if isinstance(frame, StackPrepFrame):
+            return self._career.propose_stack_prep(frame.path, frame.stack)
         if isinstance(frame, SavePrepFrame):
             return self._career.propose_prep_note()
         if isinstance(frame, ReadFrame):
@@ -327,10 +349,12 @@ class CareerConnection(CardConnection):
         if card.operation.tool == PREP_TOOL:
             # The page follows in the prep frame.
             return {"job_id": result.get("job", {}).get("id")}
+        if card.operation.tool == STACK_TOOL:
+            return {"stack": result.get("stack", [])}
         return result
 
     async def _after(self, card: PendingApproval, result: dict[str, Any]) -> None:
-        if card.operation.tool == PREP_TOOL:
+        if card.operation.tool in (PREP_TOOL, STACK_TOOL):
             prep = self._career.last_prep()
             if prep is not None:
                 await self._send(

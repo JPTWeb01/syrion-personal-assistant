@@ -162,6 +162,7 @@ def test_the_agent_center_lists_every_agent(api: TestClient, device: SoftAuthent
         "career.read_applications",
         "career.read_gaps",
         "career.read_prep",
+        "career.read_stack_prep",
         "obsidian.create_note",
         "obsidian.edit_note",
     ]
