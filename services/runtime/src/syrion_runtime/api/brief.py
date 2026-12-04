@@ -32,7 +32,9 @@ STATUS = {"stopped": 423, "phone_off": 403}
 
 
 class BriefSwitchResponse(BaseModel):
-    name: Literal["jobs", "inbox", "projects", "deadlines", "websites", "review", "phone"]
+    name: Literal[
+        "jobs", "inbox", "projects", "deadlines", "websites", "review", "applications", "phone"
+    ]
     label: str
     description: str
     on: bool
@@ -135,6 +137,26 @@ class BriefReview(BaseModel):
     items: list[BriefReviewItem] = []
 
 
+class BriefApplicationCounts(BaseModel):
+    applied: int = 0
+    interview: int = 0
+    offer: int = 0
+    rejected: int = 0
+    withdrawn: int = 0
+    other: int = 0  # a status the tracker doesn't know
+
+
+class BriefApplications(BaseModel):
+    """How the application notes stand (ADR-0041): counts only, read again on every open."""
+
+    state: SectionState
+    code: str | None = None
+    total: int = 0
+    statuses: BriefApplicationCounts = BriefApplicationCounts()
+    follow_up: int = 0  # at "applied" for 14 days or more with no change
+    more: bool = False  # more notes than were read
+
+
 class BriefResponse(BaseModel):
     day: str  # the local day it was built for
     built_at: int
@@ -144,6 +166,7 @@ class BriefResponse(BaseModel):
     deadlines: BriefDeadlines
     websites: BriefWebsites | None = None  # absent from a phone's older cache
     review: BriefReview | None = None
+    applications: BriefApplications | None = None
 
 
 router = APIRouter(prefix="/api/brief", responses=ERRORS)

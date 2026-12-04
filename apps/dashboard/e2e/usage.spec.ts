@@ -173,7 +173,7 @@ test("the phone's tab labels never overlap or leave the screen", async ({ page, 
   test.skip((viewport?.width ?? 0) >= 1024, "the sidebar is used on wide screens");
   await page.goto("/usage/");
   const links = page.getByRole("navigation", { name: "Main" }).getByRole("link");
-  await expect(links).toHaveCount(10);
+  await expect(links).toHaveCount(11);
   // The labels use the system font, so widths differ by OS. A label too long for its cell is cut
   // short with an ellipsis (the link's name stays whole), so measure what is shown: the text,
   // clipped to its label box. Labels must stay apart and on screen.

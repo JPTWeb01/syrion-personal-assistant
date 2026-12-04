@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from syrion_runtime.tools.career import TOOL as CAREER_READ
 from syrion_runtime.tools.cloud import TOOL as CLOUD_CHAT
 from syrion_runtime.tools.job_finder import TOOL as JOBFINDER_READ
 from syrion_runtime.tools.notes import (
@@ -71,10 +72,18 @@ AGENTS: tuple[AgentSpec, ...] = (
         frozenset({JOBFINDER_READ}),
     ),
     AgentSpec(
+        "career",
+        "Career",
+        "Tracks your job applications as notes in 02_Areas/Career/Applications: logs one you "
+        "applied to and changes its status after you approve it on this PC. Never applies, and "
+        "uses no model",
+        frozenset({CAREER_READ, CREATE_TOOL, EDIT_TOOL}),
+    ),
+    AgentSpec(
         "brief",
         "Morning brief",
-        "Puts together your day: new job matches, notes waiting in the phone inbox and each "
-        "project's next step. Proposes nothing",
+        "Puts together your day: new job matches, notes waiting in the phone inbox, each "
+        "project's next step and how your applications stand. Proposes nothing",
         frozenset(),
         reads=("Morning brief switches",),
     ),

@@ -35,6 +35,7 @@ def test_off_sections_are_not_read_and_a_failure_stays_in_its_section() -> None:
         "deadlines": {"state": "off"},
         "websites": {"state": "off"},
         "review": {"state": "off"},
+        "applications": {"state": "off"},
     }
     assert sorted(reads.calls) == ["inbox", "projects"]
 
@@ -47,6 +48,14 @@ def test_everything_off_reads_nothing() -> None:
     out = run_graph(graph, {})
     assert out == {
         key: {"state": "off"}
-        for key in ("jobs", "inbox", "projects", "deadlines", "websites", "review")
+        for key in (
+            "jobs",
+            "inbox",
+            "projects",
+            "deadlines",
+            "websites",
+            "review",
+            "applications",
+        )
     }
     assert reads.calls == []

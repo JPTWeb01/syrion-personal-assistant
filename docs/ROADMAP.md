@@ -244,10 +244,16 @@ jobs. Split in two (2026-12-01):
       approved read, on the Jobs page on the PC and the phone (guides paged), as plain text
     - [x] 8a-2b: Chat attachments (a match, today's top 20, a study guide, a vault note): local
       model first, Groq if picked and always PRIVATE, never Gemini's free tier (ADR-0032)
-- [ ] Part 8b (with Phase 7's Career agent): application tracking in `02_Areas\Career` (the owner
-  says "I applied", the agent proposes the note); skill gaps turned into a weekly study plan; an
-  interview prep page from Job Finder's research, the project notes and the study guides; an
-  approved `workflow_dispatch` to start a fresh run
+- [ ] Part 8b (with Phase 7's Career agent)
+  - [x] 8b-1 ([ADR-0041](decisions/0041-application-tracker.md)): application tracking in
+    `02_Areas/Career/Applications`: "I applied" on a match (or a form) proposes a new note, an
+    Applications page lists them with their status and a "Follow up?" tag after 14 days, a status
+    change is an edit card with a backup, all approved on the PC; an "Applications" brief section
+    with counts only
+  - [ ] 8b-2: skill gaps turned into a weekly study plan
+  - [ ] 8b-3: an interview prep page from Job Finder's research, the project notes and the study
+    guides
+  - [ ] 8b-4: an approved `workflow_dispatch` to start a fresh Job Finder run
 
 **Exit:** Job Finder is unchanged and still works on its own; adapter tests pass.
 

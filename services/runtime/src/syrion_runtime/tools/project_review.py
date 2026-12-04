@@ -194,4 +194,9 @@ def review_tools(
         root, since = checked(operation)
         return read_review(vault_reader, root, repos, since)
 
-    return [ToolSpec(TOOL, RiskTier.R0, reversible=True, validate=validate, execute=execute)]
+    # Approved on the PC only, as ADR-0040 says: the commits are shown on the Notes page here.
+    return [
+        ToolSpec(
+            TOOL, RiskTier.R0, reversible=True, validate=validate, execute=execute, local_only=True
+        )
+    ]

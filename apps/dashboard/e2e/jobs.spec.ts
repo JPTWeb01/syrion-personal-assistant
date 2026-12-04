@@ -424,3 +424,66 @@ test("Ask in Chat attaches today's top matches as a short list", async ({ page }
     "Study guide: devquiz",
   );
 });
+
+test("I applied on a match proposes a note, and a job already logged is explained", async ({
+  page,
+}) => {
+  await signedIn(page);
+  let socket: WebSocketRoute | null = null;
+  await fakeSocket(page, (frame, ws) => {
+    socket = ws;
+    if (frame.type === "read") ws.send(JSON.stringify(CARD));
+  });
+  const career: Record<string, unknown>[] = [];
+  await page.routeWebSocket("**/api/career/ws", (ws) => {
+    ws.onMessage((message) => {
+      const frame = JSON.parse(String(message)) as Record<string, unknown>;
+      career.push(frame);
+      if (frame.job_id === "a")
+        ws.send(
+          JSON.stringify({
+            type: "approval_needed",
+            approval: {
+              ...CARD.approval,
+              approval_id: "c".repeat(32),
+              agent_id: "career",
+              tool: "obsidian.create_note",
+              risk_tier: "R1",
+            },
+          }),
+        );
+      if (frame.job_id === "b")
+        ws.send(JSON.stringify({ type: "refused", code: "already_logged", detail: "" }));
+    });
+  });
+  await page.goto("/jobs/");
+  await page.getByRole("button", { name: "Load today's matches" }).click();
+  await expect(page.getByRole("button", { name: "Approve with passkey" })).toBeVisible();
+  (socket as WebSocketRoute | null)?.send(
+    JSON.stringify({
+      type: "result",
+      approval_id: CARD.approval.approval_id,
+      tool: "jobfinder.read",
+      result: RESULT,
+    }),
+  );
+  const all = page.getByRole("region", { name: "All matches" });
+  await all.getByText("Senior Python Developer", { exact: true }).click();
+  await all.getByRole("button", { name: "I applied" }).first().click();
+  await expect(page.getByRole("heading", { name: "Log this application?" })).toBeVisible();
+  expect(career).toEqual([
+    {
+      type: "log",
+      company: "Northwind",
+      role: "Senior Python Developer",
+      link: "https://jobs.example/a",
+      location: "Remote, Canada",
+      score: 88,
+      job_id: "a",
+    },
+  ]);
+
+  await all.getByText("Frontend Developer", { exact: true }).click();
+  await all.getByRole("button", { name: "I applied" }).nth(1).click();
+  await expect(all.getByText("This job is already logged.")).toBeVisible();
+});

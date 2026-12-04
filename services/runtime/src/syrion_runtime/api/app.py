@@ -20,6 +20,7 @@ from syrion_runtime.api import agents as agents_api
 from syrion_runtime.api import approvals as approvals_api
 from syrion_runtime.api import auth as auth_api
 from syrion_runtime.api import brief as brief_api
+from syrion_runtime.api import career as career_api
 from syrion_runtime.api import chat as chat_api
 from syrion_runtime.api import jobs as jobs_api
 from syrion_runtime.api import notes as notes_api
@@ -38,6 +39,7 @@ from syrion_runtime.auth.service import system_clock
 from syrion_runtime.brief.permission import BriefPermission
 from syrion_runtime.brief.sections import readers as brief_readers
 from syrion_runtime.brief.service import BriefService
+from syrion_runtime.career_agent import CareerAgent
 from syrion_runtime.chat import ChatStore
 from syrion_runtime.chat.cloud import CloudChat
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
@@ -64,6 +66,7 @@ from syrion_runtime.storage.database import (
     ensure_data_dir,
     upgrade_to_head,
 )
+from syrion_runtime.tools.career import applications_section, career_tools
 from syrion_runtime.tools.cloud import CloudLink, cloud_tools
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger
 from syrion_runtime.tools.files import file_tools
@@ -139,6 +142,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         agents = AgentRegistry()
         app.state.agents = agents
         vault_reader = VaultReader(policy, vaults, sources)
+        app.state.vault_reader = vault_reader
         app.state.gateway = PermissionGateway(
             engine,
             registry=ToolRegistry(
@@ -149,6 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     *job_finder_tools(jobfinder, sources),
                     *project_tools(projects, sources),
                     *review_tools(projects, sources, vault_reader),
+                    *career_tools(vaults, vault_reader),
                 ]
             ),
             verifier=verifier,
@@ -156,6 +161,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         app.state.notes_agent = NotesAgent(app.state.gateway, vaults, backups, projects)
         app.state.jobs_agent = JobsAgent(app.state.gateway, jobfinder)
+        # Job applications as notes, written only after a passkey on this PC (ADR-0041).
+        app.state.career_agent = CareerAgent(app.state.gateway, vaults, vault_reader, backups)
         # The hardware monitor, the resource guard and the router (ADR-0019). The router sends to
         # the cloud only what the gateway has just consumed for cloud.chat.
         app.state.local_ai = create_local_ai(settings, engine, cloud_gate=cloud.gate)
@@ -206,6 +213,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.notes_agent.suggested,
                 websites.summary,
                 app.state.notes_agent.review_brief,
+                lambda today: applications_section(vault_reader, today),
             ),
             stopped=stopped,
         )
@@ -307,6 +315,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     relay_api.install(app)
     notes_api.install(app)
     jobs_api.install(app)
+    career_api.install(app)
     sources_api.install(app)
     search_api.install(app)
     brief_api.install(app)

@@ -565,7 +565,15 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   network), never the working folder or a file, and leaves out subjects that look like a key.
   Only the local `gemma3:4b` reads them, fenced as data and held to a schema; a cloud model is
   never used. Saving is an ordinary `obsidian.create_note` card that never overwrites. The brief
-  shows only each project's name and commit count.
+  shows only each project's name and commit count. Its card is `local_only`, so a phone can't
+  approve it.
+- The application tracker (ADR-0041) is the Career agent, allowed only `career.read_applications`,
+  `obsidian.create_note` and `obsidian.edit_note`, and it never uses a model. Its socket works on
+  the PC only and every card is approved there. The page names a Job Finder match or a loaded
+  note; the agent builds the path, the note text and the two-line status edit itself, in
+  `02_Areas/Career/Applications` only, a folder it never creates. Creates never overwrite, a
+  logged job is refused, and an edit keeps a backup and is refused if the note changed. The brief
+  shows only counts by status. Syrion never applies for a job or sends anything.
 
 ## 14. Supply chain and development
 

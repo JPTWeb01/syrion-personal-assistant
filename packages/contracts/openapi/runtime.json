@@ -163,6 +163,88 @@
         "title": "AgentsResponse",
         "type": "object"
       },
+      "ApplicationResponse": {
+        "properties": {
+          "applied": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "follow_up": {
+            "title": "Follow Up",
+            "type": "boolean"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "applied",
+              "interview",
+              "offer",
+              "rejected",
+              "withdrawn",
+              "other"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated"
+          }
+        },
+        "required": [
+          "path",
+          "company",
+          "role",
+          "status",
+          "applied",
+          "updated",
+          "link",
+          "job_id",
+          "follow_up"
+        ],
+        "title": "ApplicationResponse",
+        "type": "object"
+      },
       "ApprovalItemModel": {
         "properties": {
           "approval_id": {
@@ -505,6 +587,99 @@
         "title": "AuditVerifyResponse",
         "type": "object"
       },
+      "BriefApplicationCounts": {
+        "properties": {
+          "applied": {
+            "default": 0,
+            "title": "Applied",
+            "type": "integer"
+          },
+          "interview": {
+            "default": 0,
+            "title": "Interview",
+            "type": "integer"
+          },
+          "offer": {
+            "default": 0,
+            "title": "Offer",
+            "type": "integer"
+          },
+          "other": {
+            "default": 0,
+            "title": "Other",
+            "type": "integer"
+          },
+          "rejected": {
+            "default": 0,
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "withdrawn": {
+            "default": 0,
+            "title": "Withdrawn",
+            "type": "integer"
+          }
+        },
+        "title": "BriefApplicationCounts",
+        "type": "object"
+      },
+      "BriefApplications": {
+        "description": "How the application notes stand (ADR-0041): counts only, read again on every open.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "follow_up": {
+            "default": 0,
+            "title": "Follow Up",
+            "type": "integer"
+          },
+          "more": {
+            "default": false,
+            "title": "More",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "off",
+              "unavailable",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "statuses": {
+            "$ref": "#/components/schemas/BriefApplicationCounts",
+            "default": {
+              "applied": 0,
+              "interview": 0,
+              "offer": 0,
+              "other": 0,
+              "rejected": 0,
+              "withdrawn": 0
+            }
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "BriefApplications",
+        "type": "object"
+      },
       "BriefDeadline": {
         "properties": {
           "date": {
@@ -831,6 +1006,16 @@
       },
       "BriefResponse": {
         "properties": {
+          "applications": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BriefApplications"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "built_at": {
             "title": "Built At",
             "type": "integer"
@@ -988,6 +1173,7 @@
               "deadlines",
               "websites",
               "review",
+              "applications",
               "phone"
             ],
             "title": "Name",
@@ -1159,6 +1345,74 @@
           "options"
         ],
         "title": "BundleOptionsResponse",
+        "type": "object"
+      },
+      "CareerStatusResponse": {
+        "properties": {
+          "applications": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ApplicationResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applications"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "folder_ready": {
+            "title": "Folder Ready",
+            "type": "boolean"
+          },
+          "follow_up_days": {
+            "title": "Follow Up Days",
+            "type": "integer"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "statuses": {
+            "items": {
+              "enum": [
+                "applied",
+                "interview",
+                "offer",
+                "rejected",
+                "withdrawn"
+              ],
+              "type": "string"
+            },
+            "title": "Statuses",
+            "type": "array"
+          },
+          "vault": {
+            "title": "Vault",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "vault",
+          "enabled",
+          "folder",
+          "folder_ready",
+          "statuses",
+          "follow_up_days",
+          "applications",
+          "more"
+        ],
+        "title": "CareerStatusResponse",
         "type": "object"
       },
       "CeremonyResponse": {
@@ -5270,6 +5524,84 @@
           }
         },
         "summary": "Enable Options"
+      }
+    },
+    "/api/career": {
+      "get": {
+        "operationId": "getCareerStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CareerStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Career Status"
       }
     },
     "/api/chat/conversations": {

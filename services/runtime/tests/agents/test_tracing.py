@@ -42,10 +42,11 @@ def test_a_brief_run_creates_no_langsmith_client(monkeypatch: pytest.MonkeyPatch
             lambda _: section,
             websites=lambda: section,
             review=lambda _: section,
+            applications=lambda _: section,
         )
     )
     langsmith_utils.get_env_var.cache_clear()
-    names = ("jobs", "inbox", "projects", "deadlines", "websites", "review")
+    names = ("jobs", "inbox", "projects", "deadlines", "websites", "review", "applications")
     out = run_graph(graph, dict.fromkeys(names, True))
     assert out == dict.fromkeys(names, section)
     assert "LANGSMITH_API_KEY" not in os.environ

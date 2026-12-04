@@ -327,6 +327,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/career": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Career Status */
+        get: operations["getCareerStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat/conversations": {
         parameters: {
             query?: never;
@@ -1005,6 +1022,30 @@ export interface components {
             /** Agents */
             agents: components["schemas"]["AgentResponse"][];
         };
+        /** ApplicationResponse */
+        ApplicationResponse: {
+            /** Applied */
+            applied: string | null;
+            /** Company */
+            company: string;
+            /** Follow Up */
+            follow_up: boolean;
+            /** Job Id */
+            job_id: string;
+            /** Link */
+            link: string | null;
+            /** Path */
+            path: string;
+            /** Role */
+            role: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "applied" | "interview" | "offer" | "rejected" | "withdrawn" | "other";
+            /** Updated */
+            updated: string | null;
+        };
         /** ApprovalItemModel */
         ApprovalItemModel: {
             /** Approval Id */
@@ -1131,6 +1172,78 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "broken";
+        };
+        /** BriefApplicationCounts */
+        BriefApplicationCounts: {
+            /**
+             * Applied
+             * @default 0
+             */
+            applied: number;
+            /**
+             * Interview
+             * @default 0
+             */
+            interview: number;
+            /**
+             * Offer
+             * @default 0
+             */
+            offer: number;
+            /**
+             * Other
+             * @default 0
+             */
+            other: number;
+            /**
+             * Rejected
+             * @default 0
+             */
+            rejected: number;
+            /**
+             * Withdrawn
+             * @default 0
+             */
+            withdrawn: number;
+        };
+        /**
+         * BriefApplications
+         * @description How the application notes stand (ADR-0041): counts only, read again on every open.
+         */
+        BriefApplications: {
+            /** Code */
+            code?: string | null;
+            /**
+             * Follow Up
+             * @default 0
+             */
+            follow_up: number;
+            /**
+             * More
+             * @default false
+             */
+            more: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "off" | "unavailable" | "error";
+            /**
+             * @default {
+             *       "applied": 0,
+             *       "interview": 0,
+             *       "offer": 0,
+             *       "other": 0,
+             *       "rejected": 0,
+             *       "withdrawn": 0
+             *     }
+             */
+            statuses: components["schemas"]["BriefApplicationCounts"];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
         };
         /** BriefDeadline */
         BriefDeadline: {
@@ -1271,6 +1384,7 @@ export interface components {
         };
         /** BriefResponse */
         BriefResponse: {
+            applications?: components["schemas"]["BriefApplications"] | null;
             /** Built At */
             built_at: number;
             /** Day */
@@ -1336,7 +1450,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "jobs" | "inbox" | "projects" | "deadlines" | "websites" | "review" | "phone";
+            name: "jobs" | "inbox" | "projects" | "deadlines" | "websites" | "review" | "applications" | "phone";
             /** On */
             on: boolean;
             /** Until */
@@ -1404,6 +1518,25 @@ export interface components {
             options: {
                 [key: string]: unknown;
             };
+        };
+        /** CareerStatusResponse */
+        CareerStatusResponse: {
+            /** Applications */
+            applications: components["schemas"]["ApplicationResponse"][] | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Folder */
+            folder: string;
+            /** Folder Ready */
+            folder_ready: boolean;
+            /** Follow Up Days */
+            follow_up_days: number;
+            /** More */
+            more: boolean;
+            /** Statuses */
+            statuses: ("applied" | "interview" | "offer" | "rejected" | "withdrawn")[];
+            /** Vault */
+            vault: boolean;
         };
         /** CeremonyResponse */
         CeremonyResponse: {
@@ -3710,6 +3843,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCareerStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerStatusResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Too Many Requests */
