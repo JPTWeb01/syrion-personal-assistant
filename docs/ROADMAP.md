@@ -1,7 +1,6 @@
 # Syrion Roadmap
 
-**Status:** Phases 0–4, 6 and 8 complete; Phase 5 waits on one approval from a phone; Phase 7 in
-progress · **Last updated:** 2026-12-04
+**Status:** Phases 0–6 and 8 complete; Phase 7 in progress · **Last updated:** 2026-12-04
 
 Each phase ships on short-lived branches through pull requests. A phase is complete only when its
 exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
@@ -152,8 +151,8 @@ UI shows no fabricated metrics.
     [`benchmarks/2026-12-01-relay.md`](benchmarks/2026-12-01-relay.md); an active phone stays
     invisible against the host's baseline, and the polling intervals stay as they are
   - [x] T-03 reassessed (2026-12-01, ADR-0028): the browser client stays, R2 stays on the PC
-- [ ] The last exit check: an approval made with the phone's passkey, end to end (chat from the
-  phone already works)
+- [x] The last exit check: an approval made with the phone's passkey, end to end (chat from the
+  phone already works); proven from the audit log
 
 **Exit:** S-12 passes; end-to-end remote chat and approval from a phone; relay load measured;
 T-03 reassessed.
@@ -214,6 +213,11 @@ source has its own switch.
   with a `repo:` line, the local model writes what changed (the plain list if it isn't running)
   beside each note's top Next item, saved as `04_Reviews/<week>.md` only on request; a "Projects
   this week" brief section under its own switch and a Monday reminder on Home
+- [x] Part 7f ([ADR-0046](decisions/0046-developer-repo-status.md)): the Developer agent's repo
+  status on a Developer page: one PC-only card checks each repository a project note names,
+  offline through git, for its branch, changed and untracked files, unpushed commits, stashes and
+  extra worktrees, with the ones needing a look first; a "Repos needing attention" brief section
+  under its own switch with names and counts only
 - [ ] The remaining agents below
 - Agents: Productivity, Research, Career, Developer, Business Intelligence, Learning, each with
   its own tool allowlist

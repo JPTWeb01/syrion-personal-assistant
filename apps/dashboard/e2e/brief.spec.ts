@@ -474,3 +474,53 @@ test("on Monday before a plan, Home reminds the owner to plan", async ({ page })
   );
   await noAxeViolations(page);
 });
+
+const REPOS = {
+  state: "ok",
+  code: null,
+  checked: true,
+  checked_at: NOW,
+  total: 3,
+  more: false,
+  items: [
+    {
+      name: "Syrion app",
+      changed: 3,
+      untracked: 1,
+      ahead: 2,
+      unpushed: false,
+      other_branch: true,
+      stashes: 1,
+      worktrees: 0,
+    },
+  ],
+};
+
+test("Repos needing attention shows names and counts only, and links to the page", async ({
+  page,
+}) => {
+  await signedIn(page);
+  await page.route("**/api/brief", (route) => route.fulfill({ json: { ...BRIEF, repos: REPOS } }));
+  await page.goto("/");
+  const section = page.getByRole("region", { name: "Repos needing attention" });
+  await expect(section.getByRole("listitem")).toHaveText([
+    "Syrion app3 changed, 1 untracked, 2 to push, on another branch, 1 stash",
+  ]);
+  await expect(section.getByRole("link", { name: "on the Developer page" })).toHaveAttribute(
+    "href",
+    "/developer/",
+  );
+  await noAxeViolations(page);
+});
+
+test("Repos before today's check, and with all clear, say so", async ({ page }) => {
+  await signedIn(page);
+  let repos: Record<string, unknown> = { ...REPOS, checked: false, checked_at: null, items: [] };
+  await page.route("**/api/brief", (route) => route.fulfill({ json: { ...BRIEF, repos } }));
+  await page.goto("/");
+  const section = page.getByRole("region", { name: "Repos needing attention" });
+  await expect(section).toContainText("Not checked today.");
+  repos = { ...REPOS, items: [] };
+  await page.reload();
+  await expect(section).toContainText("All 3 repositories are clear.");
+});

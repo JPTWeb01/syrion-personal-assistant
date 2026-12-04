@@ -37,6 +37,7 @@ def test_off_sections_are_not_read_and_a_failure_stays_in_its_section() -> None:
         "review": {"state": "off"},
         "applications": {"state": "off"},
         "study": {"state": "off"},
+        "repos": {"state": "off"},
     }
     assert sorted(reads.calls) == ["inbox", "projects"]
 
@@ -58,6 +59,7 @@ def test_everything_off_reads_nothing() -> None:
             "review",
             "applications",
             "study",
+            "repos",
         )
     }
     assert reads.calls == []

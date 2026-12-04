@@ -29,6 +29,7 @@ from syrion_runtime.tools.notes import (
 )
 from syrion_runtime.tools.project_repo import TOOL as PROJECTS_READ_REPO
 from syrion_runtime.tools.project_review import TOOL as PROJECTS_REVIEW
+from syrion_runtime.tools.repo_status import TOOL as DEVELOPER_REPO_STATUS
 from syrion_runtime.tools.study_gaps import TOOL as CAREER_GAPS
 
 
@@ -86,6 +87,14 @@ AGENTS: tuple[AgentSpec, ...] = (
         frozenset(
             {CAREER_READ, CAREER_GAPS, CAREER_PREP, CAREER_STACK_PREP, CREATE_TOOL, EDIT_TOOL}
         ),
+    ),
+    AgentSpec(
+        "developer",
+        "Developer",
+        "Checks the state of the repositories your project notes name, after you approve it on "
+        "this PC: branch, changed and untracked file counts, unpushed commits, stashes and extra "
+        "worktrees, read offline through git. Changes nothing",
+        frozenset({DEVELOPER_REPO_STATUS}),
     ),
     AgentSpec(
         "brief",

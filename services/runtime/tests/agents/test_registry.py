@@ -38,6 +38,7 @@ RUNTIME_TOOLS = (
     "career.read_prep",
     "career.read_stack_prep",
     "cloud.chat",
+    "developer.repo_status",
     "files.list",
     "files.read",
     "jobfinder.read",

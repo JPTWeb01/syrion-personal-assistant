@@ -22,6 +22,7 @@ from syrion_runtime.api import auth as auth_api
 from syrion_runtime.api import brief as brief_api
 from syrion_runtime.api import career as career_api
 from syrion_runtime.api import chat as chat_api
+from syrion_runtime.api import developer as developer_api
 from syrion_runtime.api import jobs as jobs_api
 from syrion_runtime.api import notes as notes_api
 from syrion_runtime.api import relay as relay_api
@@ -42,6 +43,7 @@ from syrion_runtime.brief.service import BriefService
 from syrion_runtime.career_agent import CareerAgent
 from syrion_runtime.chat import ChatStore
 from syrion_runtime.chat.cloud import CloudChat
+from syrion_runtime.developer_agent import DeveloperAgent
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
 from syrion_runtime.jobs_agent import JobsAgent
 from syrion_runtime.llm.factory import create_local_ai
@@ -78,6 +80,7 @@ from syrion_runtime.tools.notes import note_tools
 from syrion_runtime.tools.paths import PathPolicy
 from syrion_runtime.tools.project_repo import ProjectsStore, project_tools
 from syrion_runtime.tools.project_review import review_tools
+from syrion_runtime.tools.repo_status import repo_status_tools
 from syrion_runtime.tools.roots import RootStore
 from syrion_runtime.tools.study_gaps import study_tools
 from syrion_runtime.tools.vault import VaultStore
@@ -160,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     *job_finder_run_tools(jobfinder_run),
                     *project_tools(projects, sources),
                     *review_tools(projects, sources, vault_reader),
+                    *repo_status_tools(projects, sources, vault_reader),
                     *career_tools(vaults, vault_reader),
                     *study_tools(jobfinder, sources),
                     *prep_tools(jobfinder, sources, vault_reader),
@@ -171,6 +175,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         app.state.notes_agent = NotesAgent(app.state.gateway, vaults, backups, projects)
         app.state.jobs_agent = JobsAgent(app.state.gateway, jobfinder)
+        # The state of the owner's repositories, read offline after a passkey on this PC (ADR-0046).
+        app.state.developer_agent = DeveloperAgent(app.state.gateway, projects)
         # Job applications as notes, written only after a passkey on this PC (ADR-0041).
         app.state.career_agent = CareerAgent(
             app.state.gateway, vaults, vault_reader, backups, jobfinder
@@ -229,6 +235,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.notes_agent.review_brief,
                 lambda today: applications_section(vault_reader, today),
                 app.state.career_agent.plan_brief,
+                app.state.developer_agent.repos_brief,
             ),
             stopped=stopped,
         )
@@ -336,6 +343,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     brief_api.install(app)
     agents_api.install(app)
     websites_api.install(app)
+    developer_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

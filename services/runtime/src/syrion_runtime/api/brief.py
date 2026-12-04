@@ -41,6 +41,7 @@ class BriefSwitchResponse(BaseModel):
         "review",
         "applications",
         "study",
+        "repos",
         "phone",
     ]
     label: str
@@ -176,6 +177,29 @@ class BriefStudy(BaseModel):
     topics: list[str] = []
 
 
+class BriefRepo(BaseModel):
+    name: str  # the project note's title; never a branch or file name
+    changed: int = 0  # tracked files changed
+    untracked: int = 0
+    ahead: int = 0  # commits not pushed, as of the last fetch
+    unpushed: bool = False  # the branch has no upstream
+    other_branch: bool = False  # not on the default branch
+    stashes: int = 0
+    worktrees: int = 0
+
+
+class BriefRepos(BaseModel):
+    """Repos needing attention from today's check (ADR-0046): names and counts only."""
+
+    state: SectionState
+    code: str | None = None
+    checked: bool = False  # whether the repositories were checked today
+    checked_at: int | None = None
+    total: int = 0  # repositories checked
+    items: list[BriefRepo] = []  # the ones with unfinished work
+    more: bool = False
+
+
 class BriefResponse(BaseModel):
     day: str  # the local day it was built for
     built_at: int
@@ -187,6 +211,7 @@ class BriefResponse(BaseModel):
     review: BriefReview | None = None
     applications: BriefApplications | None = None
     study: BriefStudy | None = None
+    repos: BriefRepos | None = None
 
 
 router = APIRouter(prefix="/api/brief", responses=ERRORS)

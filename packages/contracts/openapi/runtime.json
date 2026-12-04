@@ -1004,6 +1004,119 @@
         "title": "BriefProjects",
         "type": "object"
       },
+      "BriefRepo": {
+        "properties": {
+          "ahead": {
+            "default": 0,
+            "title": "Ahead",
+            "type": "integer"
+          },
+          "changed": {
+            "default": 0,
+            "title": "Changed",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "other_branch": {
+            "default": false,
+            "title": "Other Branch",
+            "type": "boolean"
+          },
+          "stashes": {
+            "default": 0,
+            "title": "Stashes",
+            "type": "integer"
+          },
+          "unpushed": {
+            "default": false,
+            "title": "Unpushed",
+            "type": "boolean"
+          },
+          "untracked": {
+            "default": 0,
+            "title": "Untracked",
+            "type": "integer"
+          },
+          "worktrees": {
+            "default": 0,
+            "title": "Worktrees",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "BriefRepo",
+        "type": "object"
+      },
+      "BriefRepos": {
+        "description": "Repos needing attention from today's check (ADR-0046): names and counts only.",
+        "properties": {
+          "checked": {
+            "default": false,
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BriefRepo"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "more": {
+            "default": false,
+            "title": "More",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "off",
+              "unavailable",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "BriefRepos",
+        "type": "object"
+      },
       "BriefResponse": {
         "properties": {
           "applications": {
@@ -1035,6 +1148,16 @@
           },
           "projects": {
             "$ref": "#/components/schemas/BriefProjects"
+          },
+          "repos": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BriefRepos"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "review": {
             "anyOf": [
@@ -1245,6 +1368,7 @@
               "review",
               "applications",
               "study",
+              "repos",
               "phone"
             ],
             "title": "Name",
@@ -1906,6 +2030,47 @@
           "operation_hash"
         ],
         "title": "DenyRequest",
+        "type": "object"
+      },
+      "DeveloperStatusResponse": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoCheckResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projects": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projects"
+          },
+          "vault": {
+            "title": "Vault",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "projects",
+          "enabled",
+          "vault",
+          "last"
+        ],
+        "title": "DeveloperStatusResponse",
         "type": "object"
       },
       "DeviceResponse": {
@@ -3405,6 +3570,171 @@
           "sources_read"
         ],
         "title": "ProvenanceResponse",
+        "type": "object"
+      },
+      "RepoCheckResponse": {
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "integer"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/RepoStatusItem"
+            },
+            "title": "Repos",
+            "type": "array"
+          },
+          "without_repo": {
+            "title": "Without Repo",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checked_at",
+          "repos",
+          "without_repo",
+          "more"
+        ],
+        "title": "RepoCheckResponse",
+        "type": "object"
+      },
+      "RepoStatusItem": {
+        "properties": {
+          "ahead": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ahead"
+          },
+          "attention": {
+            "default": false,
+            "title": "Attention",
+            "type": "boolean"
+          },
+          "behind": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Behind"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "changed": {
+            "default": 0,
+            "title": "Changed",
+            "type": "integer"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "conflicts": {
+            "default": 0,
+            "title": "Conflicts",
+            "type": "integer"
+          },
+          "default_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Branch"
+          },
+          "detached": {
+            "default": false,
+            "title": "Detached",
+            "type": "boolean"
+          },
+          "last_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Commit"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "other_branch": {
+            "default": false,
+            "title": "Other Branch",
+            "type": "boolean"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "stashes": {
+            "default": 0,
+            "title": "Stashes",
+            "type": "integer"
+          },
+          "untracked": {
+            "default": 0,
+            "title": "Untracked",
+            "type": "integer"
+          },
+          "upstream": {
+            "default": false,
+            "title": "Upstream",
+            "type": "boolean"
+          },
+          "worktrees": {
+            "default": 0,
+            "title": "Worktrees",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "note",
+          "name",
+          "repo"
+        ],
+        "title": "RepoStatusItem",
         "type": "object"
       },
       "ResumeOptionsResponse": {
@@ -6530,6 +6860,84 @@
           }
         },
         "summary": "Delete Conversation"
+      }
+    },
+    "/api/developer": {
+      "get": {
+        "operationId": "getDeveloperStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeveloperStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Developer Status"
       }
     },
     "/api/health": {
