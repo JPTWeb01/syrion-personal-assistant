@@ -480,6 +480,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Learning Status */
+        get: operations["getLearningStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notes": {
         parameters: {
             query?: never;
@@ -2127,6 +2144,13 @@ export interface components {
             /** Repo */
             repo: string | null;
         };
+        /** LearningStatusResponse */
+        LearningStatusResponse: {
+            last: components["schemas"]["StudyList"] | null;
+            quiz: components["schemas"]["QuizOut"] | null;
+            /** Vault */
+            vault: boolean;
+        };
         /** LoadedModelResponse */
         LoadedModelResponse: {
             /** Name */
@@ -2429,6 +2453,22 @@ export interface components {
             /** Sources Read */
             sources_read: string[];
         };
+        /** QuizOut */
+        QuizOut: {
+            /** Fallback */
+            fallback: string | null;
+            /** Note */
+            note: string;
+            /** Questions */
+            questions: components["schemas"]["QuizQuestionOut"][];
+        };
+        /** QuizQuestionOut */
+        QuizQuestionOut: {
+            /** Answer */
+            answer: string;
+            /** Question */
+            question: string;
+        };
         /** RepoCheckResponse */
         RepoCheckResponse: {
             /** Checked At */
@@ -2698,6 +2738,32 @@ export interface components {
             /** Stopped */
             stopped: boolean;
         };
+        /** StudyList */
+        StudyList: {
+            /** Loaded At */
+            loaded_at: number;
+            /** More */
+            more: boolean;
+            /** Notes */
+            notes: components["schemas"]["StudyNoteProgress"][];
+            /** Today */
+            today: string;
+        };
+        /** StudyNoteProgress */
+        StudyNoteProgress: {
+            /** Done */
+            done: number;
+            /** More */
+            more: boolean;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string;
+            /** Steps */
+            steps: components["schemas"]["StudyStep"][];
+            /** Total */
+            total: number;
+        };
         /** StudyPlanResponse */
         StudyPlanResponse: {
             /**
@@ -2725,6 +2791,17 @@ export interface components {
             topics: components["schemas"]["StudyTopicResponse"][];
             /** Week */
             week: string;
+        };
+        /** StudyStep */
+        StudyStep: {
+            /** Done */
+            done: boolean;
+            /** Index */
+            index: number;
+            /** Text */
+            text: string;
+            /** Topic */
+            topic: string;
         };
         /** StudyTopicResponse */
         StudyTopicResponse: {
@@ -5043,6 +5120,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobsStatusResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLearningStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningStatusResponse"];
                 };
             };
             /** @description Bad Request */

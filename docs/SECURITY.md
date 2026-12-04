@@ -630,6 +630,12 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   site addresses and model and project names, never application details or note text, as a new
   note in an existing `04_Reviews`, refused before any card if this week's note exists. The relay
   has no message for it.
+- The Learning agent (ADR-0050) is allowed only `learning.read_study` (R0, PC only),
+  `obsidian.edit_note` (R1) and `obsidian.read_note` (R0). Ticking takes a loaded note and a
+  step's place from the page, never a path or text: the agent builds a one-line `[ ]` to `[x]` edit
+  from the note as read, refused if the note changed, with a backup first. A quiz reads one note
+  the owner names; only the local model reads it, fenced as data, and the page gets the questions,
+  never the note's text. Nothing is written by a quiz. The relay has no message for it.
 
 ## 14. Supply chain and development
 
@@ -672,12 +678,12 @@ Where each test is proved at the end of Phase 2 (paths under `services/runtime/t
 | S-03 | `tools/test_file_tools.py` (`test_s03_*`: `..`, roots, hard links, junctions, swaps after approval), `tools/test_fs.py`, `tools/test_paths.py` (ADS, UNC and device paths) |
 | S-04 | `gateway/test_cloud.py` (`test_s04_*`: an approved card can't go to another model or provider, a provider failure never calls another provider, a limit refusal before or after approval sends nothing anywhere), the router's gate tests in the same file, `chat/test_cloud_chat.py` |
 | S-05, S-06, S-07 | `gateway/test_security.py`, and again with real tools in `tools/test_file_tools.py` |
-| S-08 | A subagent cannot use its parent's approval: `gateway/test_security.py`, `tools/test_file_tools.py`. No tool runs outside the gateway: `gateway/test_boundary.py`. The chat, the first agent, sends to the cloud only through a consumed approval: `gateway/test_cloud.py`, `chat/test_cloud_chat.py`. Repeated for every agent in Phase 7 |
+| S-08 | A subagent cannot use its parent's approval: `gateway/test_security.py`, `tools/test_file_tools.py`. No tool runs outside the gateway: `gateway/test_boundary.py`. The chat, the first agent, sends to the cloud only through a consumed approval: `gateway/test_cloud.py`, `chat/test_cloud_chat.py`. For every Phase 7 agent (brief, chat, notes, jobs, career, developer, productivity, research, insights, learning), each proposing only from its own allowlist, a subagent or unknown agent proposing nothing, and an approval refused for another agent: `agents/test_registry.py` (parametrized over the registry) |
 | S-09 | `gateway/test_stop.py` (`test_s09_*`, including a restart), `auth/test_stop_api.py` |
 | S-10 | Phase 2 part: file text that looks like an operation or approval creates and approves nothing (`tools/test_file_tools.py`, `test_s10_*`). Completed with agents and RAG in Phase 6 |
 | S-11 | Logs: `test_redaction.py`. Dashboard bundle: the CI step "No API keys in the bundle (S-11)". Repository: Gitleaks. Relay storage: Phase 5 |
 | S-12 | Phase 5. The relay side (5a): unknown devices, reused sequence numbers, malformed envelopes and clock skew are refused (`services/relay/tests/QueueTest.php`, `ContractTest.php`). The runtime side (5b), with a simulated phone: forged, altered, replayed, reordered, moved, stale and unknown-device envelopes and forged pairing requests are refused (`tests/relay/test_client.py`, `test_pairing.py`, `tests/test_relay_crypto.py`). The browser side (5c): the dashboard reproduces every value in the shared vectors (`e2e/relay-crypto.unit.spec.ts`), and pairing, sign-in, chat, approvals, stop, a revoked phone and an offline PC are tested at phone size against a fake relay (`e2e/remote.spec.ts`) |
-| S-13 | `gateway/test_security.py`, `tools/test_file_tools.py` (`test_s08_s13_*`) |
+| S-13 | `gateway/test_security.py`, `tools/test_file_tools.py` (`test_s08_s13_*`); for every Phase 7 agent, `agents/test_registry.py::test_s08_s13_an_approval_is_only_its_own_agents` |
 | S-14 | `tools/test_file_tools.py` (`test_s14_*`), `tools/test_paths.py`; secrets in a cloud payload: `gateway/test_cloud.py` |
 | S-15 | `test_local_only.py` |
 | S-16 | Web tools reject private, loopback and link-local destinations, including after redirects and DNS changes. |

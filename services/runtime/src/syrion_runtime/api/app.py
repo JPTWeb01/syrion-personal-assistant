@@ -25,6 +25,7 @@ from syrion_runtime.api import chat as chat_api
 from syrion_runtime.api import developer as developer_api
 from syrion_runtime.api import insights as insights_api
 from syrion_runtime.api import jobs as jobs_api
+from syrion_runtime.api import learning as learning_api
 from syrion_runtime.api import notes as notes_api
 from syrion_runtime.api import relay as relay_api
 from syrion_runtime.api import research as research_api
@@ -50,6 +51,7 @@ from syrion_runtime.developer_agent import DeveloperAgent
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
 from syrion_runtime.insights_agent import InsightsAgent
 from syrion_runtime.jobs_agent import JobsAgent
+from syrion_runtime.learning_agent import LearningAgent
 from syrion_runtime.llm.factory import create_local_ai
 from syrion_runtime.notes_agent import NotesAgent
 from syrion_runtime.productivity_agent import ProductivityAgent
@@ -89,6 +91,7 @@ from syrion_runtime.tools.project_review import review_tools
 from syrion_runtime.tools.repo_status import repo_status_tools
 from syrion_runtime.tools.roots import RootStore
 from syrion_runtime.tools.study_gaps import study_tools
+from syrion_runtime.tools.study_progress import progress_tools
 from syrion_runtime.tools.tasks import task_tools
 from syrion_runtime.tools.vault import VaultStore
 from syrion_runtime.websites.service import WebsiteService
@@ -173,6 +176,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     *repo_status_tools(projects, sources, vault_reader),
                     *career_tools(vaults, vault_reader),
                     *task_tools(vaults, vault_reader),
+                    *progress_tools(vaults, vault_reader),
                     *study_tools(jobfinder, sources),
                     *prep_tools(jobfinder, sources, vault_reader),
                     *stack_prep_tools(jobfinder, sources, vault_reader),
@@ -189,6 +193,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.productivity_agent = ProductivityAgent(
             app.state.gateway, vaults, vault_reader, backups
         )
+        # Study progress and a quiz from a note; ticking a step is a passkey edit (ADR-0050).
+        app.state.learning_agent = LearningAgent(app.state.gateway, vaults, vault_reader, backups)
         # Job applications as notes, written only after a passkey on this PC (ADR-0041).
         app.state.career_agent = CareerAgent(
             app.state.gateway, vaults, vault_reader, backups, jobfinder
@@ -200,6 +206,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.notes_agent.attach_router(app.state.local_ai.router)
         # The weekly study plan is written by the local model only (ADR-0042).
         app.state.career_agent.attach_router(app.state.local_ai.router)
+        # The quiz is written by the local model only (ADR-0050).
+        app.state.learning_agent.attach_router(app.state.local_ai.router)
         # Every cloud send is counted against the model's limits first (ADR-0023).
         app.state.cloud_usage = CloudUsageLedger(engine, app.state.local_ai.router.registry)
         cloud.attach(
@@ -387,6 +395,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     tasks_api.install(app)
     research_api.install(app)
     insights_api.install(app)
+    learning_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

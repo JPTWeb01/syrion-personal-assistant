@@ -20,6 +20,8 @@ import { cn } from "@/lib/utils";
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const items = navItems(useMode());
+  // Past 12 tabs the phone bar wraps to two rows, so each stays a 24px+ touch target (WCAG 2.5.8).
+  const columns = items.length > 12 ? Math.ceil(items.length / 2) : items.length;
 
   return (
     <SessionProvider>
@@ -79,7 +81,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             <main
               id="main"
               tabIndex={-1}
-              className="flex-1 px-4 pt-6 pb-24 sm:px-6 lg:px-8 lg:pb-10"
+              className={cn(
+                "flex-1 px-4 pt-6 sm:px-6 lg:px-8 lg:pb-10",
+                columns < items.length ? "pb-36" : "pb-24",
+              )}
             >
               <div className="mx-auto w-full max-w-6xl">{children}</div>
             </main>
@@ -91,7 +96,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <ul
               className="grid"
-              style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+              style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
             >
               {items.map(({ href, label, icon: Icon }) => {
                 const active = isActive(pathname, href);

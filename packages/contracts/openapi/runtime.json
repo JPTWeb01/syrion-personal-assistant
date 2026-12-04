@@ -2779,6 +2779,41 @@
         "title": "JobsStatusResponse",
         "type": "object"
       },
+      "LearningStatusResponse": {
+        "properties": {
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyList"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quiz": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuizOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vault": {
+            "title": "Vault",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "vault",
+          "last",
+          "quiz"
+        ],
+        "title": "LearningStatusResponse",
+        "type": "object"
+      },
       "LoadedModelResponse": {
         "properties": {
           "name": {
@@ -3775,6 +3810,57 @@
         "title": "ProvenanceResponse",
         "type": "object"
       },
+      "QuizOut": {
+        "properties": {
+          "fallback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/QuizQuestionOut"
+            },
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "note",
+          "questions",
+          "fallback"
+        ],
+        "title": "QuizOut",
+        "type": "object"
+      },
+      "QuizQuestionOut": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ],
+        "title": "QuizQuestionOut",
+        "type": "object"
+      },
       "RepoCheckResponse": {
         "properties": {
           "checked_at": {
@@ -4571,6 +4657,78 @@
         "title": "StopStatusResponse",
         "type": "object"
       },
+      "StudyList": {
+        "properties": {
+          "loaded_at": {
+            "title": "Loaded At",
+            "type": "integer"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/StudyNoteProgress"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "today": {
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today",
+          "loaded_at",
+          "notes",
+          "more"
+        ],
+        "title": "StudyList",
+        "type": "object"
+      },
+      "StudyNoteProgress": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StudyStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "note",
+          "name",
+          "done",
+          "total",
+          "steps",
+          "more"
+        ],
+        "title": "StudyNoteProgress",
+        "type": "object"
+      },
       "StudyPlanResponse": {
         "properties": {
           "by": {
@@ -4650,6 +4808,34 @@
           "model"
         ],
         "title": "StudyPlanResponse",
+        "type": "object"
+      },
+      "StudyStep": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "topic",
+          "text",
+          "done"
+        ],
+        "title": "StudyStep",
         "type": "object"
       },
       "StudyTopicResponse": {
@@ -7670,6 +7856,84 @@
           }
         },
         "summary": "Jobs Status"
+      }
+    },
+    "/api/learning": {
+      "get": {
+        "operationId": "getLearningStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Learning Status"
       }
     },
     "/api/notes": {
