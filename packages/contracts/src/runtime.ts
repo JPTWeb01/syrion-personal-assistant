@@ -412,6 +412,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/developer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Developer Status */
+        get: operations["getDeveloperStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -1382,6 +1399,81 @@ export interface components {
              */
             state: "ok" | "off" | "unavailable" | "error";
         };
+        /** BriefRepo */
+        BriefRepo: {
+            /**
+             * Ahead
+             * @default 0
+             */
+            ahead: number;
+            /**
+             * Changed
+             * @default 0
+             */
+            changed: number;
+            /** Name */
+            name: string;
+            /**
+             * Other Branch
+             * @default false
+             */
+            other_branch: boolean;
+            /**
+             * Stashes
+             * @default 0
+             */
+            stashes: number;
+            /**
+             * Unpushed
+             * @default false
+             */
+            unpushed: boolean;
+            /**
+             * Untracked
+             * @default 0
+             */
+            untracked: number;
+            /**
+             * Worktrees
+             * @default 0
+             */
+            worktrees: number;
+        };
+        /**
+         * BriefRepos
+         * @description Repos needing attention from today's check (ADR-0046): names and counts only.
+         */
+        BriefRepos: {
+            /**
+             * Checked
+             * @default false
+             */
+            checked: boolean;
+            /** Checked At */
+            checked_at?: number | null;
+            /** Code */
+            code?: string | null;
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["BriefRepo"][];
+            /**
+             * More
+             * @default false
+             */
+            more: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "off" | "unavailable" | "error";
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
         /** BriefResponse */
         BriefResponse: {
             applications?: components["schemas"]["BriefApplications"] | null;
@@ -1393,6 +1485,7 @@ export interface components {
             inbox: components["schemas"]["BriefInbox"];
             jobs: components["schemas"]["BriefJobs"];
             projects: components["schemas"]["BriefProjects"];
+            repos?: components["schemas"]["BriefRepos"] | null;
             review?: components["schemas"]["BriefReview"] | null;
             study?: components["schemas"]["BriefStudy"] | null;
             websites?: components["schemas"]["BriefWebsites"] | null;
@@ -1481,7 +1574,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "jobs" | "inbox" | "projects" | "deadlines" | "websites" | "review" | "applications" | "study" | "phone";
+            name: "jobs" | "inbox" | "projects" | "deadlines" | "websites" | "review" | "applications" | "study" | "repos" | "phone";
             /** On */
             on: boolean;
             /** Until */
@@ -1732,6 +1825,16 @@ export interface components {
              * @default denied by owner
              */
             reason: string;
+        };
+        /** DeveloperStatusResponse */
+        DeveloperStatusResponse: {
+            /** Enabled */
+            enabled: boolean;
+            last: components["schemas"]["RepoCheckResponse"] | null;
+            /** Projects */
+            projects: string | null;
+            /** Vault */
+            vault: boolean;
         };
         /** DeviceResponse */
         DeviceResponse: {
@@ -2204,6 +2307,83 @@ export interface components {
             conversation_id: string | null;
             /** Sources Read */
             sources_read: string[];
+        };
+        /** RepoCheckResponse */
+        RepoCheckResponse: {
+            /** Checked At */
+            checked_at: number;
+            /** More */
+            more: boolean;
+            /** Repos */
+            repos: components["schemas"]["RepoStatusItem"][];
+            /** Without Repo */
+            without_repo: number;
+        };
+        /** RepoStatusItem */
+        RepoStatusItem: {
+            /** Ahead */
+            ahead?: number | null;
+            /**
+             * Attention
+             * @default false
+             */
+            attention: boolean;
+            /** Behind */
+            behind?: number | null;
+            /** Branch */
+            branch?: string | null;
+            /**
+             * Changed
+             * @default 0
+             */
+            changed: number;
+            /** Code */
+            code?: string | null;
+            /**
+             * Conflicts
+             * @default 0
+             */
+            conflicts: number;
+            /** Default Branch */
+            default_branch?: string | null;
+            /**
+             * Detached
+             * @default false
+             */
+            detached: boolean;
+            /** Last Commit */
+            last_commit?: string | null;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string;
+            /**
+             * Other Branch
+             * @default false
+             */
+            other_branch: boolean;
+            /** Repo */
+            repo: string;
+            /**
+             * Stashes
+             * @default 0
+             */
+            stashes: number;
+            /**
+             * Untracked
+             * @default 0
+             */
+            untracked: number;
+            /**
+             * Upstream
+             * @default false
+             */
+            upstream: boolean;
+            /**
+             * Worktrees
+             * @default 0
+             */
+            worktrees: number;
         };
         /** ResumeOptionsResponse */
         ResumeOptionsResponse: {
@@ -4441,6 +4621,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getDeveloperStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeveloperStatusResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Too Many Requests */

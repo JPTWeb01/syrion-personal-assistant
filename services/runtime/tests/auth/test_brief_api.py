@@ -84,6 +84,7 @@ def test_the_brief_starts_with_every_section_off(
         ("review", False),
         ("applications", False),
         ("study", False),
+        ("repos", False),
         ("phone", False),
     ]
     brief = _brief(api)
@@ -96,6 +97,7 @@ def test_the_brief_starts_with_every_section_off(
         "review",
         "applications",
         "study",
+        "repos",
     )
     assert {k: brief[k]["state"] for k in sections} == dict.fromkeys(sections, "off")
 
@@ -156,8 +158,9 @@ def test_the_agent_center_lists_every_agent(api: TestClient, device: SoftAuthent
     response = api.get("/api/agents")
     assert response.status_code == 200
     agents = {a["id"]: a for a in response.json()["agents"]}
-    assert sorted(agents) == ["brief", "career", "chat", "jobs", "notes"]
+    assert sorted(agents) == ["brief", "career", "chat", "developer", "jobs", "notes"]
     assert agents["jobs"]["tools"] == ["jobfinder.read", "jobfinder.run"]
+    assert agents["developer"]["tools"] == ["developer.repo_status"]
     assert agents["career"]["tools"] == [
         "career.read_applications",
         "career.read_gaps",

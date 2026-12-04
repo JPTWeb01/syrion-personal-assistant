@@ -601,6 +601,14 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   origin; `daily.yml` and `main` are fixed and no inputs are passed. It contacts only
   api.github.com (no environment proxy, no redirects), refuses while a run is queued or running
   and after 3 starts in 24 hours, and shows only short codes, never GitHub's text or the token.
+- The Developer agent's repo status (ADR-0046) is allowed only `developer.repo_status`: R0,
+  `local_only`, no params, so the page can't name a folder, a repository or a git command. It
+  checks only the repositories named by `repo:` lines in open `03_Projects` notes, resolved inside
+  the projects folder like the project note refresh, through offline git with no locks, hooks,
+  fsmonitor, network protocols or console window; it never fetches and never writes the index.
+  Only the branch and counts are kept, in memory until midnight; file names, contents and stash
+  messages never leave git, and a branch name that looks like a key is hidden. The relay never
+  forwards the Developer routes, and the brief shows only names and counts under its own switch.
 
 ## 14. Supply chain and development
 

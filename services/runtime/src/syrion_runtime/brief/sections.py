@@ -19,6 +19,8 @@
   status, and how many to follow up (ADR-0041); counts only, read by ``tools/career.py``.
 - ``study``: the topic names of this week's study plan on the Applications page (ADR-0042), from
   the career agent's memory, and on a Monday without one, a reminder to plan.
+- ``repos``: the names and counts of the repositories with unfinished work from today's check on
+  the Developer page (ADR-0046), from the Developer agent's memory; never a branch or file name.
 
 Everything here is untrusted text (X3): cleaned and capped, shown as plain text and never given
 to a model.
@@ -191,6 +193,10 @@ def _study_off(_: date) -> Section:
     return {"state": "off"}
 
 
+def _repos_off(_: date) -> Section:
+    return {"state": "off"}
+
+
 @dataclass(frozen=True, slots=True)
 class BriefReaders:
     jobs: Callable[[], Section]
@@ -201,6 +207,7 @@ class BriefReaders:
     review: Callable[[date], Section] = _review_off
     applications: Callable[[date], Section] = _applications_off
     study: Callable[[date], Section] = _study_off
+    repos: Callable[[date], Section] = _repos_off
 
 
 def jobs_section(source: JobsSource) -> Section:
@@ -305,6 +312,7 @@ def readers(
     review: Callable[[date], Section] = _review_off,
     applications: Callable[[date], Section] = _applications_off,
     study: Callable[[date], Section] = _study_off,
+    repos: Callable[[date], Section] = _repos_off,
 ) -> BriefReaders:
     return BriefReaders(
         jobs=lambda: jobs_section(jobs),
@@ -315,4 +323,5 @@ def readers(
         review=review,
         applications=applications,
         study=study,
+        repos=repos,
     )

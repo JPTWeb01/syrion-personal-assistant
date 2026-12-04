@@ -96,6 +96,7 @@ def test_built_once_a_day_until_refresh(
             "review": "off",
             "applications": "off",
             "study": "off",
+            "repos": "off",
         },
         {
             "by": "pc",
@@ -108,6 +109,7 @@ def test_built_once_a_day_until_refresh(
             "review": "off",
             "applications": "off",
             "study": "off",
+            "repos": "off",
         },
         {
             "by": "pc",
@@ -120,6 +122,7 @@ def test_built_once_a_day_until_refresh(
             "review": "off",
             "applications": "off",
             "study": "off",
+            "repos": "off",
         },
     ]
 

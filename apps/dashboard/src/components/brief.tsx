@@ -29,6 +29,8 @@ type WebsiteItem = Websites["items"][number];
 type Review = NonNullable<Brief["review"]>;
 type Applications = NonNullable<Brief["applications"]>;
 type Study = NonNullable<Brief["study"]>;
+type Repos = NonNullable<Brief["repos"]>;
+type RepoItem = Repos["items"][number];
 
 /** Where to sort the inbox (ADR-0038): the suggestions themselves stay on the PC's Notes page. */
 function SortLine({ suggested, remote }: { suggested: number; remote: boolean }) {
@@ -71,6 +73,71 @@ function applicationsOf(brief: Brief): Applications | undefined {
 /** Absent from an older PC's brief: show no section. */
 function studyOf(brief: Brief): Study | undefined {
   return brief.study ?? undefined;
+}
+
+/** Absent from an older PC's brief: show no section. */
+function reposOf(brief: Brief): Repos | undefined {
+  return brief.repos ?? undefined;
+}
+
+function DeveloperLink({ remote }: { remote: boolean }) {
+  if (remote) return <>on the PC&apos;s Developer page</>;
+  return (
+    <Link href="/developer/" className="text-primary underline underline-offset-4">
+      on the Developer page
+    </Link>
+  );
+}
+
+/** "3 changed, 1 untracked, 2 to push": counts only, never file or branch names. */
+function repoCounts(item: RepoItem): string {
+  const parts: string[] = [];
+  if (item.changed > 0) parts.push(`${item.changed} changed`);
+  if (item.untracked > 0) parts.push(`${item.untracked} untracked`);
+  if (item.ahead > 0) parts.push(`${item.ahead} to push`);
+  if (item.unpushed) parts.push("not pushed yet");
+  if (item.other_branch) parts.push("on another branch");
+  if (item.stashes > 0) parts.push(count(item.stashes, "stash", "stashes"));
+  if (item.worktrees > 0) parts.push(count(item.worktrees, "extra worktree", "extra worktrees"));
+  return parts.join(", ");
+}
+
+/** "Repos needing attention" (ADR-0046): names and counts from today's check on the PC. */
+function ReposSection({ repos, remote }: { repos: Repos; remote: boolean }) {
+  return (
+    <section aria-labelledby="brief-repos" className="space-y-2">
+      <h3 id="brief-repos" className="text-sm font-semibold">
+        Repos needing attention
+      </h3>
+      {repos.state !== "ok" ? (
+        <Quiet state={repos.state} code={repos.code} remote={remote} />
+      ) : !repos.checked ? (
+        <p className="text-sm text-muted-foreground">
+          Not checked today. Check them <DeveloperLink remote={remote} />.
+        </p>
+      ) : repos.items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          All {count(repos.total, "repository is", "repositories are")} clear.
+        </p>
+      ) : (
+        <>
+          <ul className="space-y-1 text-sm">
+            {repos.items.map((item) => (
+              <li key={item.name} className="break-words">
+                {item.name}
+                <span className="block text-xs text-muted-foreground">{repoCounts(item)}</span>
+              </li>
+            ))}
+          </ul>
+          {repos.more && <p className="text-xs text-muted-foreground">And more.</p>}
+          <p className="text-xs text-muted-foreground">
+            From the check at {time(repos.checked_at ?? 0)}. Details{" "}
+            <DeveloperLink remote={remote} />.
+          </p>
+        </>
+      )}
+    </section>
+  );
 }
 
 function StudyLink({ remote }: { remote: boolean }) {
@@ -387,6 +454,7 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
   const review = reviewOf(brief);
   const applications = applicationsOf(brief);
   const study = studyOf(brief);
+  const repos = reposOf(brief);
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <section aria-labelledby="brief-jobs" className="space-y-2">
@@ -528,6 +596,7 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
       {review && <ReviewSection review={review} remote={remote} />}
       {applications && <ApplicationsSection applications={applications} remote={remote} />}
       {study && <StudySection study={study} remote={remote} />}
+      {repos && <ReposSection repos={repos} remote={remote} />}
     </div>
   );
 }

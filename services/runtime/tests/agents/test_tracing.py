@@ -44,6 +44,7 @@ def test_a_brief_run_creates_no_langsmith_client(monkeypatch: pytest.MonkeyPatch
             review=lambda _: section,
             applications=lambda _: section,
             study=lambda _: section,
+            repos=lambda _: section,
         )
     )
     langsmith_utils.get_env_var.cache_clear()
@@ -56,6 +57,7 @@ def test_a_brief_run_creates_no_langsmith_client(monkeypatch: pytest.MonkeyPatch
         "review",
         "applications",
         "study",
+        "repos",
     )
     out = run_graph(graph, dict.fromkeys(names, True))
     assert out == dict.fromkeys(names, section)
