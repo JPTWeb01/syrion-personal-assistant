@@ -856,6 +856,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tasks Status */
+        get: operations["getTasksStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/usage/cloud": {
         parameters: {
             query?: never;
@@ -2583,6 +2600,30 @@ export interface components {
             /** Taken At */
             taken_at: number;
         };
+        /** TaskItem */
+        TaskItem: {
+            /** Due */
+            due: string | null;
+            /** Index */
+            index: number;
+            /** Text */
+            text: string;
+        };
+        /** TaskNote */
+        TaskNote: {
+            /** More */
+            more: boolean;
+            /** Name */
+            name: string;
+            /** Next Heading */
+            next_heading: boolean;
+            /** Note */
+            note: string;
+            /** Status */
+            status: string | null;
+            /** Tasks */
+            tasks: components["schemas"]["TaskItem"][];
+        };
         /** TaskResponse */
         TaskResponse: {
             /** At */
@@ -2598,6 +2639,23 @@ export interface components {
             status: string;
             /** Tool */
             tool: string | null;
+        };
+        /** TasksList */
+        TasksList: {
+            /** Loaded At */
+            loaded_at: number;
+            /** More */
+            more: boolean;
+            /** Notes */
+            notes: components["schemas"]["TaskNote"][];
+            /** Today */
+            today: string;
+        };
+        /** TasksStatusResponse */
+        TasksStatusResponse: {
+            last: components["schemas"]["TasksList"] | null;
+            /** Vault */
+            vault: boolean;
         };
         /** ToolCallResponse */
         ToolCallResponse: {
@@ -6713,6 +6771,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemStatusResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTasksStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasksStatusResponse"];
                 };
             };
             /** @description Bad Request */

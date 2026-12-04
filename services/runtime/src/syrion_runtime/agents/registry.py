@@ -31,6 +31,7 @@ from syrion_runtime.tools.project_repo import TOOL as PROJECTS_READ_REPO
 from syrion_runtime.tools.project_review import TOOL as PROJECTS_REVIEW
 from syrion_runtime.tools.repo_status import TOOL as DEVELOPER_REPO_STATUS
 from syrion_runtime.tools.study_gaps import TOOL as CAREER_GAPS
+from syrion_runtime.tools.tasks import TOOL as PRODUCTIVITY_READ_TASKS
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +96,14 @@ AGENTS: tuple[AgentSpec, ...] = (
         "this PC: branch, changed and untracked file counts, unpushed commits, stashes and extra "
         "worktrees, read offline through git. Changes nothing",
         frozenset({DEVELOPER_REPO_STATUS}),
+    ),
+    AgentSpec(
+        "productivity",
+        "Productivity",
+        "Gathers the Next list of each project note on the Tasks page after you approve it on "
+        "this PC, and moves an item you mark done to the note's Done list after you approve that "
+        "edit. Nothing else in a note is changed",
+        frozenset({PRODUCTIVITY_READ_TASKS, EDIT_TOOL}),
     ),
     AgentSpec(
         "brief",

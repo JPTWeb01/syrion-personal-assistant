@@ -609,6 +609,13 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   Only the branch and counts are kept, in memory until midnight; file names, contents and stash
   messages never leave git, and a branch name that looks like a key is hidden. The relay never
   forwards the Developer routes, and the brief shows only names and counts under its own switch.
+- The Productivity agent's Tasks page (ADR-0047) is allowed only `productivity.read_tasks` (R0,
+  `local_only`, no params) and `obsidian.edit_note` (R1, `local_only`). The read covers only the
+  notes directly in `03_Projects`, skipping finished and RESTRICTED ones, and no model sees it. To
+  mark an item done the page sends a note path from the last load and an item number, never text;
+  the agent builds the edits from the note as read and checks them in memory, and the edit tool
+  backs the note up and applies them only if its hash is unchanged. The relay has no message for
+  either, so only this PC can read or change tasks.
 
 ## 14. Supply chain and development
 

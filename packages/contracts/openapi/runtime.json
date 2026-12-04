@@ -4350,6 +4350,84 @@
         "title": "SystemStatusResponse",
         "type": "object"
       },
+      "TaskItem": {
+        "properties": {
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "text",
+          "due"
+        ],
+        "title": "TaskItem",
+        "type": "object"
+      },
+      "TaskNote": {
+        "properties": {
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_heading": {
+            "title": "Next Heading",
+            "type": "boolean"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskItem"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "note",
+          "name",
+          "status",
+          "next_heading",
+          "tasks",
+          "more"
+        ],
+        "title": "TaskNote",
+        "type": "object"
+      },
       "TaskResponse": {
         "properties": {
           "at": {
@@ -4400,6 +4478,61 @@
           "reason"
         ],
         "title": "TaskResponse",
+        "type": "object"
+      },
+      "TasksList": {
+        "properties": {
+          "loaded_at": {
+            "title": "Loaded At",
+            "type": "integer"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/TaskNote"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "today": {
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today",
+          "loaded_at",
+          "notes",
+          "more"
+        ],
+        "title": "TasksList",
+        "type": "object"
+      },
+      "TasksStatusResponse": {
+        "properties": {
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TasksList"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vault": {
+            "title": "Vault",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "vault",
+          "last"
+        ],
+        "title": "TasksStatusResponse",
         "type": "object"
       },
       "ToolCallResponse": {
@@ -9191,6 +9324,84 @@
           }
         },
         "summary": "System Status"
+      }
+    },
+    "/api/tasks": {
+      "get": {
+        "operationId": "getTasksStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TasksStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Tasks Status"
       }
     },
     "/api/usage/cloud": {

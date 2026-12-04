@@ -7,8 +7,8 @@
   restricted note, a hidden or restricted folder and an imported-chats folder whose source is off
   are left out. ``suggested`` counts those with a folder suggested today on the Notes page
   (ADR-0038), from the notes agent's memory; the brief itself never asks a model.
-- ``projects``: the first open item under the "Next" heading of each note directly in
-  ``03_Projects``, skipping notes marked ``status: done`` or ``archived``.
+- ``projects``: the first open item under the "Next" heading (or "Next (...)", ADR-0047) of each
+  note directly in ``03_Projects``, skipping notes marked ``status: done`` or ``archived``.
 - ``deadlines``: the open dated lines of ``02_Areas/Renewals.md`` (``- 2027-01-14 Hostinger``),
   due within 30 days or overdue. Only the date and a short name are kept: amounts, currency and
   any run of four or more digits (a card or account number) are cut out first (ADR-0037).
@@ -98,6 +98,14 @@ def title(text: str, fallback: str) -> str:
     return fallback
 
 
+def is_next_heading(words: str) -> bool:
+    """ "Next", "Next:", "Next (Syrion Phase 8)" or "Next: this month"; not "Nextcloud"."""
+    words = words.strip().casefold()
+    if words.rstrip(":").strip() == "next":
+        return True
+    return re.match(r"next\s*(?:\(|:)", words) is not None
+
+
 def next_item(text: str) -> str | None:
     """The first open list item under the note's "Next" heading, or None."""
     inside = False
@@ -107,7 +115,7 @@ def next_item(text: str) -> str | None:
         if heading:
             if inside and len(heading[1]) <= level:
                 return None
-            if not inside and heading[2].strip().casefold().rstrip(":") == "next":
+            if not inside and is_next_heading(heading[2]):
                 inside, level = True, len(heading[1])
             continue
         if not inside:
