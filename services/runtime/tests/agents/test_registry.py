@@ -44,6 +44,7 @@ RUNTIME_TOOLS = (
     "obsidian.read_note",
     "obsidian.search",
     "projects.read_repo",
+    "projects.review",
 )
 
 

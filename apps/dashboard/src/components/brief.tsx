@@ -1,7 +1,7 @@
 "use client";
 
 import { startAuthentication } from "@simplewebauthn/browser";
-import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
+import { AlertTriangle, CalendarRange, ExternalLink, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -20,11 +20,13 @@ const UNAVAILABLE: Record<string, string> = {
   no_vault: "No vault is set, or the vault source is off.",
   no_folder: "The folder isn't in your vault.",
   no_note: "There's no 02_Areas/Renewals.md in your vault yet.",
+  no_projects: "No projects folder is set on the PC.",
 };
 
 type Deadline = Brief["deadlines"]["items"][number];
 type Websites = NonNullable<Brief["websites"]>;
 type WebsiteItem = Websites["items"][number];
+type Review = NonNullable<Brief["review"]>;
 
 /** Where to sort the inbox (ADR-0038): the suggestions themselves stay on the PC's Notes page. */
 function SortLine({ suggested, remote }: { suggested: number; remote: boolean }) {
@@ -52,6 +54,76 @@ function deadlinesOf(brief: Brief): Brief["deadlines"] | undefined {
 /** Absent from an older PC's brief: show no section. */
 function websitesOf(brief: Brief): Websites | undefined {
   return brief.websites ?? undefined;
+}
+
+/** Absent from an older PC's brief: show no section. */
+function reviewOf(brief: Brief): Review | undefined {
+  return brief.review ?? undefined;
+}
+
+function ReviewLink({ remote }: { remote: boolean }) {
+  if (remote) return <>on the PC&apos;s Notes page</>;
+  return (
+    <Link href="/notes/#projects" className="text-primary underline underline-offset-4">
+      on the Notes page
+    </Link>
+  );
+}
+
+/** "Projects this week" (ADR-0040): names and commit counts only; the review stays on the PC. */
+function ReviewSection({ review, remote }: { review: Review; remote: boolean }) {
+  return (
+    <section aria-labelledby="brief-review" className="space-y-2">
+      <h3 id="brief-review" className="text-sm font-semibold">
+        Projects this week
+      </h3>
+      {review.state !== "ok" ? (
+        <Quiet state={review.state} code={review.code} remote={remote} />
+      ) : !review.reviewed ? (
+        <p className="text-sm text-muted-foreground">
+          Not reviewed yet this week. Review them <ReviewLink remote={remote} />.
+        </p>
+      ) : review.items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No project has a repo line yet.</p>
+      ) : (
+        <>
+          <ul className="space-y-1 text-sm">
+            {review.items.map((item) => (
+              <li key={item.name} className="break-words">
+                <span className="font-medium">{item.name}</span>
+                {": "}
+                {item.commits === 0 ? (
+                  <span className="text-muted-foreground">quiet</span>
+                ) : (
+                  `${item.commits}${item.more ? "+" : ""} ${item.commits === 1 && !item.more ? "commit" : "commits"}`
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            From this week&apos;s review ({review.week}). What changed{" "}
+            <ReviewLink remote={remote} />.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The Monday reminder to review the week's projects (ADR-0040), until it is done. */
+function ReviewReminder({ remote }: { remote: boolean }) {
+  return (
+    <section aria-labelledby="review-reminder" className="rounded-lg border bg-muted p-4 text-sm">
+      <h2 id="review-reminder" className="flex items-center gap-2 font-semibold">
+        <CalendarRange aria-hidden="true" className="size-4" />
+        It&apos;s Monday: review your projects
+      </h2>
+      <p className="mt-1">
+        See what changed last week and what&apos;s next. Press Review this week{" "}
+        <ReviewLink remote={remote} />.
+      </p>
+    </section>
+  );
 }
 
 /** "its padlock expires in 5 days", "today" or "has expired". */
@@ -187,6 +259,7 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
   const { jobs, inbox, projects } = brief;
   const deadlines = deadlinesOf(brief);
   const websites = websitesOf(brief);
+  const review = reviewOf(brief);
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <section aria-labelledby="brief-jobs" className="space-y-2">
@@ -325,6 +398,7 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
       )}
 
       {websites && <WebsitesSection websites={websites} remote={remote} />}
+      {review && <ReviewSection review={review} remote={remote} />}
     </div>
   );
 }
@@ -447,6 +521,9 @@ export function MorningBrief() {
       )}
       {brief && deadlinesOf(brief)?.state === "ok" && (
         <DeadlineBanner items={deadlinesOf(brief)?.items ?? []} />
+      )}
+      {brief && reviewOf(brief)?.state === "ok" && reviewOf(brief)?.remind && (
+        <ReviewReminder remote={mode === "remote"} />
       )}
       <Card className="space-y-3" aria-labelledby="brief-heading">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -24,6 +24,7 @@ from syrion_runtime.tools.notes import (
     SEARCH_TOOL,
 )
 from syrion_runtime.tools.project_repo import TOOL as PROJECTS_READ_REPO
+from syrion_runtime.tools.project_review import TOOL as PROJECTS_REVIEW
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +49,8 @@ AGENTS: tuple[AgentSpec, ...] = (
         "notes",
         "Notes",
         "Reads, searches and proposes changes to your vault notes, suggests folders for the "
-        "phone inbox, and reads a project's repository to refresh its note",
+        "phone inbox, reads a project's repository to refresh its note, and reviews the "
+        "week's commits across your projects",
         frozenset(
             {
                 READ_TOOL,
@@ -58,6 +60,7 @@ AGENTS: tuple[AgentSpec, ...] = (
                 MOVE_TOOL,
                 READ_INBOX_TOOL,
                 PROJECTS_READ_REPO,
+                PROJECTS_REVIEW,
             }
         ),
     ),

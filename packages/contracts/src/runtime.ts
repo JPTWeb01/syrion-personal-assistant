@@ -1279,7 +1279,50 @@ export interface components {
             inbox: components["schemas"]["BriefInbox"];
             jobs: components["schemas"]["BriefJobs"];
             projects: components["schemas"]["BriefProjects"];
+            review?: components["schemas"]["BriefReview"] | null;
             websites?: components["schemas"]["BriefWebsites"] | null;
+        };
+        /**
+         * BriefReview
+         * @description Names and commit counts from this week's project review (ADR-0040), read on every open.
+         */
+        BriefReview: {
+            /** Code */
+            code?: string | null;
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["BriefReviewItem"][];
+            /**
+             * Remind
+             * @default false
+             */
+            remind: boolean;
+            /**
+             * Reviewed
+             * @default false
+             */
+            reviewed: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "off" | "unavailable" | "error";
+            /** Week */
+            week?: string | null;
+        };
+        /** BriefReviewItem */
+        BriefReviewItem: {
+            /** Commits */
+            commits: number;
+            /**
+             * More
+             * @default false
+             */
+            more: boolean;
+            /** Name */
+            name: string;
         };
         /** BriefSwitchResponse */
         BriefSwitchResponse: {
@@ -1293,7 +1336,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "jobs" | "inbox" | "projects" | "deadlines" | "websites" | "phone";
+            name: "jobs" | "inbox" | "projects" | "deadlines" | "websites" | "review" | "phone";
             /** On */
             on: boolean;
             /** Until */
@@ -1810,6 +1853,7 @@ export interface components {
             enabled: boolean;
             /** Projects */
             projects?: string | null;
+            review?: components["schemas"]["WeeklyReviewResponse"] | null;
             sort?: components["schemas"]["InboxSortResponse"] | null;
             /** Vault */
             vault: string | null;
@@ -1893,6 +1937,41 @@ export interface components {
             };
             /** Stop Id */
             stop_id: string;
+        };
+        /** ReviewCommitResponse */
+        ReviewCommitResponse: {
+            /** Commit */
+            commit: string;
+            /** Date */
+            date: string;
+            /** Subject */
+            subject: string;
+        };
+        /** ReviewProjectResponse */
+        ReviewProjectResponse: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "model" | "list" | "quiet" | "none";
+            /** Code */
+            code: string | null;
+            /** Commits */
+            commits: components["schemas"]["ReviewCommitResponse"][];
+            /** Left Out */
+            left_out: number;
+            /** More */
+            more: boolean;
+            /** Name */
+            name: string;
+            /** Next */
+            next: string | null;
+            /** Note */
+            note: string;
+            /** Repo */
+            repo: string | null;
+            /** Summary */
+            summary: string[];
         };
         /** RevokeResponse */
         RevokeResponse: {
@@ -2092,6 +2171,21 @@ export interface components {
         WebsitesResponse: {
             /** Sites */
             sites: components["schemas"]["WebsiteResponse"][];
+        };
+        /** WeeklyReviewResponse */
+        WeeklyReviewResponse: {
+            /** Day */
+            day: string;
+            /** Fallback */
+            fallback: string | null;
+            /** More */
+            more: boolean;
+            /** Projects */
+            projects: components["schemas"]["ReviewProjectResponse"][];
+            /** Since */
+            since: string;
+            /** Week */
+            week: string;
         };
     };
     responses: never;

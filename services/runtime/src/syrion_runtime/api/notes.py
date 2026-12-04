@@ -20,6 +20,8 @@ Protocol, one JSON object per text frame:
            "text": str}                                       repository its repo: line names
           {"type": "sort"}                                   suggest folders for the phone inbox
           {"type": "moves", "moves": [{"path", "to"}, ...]}  one move card per note, at once
+          {"type": "review"}                                 review this week's projects
+          {"type": "save_review"}                            save that review as a new note
           {"type": "cancel", "approval_id"?: str}            that card, or every card waiting
   server  {"type": "approval_needed", "approval": {...}}
           {"type": "result", "approval_id", "tool", "result": {...}}
@@ -33,6 +35,8 @@ Protocol, one JSON object per text frame:
           {"type": "suggestions", "sort": {...}}             a folder (or none) for each note
           {"type": "batch", "approvals": [...],              the move cards, and the moves that
            "refused": [{"path", "code"}, ...]}                were refused before a card
+          {"type": "reviewing"}                              the local model is summarising
+          {"type": "review", "review": {...}}                what changed and what's next
 
 A refresh (ADR-0035) is two cards: ``projects.read_repo`` first; once it has run and its result
 is sent, the local model drafts the note's new Stack, Now and Next, and an ordinary edit card
@@ -44,6 +48,11 @@ follows. The owner changes what they like, and ``moves`` proposes an ordinary
 ``obsidian.move_note`` card for each note at once. They are approved together or one by one on
 the PC; each runs as soon as it is approved, and a cancel naming one card discards only that one.
 The suggestions are also kept in memory until midnight, for the Notes page and the brief.
+
+The weekly project review (ADR-0040) is one ``projects.review`` card; once it has run, the local
+model (or, without it, nothing: the page shows the commit list) writes what changed for each
+project and ``review`` follows. It is kept in memory for the rest of the ISO week. ``save_review``
+proposes an ordinary ``obsidian.create_note`` card for ``04_Reviews/<week>.md``.
 """
 
 from __future__ import annotations
@@ -79,7 +88,9 @@ from syrion_runtime.tools.notes import (
 from syrion_runtime.tools.paths import FileRefused
 from syrion_runtime.tools.project_repo import TOOL as REPO_TOOL
 from syrion_runtime.tools.project_repo import ProjectRefused, ProjectsStore
+from syrion_runtime.tools.project_review import TOOL as REVIEW_TOOL
 from syrion_runtime.tools.vault import VaultStore
+from syrion_runtime.weekly_review import WeeklyReview
 
 POLL_S = 0.5
 # What a proposal can be refused with; each carries a stable code and a detail that quotes nothing.
@@ -124,12 +135,69 @@ def sort_response(sort: InboxSort) -> InboxSortResponse:
     )
 
 
+class ReviewCommitResponse(BaseModel):
+    commit: str
+    date: str
+    subject: str
+
+
+class ReviewProjectResponse(BaseModel):
+    note: str  # relative to the vault
+    name: str
+    repo: str | None
+    code: str | None  # why the repository wasn't read, or None
+    next: str | None
+    commits: list[ReviewCommitResponse]
+    left_out: int  # subjects left out because they looked like a key
+    more: bool  # more commits than were read
+    summary: list[str]  # the local model's lines; empty when it wasn't used
+    by: Literal["model", "list", "quiet", "none"]
+
+
+class WeeklyReviewResponse(BaseModel):
+    day: str
+    week: str  # 2026-W49; kept in memory until the week changes
+    since: str  # the first day looked at
+    projects: list[ReviewProjectResponse]
+    more: bool
+    fallback: str | None  # why the local model wasn't used, or None
+
+
+def review_response(review: WeeklyReview) -> WeeklyReviewResponse:
+    return WeeklyReviewResponse(
+        day=review.day.isoformat(),
+        week=review.week,
+        since=review.since,
+        more=review.more,
+        fallback=review.fallback,
+        projects=[
+            ReviewProjectResponse(
+                note=p.note,
+                name=p.name,
+                repo=p.repo,
+                code=p.code,
+                next=p.next,
+                commits=[
+                    ReviewCommitResponse(commit=c.commit, date=c.date, subject=c.subject)
+                    for c in p.commits
+                ],
+                left_out=p.left_out,
+                more=p.more,
+                summary=list(p.summary),
+                by=p.by,
+            )
+            for p in review.projects
+        ],
+    )
+
+
 class NotesStatusResponse(BaseModel):
     vault: str | None  # the folder set with `syrion vault set`, or None
     enabled: bool  # the vault source switch
     projects: str | None = None  # the folder set with `syrion projects set`, or None
     code_enabled: bool = False  # the "code" source switch (ADR-0035)
     sort: InboxSortResponse | None = None  # today's inbox suggestions (ADR-0038), from memory
+    review: WeeklyReviewResponse | None = None  # this week's project review (ADR-0040)
 
 
 @router.get("", operation_id="getNotesStatus", response_model=NotesStatusResponse)
@@ -141,12 +209,14 @@ def notes_status(request: Request, _: CurrentSession) -> NotesStatusResponse:
     agent: NotesAgent = request.app.state.notes_agent
     vault = vaults.get()
     sort = agent.last_sort()
+    review = agent.last_review()
     return NotesStatusResponse(
         vault=vault.path if vault else None,
         enabled=sources.enabled("vault"),
         projects=projects.get(),
         code_enabled=sources.enabled("code"),
         sort=sort_response(sort) if sort is not None else None,
+        review=review_response(review) if review is not None else None,
     )
 
 
@@ -206,6 +276,14 @@ class MovesFrame(BaseModel):
     moves: list[MoveItem] = Field(min_length=1, max_length=SORT_NOTES)
 
 
+class ReviewFrame(BaseModel):
+    type: Literal["review"]
+
+
+class SaveReviewFrame(BaseModel):
+    type: Literal["save_review"]
+
+
 class CancelFrame(BaseModel):
     type: Literal["cancel"]
     approval_id: str | None = Field(default=None, max_length=64)  # None: every card waiting
@@ -220,6 +298,8 @@ Frame = Annotated[
     | RefreshFrame
     | SortFrame
     | MovesFrame
+    | ReviewFrame
+    | SaveReviewFrame
     | CancelFrame,
     Field(discriminator="type"),
 ]
@@ -487,10 +567,16 @@ class NotesConnection(CardConnection):
         | MoveFrame
         | RefreshFrame
         | SortFrame
-        | MovesFrame,
+        | MovesFrame
+        | ReviewFrame
+        | SaveReviewFrame,
     ) -> PendingApproval | Batch:
         agent = self._notes
         self._refresh = None
+        if isinstance(frame, ReviewFrame):
+            return agent.propose_review()
+        if isinstance(frame, SaveReviewFrame):
+            return agent.propose_review_note()
         if isinstance(frame, SortFrame):
             return agent.propose_sort()
         if isinstance(frame, MovesFrame):
@@ -536,6 +622,14 @@ class NotesConnection(CardConnection):
         return batch
 
     def _shown(self, card: PendingApproval, result: dict[str, Any]) -> dict[str, Any]:
+        if card.operation.tool == REVIEW_TOOL:
+            # The commits follow in the review frame, with the local model's lines.
+            projects = result.get("projects", [])
+            return {
+                "since": result.get("since"),
+                "projects": len(projects),
+                "with_repo": sum(1 for p in projects if p.get("code") is None),
+            }
         if card.operation.tool != READ_INBOX_TOOL:
             return result
         # The notes' text went to the local model; the page needs only their names.
@@ -546,6 +640,17 @@ class NotesConnection(CardConnection):
         refresh, self._refresh = self._refresh, None
         if card.operation.tool == MOVE_TOOL:
             self._notes.moved(str(result.get("from", "")))
+            return
+        if card.operation.tool == REVIEW_TOOL:
+            await self._send({"type": "reviewing"})
+            try:
+                review = await asyncio.to_thread(self._notes.summarize_review, result)
+            except REFUSALS as error:
+                await self._refused(error)
+                return
+            await self._send(
+                {"type": "review", "review": review_response(review).model_dump(mode="json")}
+            )
             return
         if card.operation.tool == READ_INBOX_TOOL:
             await self._send({"type": "sorting"})

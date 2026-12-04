@@ -35,10 +35,11 @@ def test_everything_starts_off(permission: BriefPermission) -> None:
         ("projects", False),
         ("deadlines", False),
         ("websites", False),
+        ("review", False),
         ("phone", False),
     ]
     assert permission.allowed_sections() == dict.fromkeys(
-        ("jobs", "inbox", "projects", "deadlines", "websites", "phone"), False
+        ("jobs", "inbox", "projects", "deadlines", "websites", "review", "phone"), False
     )
 
 
@@ -85,6 +86,7 @@ def test_a_section_needs_its_source(
         "projects": False,
         "deadlines": False,
         "websites": False,
+        "review": False,
         "phone": True,
     }
     assert _events(engine, "brief") == [("brief.enabled", "owner"), ("brief.enabled", "owner")]
