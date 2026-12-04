@@ -64,6 +64,11 @@ export type ResearchAnswer = Schemas["ResearchAnswer"];
 export type ResearchSource = Schemas["ResearchSource"];
 export type InsightsStatus = Schemas["InsightsStatusResponse"];
 export type InsightsReport = Schemas["InsightsReport"];
+export type LearningStatus = Schemas["LearningStatusResponse"];
+export type StudyList = Schemas["StudyList"];
+export type StudyNoteProgress = Schemas["StudyNoteProgress"];
+export type StudyStep = Schemas["StudyStep"];
+export type Quiz = Schemas["QuizOut"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -171,6 +176,7 @@ const localApi = {
   tasksStatus: () => request<TasksStatus>("GET", "/api/tasks"),
   researchStatus: () => request<ResearchStatus>("GET", "/api/research"),
   insights: () => request<InsightsStatus>("GET", "/api/insights"),
+  learning: () => request<LearningStatus>("GET", "/api/learning"),
   sources: () => request<Source[]>("GET", "/api/sources"),
   disableSource: (name: string) =>
     request<void>("POST", `/api/sources/${encodeURIComponent(name)}/disable`),
@@ -281,6 +287,11 @@ export function researchSocketUrl(): string {
 export function insightsSocketUrl(): string {
   const base = RUNTIME_URL || window.location.origin;
   return `${base.replace(/^http/, "ws")}/api/insights/ws`;
+}
+
+export function learningSocketUrl(): string {
+  const base = RUNTIME_URL || window.location.origin;
+  return `${base.replace(/^http/, "ws")}/api/learning/ws`;
 }
 
 export type ChatSocket = { readonly readyState: number; send(text: string): void; close(): void };

@@ -43,6 +43,7 @@ RUNTIME_TOOLS = (
     "files.read",
     "jobfinder.read",
     "jobfinder.run",
+    "learning.read_study",
     "obsidian.create_note",
     "obsidian.edit_note",
     "obsidian.move_note",

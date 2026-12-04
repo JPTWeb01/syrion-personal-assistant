@@ -230,7 +230,11 @@ source has its own switch.
   Insights page: the last 7 days counted from Syrion's own records (website uptime and response
   times, applications by status, tasks done, commits per project, cards by agent, model use) with
   no model and no card; Save as note writes a new note in `04_Reviews` after a passkey
-- [ ] The remaining agents below
+- [x] Part 7j ([ADR-0050](decisions/0050-learning-agent.md)): the Learning agent's page: one
+  PC-only card counts the ticked steps in each study plan in `02_Areas/Career/Study`, shown as a
+  percent by topic; Tick marks one step `[x]` after a passkey and a backup; Quiz me has the local
+  model write up to 5 questions with hidden answers from one note the owner picks, writing nothing
+- [x] The remaining agents below
 - Agents: Productivity, Research, Career, Developer, Business Intelligence, Learning, each with
   its own tool allowlist
 - Agent center UI: status, tasks, history, errors

@@ -31,6 +31,7 @@ from syrion_runtime.tools.project_repo import TOOL as PROJECTS_READ_REPO
 from syrion_runtime.tools.project_review import TOOL as PROJECTS_REVIEW
 from syrion_runtime.tools.repo_status import TOOL as DEVELOPER_REPO_STATUS
 from syrion_runtime.tools.study_gaps import TOOL as CAREER_GAPS
+from syrion_runtime.tools.study_progress import TOOL as LEARNING_READ_STUDY
 from syrion_runtime.tools.tasks import TOOL as PRODUCTIVITY_READ_TASKS
 
 
@@ -122,6 +123,14 @@ AGENTS: tuple[AgentSpec, ...] = (
         "saves them as a note in 04_Reviews after you approve it on this PC",
         frozenset({CREATE_TOOL}),
         reads=("Syrion's own records",),
+    ),
+    AgentSpec(
+        "learning",
+        "Learning",
+        "Shows how far you are through each study plan in 02_Areas/Career/Study and ticks a step "
+        "after you approve it on this PC, and quizzes you on a note you pick with the local model "
+        "only. Writes nothing for the quiz",
+        frozenset({LEARNING_READ_STUDY, EDIT_TOOL, READ_TOOL}),
     ),
     AgentSpec(
         "brief",
