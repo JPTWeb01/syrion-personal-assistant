@@ -10,7 +10,9 @@ propose these things, and its registry entry allows no other tool:
   ADR-0042), and saving that plan as a new note in ``02_Areas/Career/Study``,
 - reading one Job Finder match's research, the project notes and the study guides that touch its
   tech stack for an interview prep page (``career.read_prep``, ADR-0043), and saving that page as
-  a new note in ``02_Areas/Career/Interviews``.
+  a new note in ``02_Areas/Career/Interviews``,
+- for an interview logged by hand, reading the project notes and study guides that touch the tech
+  stack the owner typed (``career.read_stack_prep``, ADR-0044), saved the same way.
 
 Every card is approved with a passkey on this PC. The page never sends a path to write, a note's
 text or an edit: it names the job or the note, and the agent builds the rest itself. Only the
@@ -56,10 +58,13 @@ from syrion_runtime.tools.career import (
 )
 from syrion_runtime.tools.interview_prep import (
     PREP_FOLDER,
+    STACK_TARGET,
+    STACK_TOOL,
     Prep,
     prep_note,
     prep_path,
     study_topics,
+    typed_stack,
 )
 from syrion_runtime.tools.interview_prep import TOOL as PREP_TOOL
 from syrion_runtime.tools.job_finder import JobFinderStore, JobRefused
@@ -456,16 +461,50 @@ class CareerAgent:
             self._preps[pending.approval_id] = application
         return pending
 
+    def propose_stack_prep(self, path: str, stack: object) -> PendingApproval:
+        """For an interview logged by hand: the project notes and guides that touch its stack."""
+        application = self._find(path)
+        if application.status != "interview":
+            raise CareerRefused("not_interview", "prepare once the status is interview")
+        techs = typed_stack(stack)
+        name = " - ".join(p for p in (application.company, application.role) if p)
+        pending = self._gateway.propose(
+            OperationProposal(
+                agent_id=AGENT_ID,
+                tool=STACK_TOOL,
+                target=STACK_TARGET,
+                params={"stack": techs},
+                scope=f"Prepare for your interview: {name}",
+                data_read=(
+                    "The name, status and Next item of the notes in 03_Projects that mention "
+                    "the techs you typed (RESTRICTED notes are skipped), this week's study plan "
+                    "topics, and, only when Job Finder is set and switched on, the titles of its "
+                    "study guide sections that mention them. No Job Finder match, profile.json or "
+                    "seen.json is read."
+                ),
+                data_written_or_sent="Nothing is written. No model is used; nothing leaves the PC.",
+                destination=DESTINATION,
+                expected_result="An interview prep page on the Applications page",
+                risks="None: nothing is changed." + PC_ONLY,
+            )
+        )
+        with self._lock:
+            self._preps[pending.approval_id] = application
+        return pending
+
     def _keep_prep(self, application: Application, result: dict[str, Any]) -> Prep:
         study = self.last_plan()
         topics = [t.name for t in study.topics] if study is not None else []
+        stack = (
+            result["stack"] if "stack" in result else result.get("job", {}).get("tech_stack", [])
+        )
         prep = Prep(
             path=application.path,
             company=application.company,
             role=application.role,
             day=self._today(),
             read=result,
-            study=study_topics(topics, result.get("job", {}).get("tech_stack", [])),
+            study=study_topics(topics, stack),
         )
         with self._lock:
             self._prep = prep
@@ -510,7 +549,7 @@ class CareerAgent:
         result = self._gateway.execute(pending.approval_id, pending.operation_hash, AGENT_ID)
         if pending.operation.tool == TOOL:
             return self._remember(result)
-        if application is not None and pending.operation.tool == PREP_TOOL:
+        if application is not None and pending.operation.tool in (PREP_TOOL, STACK_TOOL):
             self._keep_prep(application, result)
         if written is not None:
             written(result)

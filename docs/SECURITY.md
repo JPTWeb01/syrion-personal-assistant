@@ -587,6 +587,11 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   notes are read as Chat search reads them, and only their title, status, Next item and the tech
   names they mention are kept. The saved note breaks up wiki links and embeds, never overwrites
   and goes in a folder Syrion never makes. Nothing reaches the brief or the phone.
+- Interview prep for one logged by hand (ADR-0044) adds `career.read_stack_prep`: R0,
+  `local_only`, no fetch, no model. Its only params are the stack the owner typed: 1 to 30 techs
+  of at most 60 characters, refused if one looks like a key or password. It reads the project
+  notes as above and, only when Job Finder is set and on, the study guides through a read that
+  never opens a match, `profile.json` or `seen.json`.
 
 ## 14. Supply chain and development
 

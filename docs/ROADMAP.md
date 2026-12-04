@@ -259,6 +259,9 @@ jobs. Split in two (2026-12-01):
     on an interview logged from Job Finder reads that match's research in one PC-only card, lists
     the project notes, guide sections and study topics naming its tech stack (matched by Syrion,
     no model), and saves it as a new note in `02_Areas/Career/Interviews`; nothing in the brief
+  - [x] 8b-3b ([ADR-0044](decisions/0044-hand-logged-interview-prep.md)): "Prepare" on an
+    interview logged by hand asks for its tech stack and shows the matching projects and study
+    topics in one PC-only card, saved the same way with empty question sections
   - [ ] 8b-4: an approved `workflow_dispatch` to start a fresh Job Finder run
 
 **Exit:** Job Finder is unchanged and still works on its own; adapter tests pass.

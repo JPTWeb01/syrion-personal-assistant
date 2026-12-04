@@ -321,6 +321,8 @@ const PREP = {
     questions: [{ type: "technical", question: "Why FastAPI?", talking_points: ["Speed"] }],
     ask_them: ["How big is the team?"],
   },
+  stack: [],
+  guides_state: "ok",
   vault: true,
   projects: [
     {
@@ -363,10 +365,11 @@ test("Prepare on an interview from Job Finder shows its prep, and saving explain
   );
   const list = page.getByRole("region", { name: "Your applications" });
   await expect(list.getByText("Backend Developer at Initech")).toBeVisible();
-  // Only an interview logged from Job Finder has research to prepare from.
-  const prepare = list.getByRole("button", { name: /Prepare for the interview/ });
-  await expect(prepare).toHaveCount(1);
-  await prepare.click();
+  // Both interviews can be prepared; this one has Job Finder's research.
+  await expect(list.getByRole("button", { name: /Prepare for the interview/ })).toHaveCount(2);
+  await list
+    .getByRole("button", { name: "Prepare for the interview: Backend Developer at Initech" })
+    .click();
   await expect(
     page.getByRole("heading", {
       name: "Read Job Finder's research and your project notes for this interview?",
@@ -404,6 +407,106 @@ test("Prepare on an interview from Job Finder shows its prep, and saving explain
   await prep.getByRole("button", { name: "Save as note" }).click();
   expect(sent.at(-1)).toEqual({ type: "save_prep" });
   await expect(page.getByText("name it Interviews", { exact: false })).toBeVisible();
+
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+});
+
+test("Prepare on an interview logged by hand asks for its stack and shows the matches", async ({
+  page,
+}) => {
+  await signedIn(page);
+  let socket: WebSocketRoute | null = null;
+  const sent = await fakeSocket(page, (frame, ws) => {
+    socket = ws;
+    if (frame.type === "read") ws.send(JSON.stringify(card("career.read_applications", "r")));
+    if (frame.type === "stack_prep") ws.send(JSON.stringify(card("career.read_stack_prep", "s")));
+  });
+  await page.goto("/applications/");
+  await page.getByRole("button", { name: "Load your applications" }).click();
+  const ws = () => socket as WebSocketRoute | null;
+  await expect(page.getByRole("heading", { name: "Read your applications?" })).toBeVisible();
+  ws()?.send(
+    JSON.stringify({
+      type: "result",
+      approval_id: "r".repeat(32),
+      tool: "career.read_applications",
+      result: { applications: ITEMS, more: false },
+    }),
+  );
+  const list = page.getByRole("region", { name: "Your applications" });
+  const prepare = list.getByRole("button", {
+    name: "Prepare for the interview: Data Engineer at Globex",
+  });
+  await prepare.click();
+  await expect(prepare).toHaveAttribute("aria-expanded", "true");
+  const box = list.getByRole("textbox", { name: /Tech stack for this job/ });
+  const find = list.getByRole("button", { name: "Find my matches" });
+
+  // Nothing typed: the page says so and sends nothing.
+  const before = sent.length;
+  await find.click();
+  await expect(list.getByRole("alert")).toHaveText("Type at least one tech, for example React.");
+  expect(sent.length).toBe(before);
+
+  await box.fill(" Python ,  Apache   Spark,, SQL ");
+  await find.click();
+  await expect(
+    page.getByRole("heading", { name: "Read your project notes for the tech stack you typed?" }),
+  ).toBeVisible();
+  expect(sent.at(-1)).toEqual({
+    type: "stack_prep",
+    path: ITEMS[0]!.path,
+    stack: ["Python", "Apache Spark", "SQL"],
+  });
+
+  ws()?.send(
+    JSON.stringify({
+      type: "result",
+      approval_id: "s".repeat(32),
+      tool: "career.read_stack_prep",
+      result: { stack: ["Python", "Apache Spark", "SQL"] },
+    }),
+  );
+  ws()?.send(
+    JSON.stringify({
+      type: "prep",
+      prep: {
+        path: ITEMS[0]!.path,
+        company: "Globex",
+        role: "Data Engineer",
+        day: "2026-12-04",
+        committed: null,
+        job: null,
+        stack: ["Python", "Apache Spark", "SQL"],
+        guides_state: "off",
+        vault: true,
+        projects: [
+          {
+            note: "03_Projects/Syrion.md",
+            name: "Syrion",
+            status: null,
+            next: null,
+            techs: ["Python", "SQL"],
+          },
+        ],
+        guides: [],
+        study: [],
+      },
+    }),
+  );
+  const prep = page.getByRole("region", { name: "Interview prep: Data Engineer at Globex" });
+  await expect(prep.getByText("no company research is available", { exact: false })).toBeVisible();
+  await expect(prep.getByText("Apache Spark", { exact: true })).toBeVisible();
+  await expect(prep.getByText(": Python, SQL")).toBeVisible();
+  await expect(
+    prep.getByText("Job Finder is switched off in Settings", { exact: false }),
+  ).toBeVisible();
+  await expect(prep.getByRole("heading", { name: "Questions they may ask" })).toHaveCount(0);
+  await expect(prep.getByRole("link", { name: "Open the posting" })).toHaveCount(0);
+  await expect(prep.getByText("with empty sections", { exact: false })).toBeVisible();
 
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

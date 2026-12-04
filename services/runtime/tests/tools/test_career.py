@@ -417,6 +417,7 @@ def test_the_registry_allows_the_career_agent_only_its_tools() -> None:
         TOOL,
         "career.read_gaps",
         "career.read_prep",
+        "career.read_stack_prep",
         "obsidian.create_note",
         "obsidian.edit_note",
     }

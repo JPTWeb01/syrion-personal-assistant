@@ -3303,8 +3303,25 @@
             "title": "Guides",
             "type": "array"
           },
+          "guides_state": {
+            "enum": [
+              "ok",
+              "not_set",
+              "off",
+              "unavailable"
+            ],
+            "title": "Guides State",
+            "type": "string"
+          },
           "job": {
-            "$ref": "#/components/schemas/PrepJobResponse"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrepJobResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "path": {
             "title": "Path",
@@ -3320,6 +3337,13 @@
           "role": {
             "title": "Role",
             "type": "string"
+          },
+          "stack": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stack",
+            "type": "array"
           },
           "study": {
             "items": {
@@ -3340,6 +3364,8 @@
           "day",
           "committed",
           "job",
+          "stack",
+          "guides_state",
           "vault",
           "projects",
           "guides",

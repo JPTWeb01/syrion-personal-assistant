@@ -2177,13 +2177,20 @@ export interface components {
             day: string;
             /** Guides */
             guides: components["schemas"]["PrepGuideResponse"][];
-            job: components["schemas"]["PrepJobResponse"];
+            /**
+             * Guides State
+             * @enum {string}
+             */
+            guides_state: "ok" | "not_set" | "off" | "unavailable";
+            job: components["schemas"]["PrepJobResponse"] | null;
             /** Path */
             path: string;
             /** Projects */
             projects: components["schemas"]["PrepProjectResponse"][];
             /** Role */
             role: string;
+            /** Stack */
+            stack: string[];
             /** Study */
             study: string[];
             /** Vault */

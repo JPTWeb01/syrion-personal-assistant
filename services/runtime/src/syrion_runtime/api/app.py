@@ -70,7 +70,7 @@ from syrion_runtime.tools.career import applications_section, career_tools
 from syrion_runtime.tools.cloud import CloudLink, cloud_tools
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger
 from syrion_runtime.tools.files import file_tools
-from syrion_runtime.tools.interview_prep import prep_tools
+from syrion_runtime.tools.interview_prep import prep_tools, stack_prep_tools
 from syrion_runtime.tools.job_finder import JobFinderStore, job_finder_tools
 from syrion_runtime.tools.note_backups import NoteBackups
 from syrion_runtime.tools.notes import note_tools
@@ -158,6 +158,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     *career_tools(vaults, vault_reader),
                     *study_tools(jobfinder, sources),
                     *prep_tools(jobfinder, sources, vault_reader),
+                    *stack_prep_tools(jobfinder, sources, vault_reader),
                 ]
             ),
             verifier=verifier,

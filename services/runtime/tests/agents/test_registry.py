@@ -36,6 +36,7 @@ RUNTIME_TOOLS = (
     "career.read_applications",
     "career.read_gaps",
     "career.read_prep",
+    "career.read_stack_prep",
     "cloud.chat",
     "files.list",
     "files.read",

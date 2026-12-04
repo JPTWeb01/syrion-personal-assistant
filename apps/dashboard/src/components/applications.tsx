@@ -49,6 +49,12 @@ type ServerFrame =
       tool: "career.read_prep";
       result: { job_id: string };
     }
+  | {
+      type: "result";
+      approval_id: string;
+      tool: "career.read_stack_prep";
+      result: { stack: string[] };
+    }
   | { type: "result"; approval_id: string; tool: "obsidian.create_note"; result: { path?: string } }
   | { type: "result"; approval_id: string; tool: "obsidian.edit_note"; result: { path?: string } }
   | { type: "planning" }
@@ -70,6 +76,8 @@ const REFUSALS: Record<string, string> = {
   no_research:
     "Prepare works for applications logged with I applied on the Jobs page, where Job Finder has researched the job.",
   not_interview: "Set the application's status to interview first, then press Prepare.",
+  invalid_stack:
+    "Type 1 to 30 techs separated by commas, each 2 to 60 characters long. Don't type keys or passwords.",
   gone: "That job is no longer in Job Finder's matches. Press Load matches on the Jobs page, then try again.",
   no_prep: "Press Prepare on an interview first, then save it.",
   no_interview_folder: `Your vault has no ${PREP_FOLDER} folder. Create it in Obsidian (right-click the Career folder, New folder, name it Interviews), then press Save as note again. Syrion never makes folders.`,
@@ -107,6 +115,7 @@ const HEADINGS: Record<string, string> = {
   "career.read_applications": "Read your applications?",
   "career.read_gaps": "Read this week's job gaps for your study plan?",
   "career.read_prep": "Read Job Finder's research and your project notes for this interview?",
+  "career.read_stack_prep": "Read your project notes for the tech stack you typed?",
   "obsidian.create_note": "Log this application?",
   "obsidian.edit_note": "Change this status?",
 };
@@ -329,20 +338,41 @@ function FolderHelp({ status }: { status: CareerStatus }) {
   );
 }
 
+/** The typed stack, split on commas, trimmed and without empty items. */
+function splitStack(typed: string): string[] {
+  return typed
+    .split(",")
+    .map((tech) => tech.trim().replace(/\s+/g, " "))
+    .filter((tech) => tech !== "");
+}
+
+function stackProblem(stack: string[]): string | null {
+  if (stack.length === 0) return "Type at least one tech, for example React.";
+  if (stack.length > 30) return "Type 30 techs or fewer.";
+  if (stack.some((tech) => tech.length < 2 || tech.length > 60))
+    return "Each tech is 2 to 60 characters long.";
+  return null;
+}
+
 function ApplicationItem({
   item,
   statuses,
   busy,
   onChange,
   onPrepare,
+  onPrepareStack,
 }: {
   item: Application;
   statuses: ApplicationStatus[];
   busy: boolean;
   onChange: (status: ApplicationStatus) => void;
   onPrepare: () => void;
+  onPrepareStack: (stack: string[]) => void;
 }) {
   const [pick, setPick] = useState<ApplicationStatus | "">("");
+  const [asking, setAsking] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [wrong, setWrong] = useState<string | null>(null);
   const name = `${item.role || "Untitled role"} at ${item.company || "an unnamed company"}`;
   return (
     <li className="space-y-2 rounded-md border p-3">
@@ -394,18 +424,54 @@ function ApplicationItem({
         >
           Change
         </Button>
-        {item.status === "interview" && item.job_id && (
+        {item.status === "interview" && (
           <Button
             variant="outline"
             disabled={busy}
-            onClick={onPrepare}
+            onClick={item.job_id ? onPrepare : () => setAsking((open) => !open)}
             aria-label={`Prepare for the interview: ${name}`}
+            aria-expanded={item.job_id ? undefined : asking}
           >
             <MessagesSquare aria-hidden="true" />
             Prepare
           </Button>
         )}
       </div>
+      {asking && !item.job_id && item.status === "interview" && (
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const stack = splitStack(typed);
+            const problem = stackProblem(stack);
+            setWrong(problem);
+            if (problem === null) onPrepareStack(stack);
+          }}
+        >
+          <label className="block space-y-1 text-sm">
+            <span className="block font-medium">Tech stack for this job</span>
+            <input
+              value={typed}
+              maxLength={2000}
+              placeholder="React, TypeScript, AWS"
+              onChange={(event) => setTyped(event.target.value)}
+              className="min-h-10 w-full rounded-md border bg-background px-2"
+            />
+            <span className="block text-muted-foreground">
+              You logged this job by hand, so Job Finder has no research for it. Type its techs,
+              separated by commas, and Syrion finds your project notes and study topics that match.
+            </span>
+          </label>
+          {wrong && (
+            <p role="alert" className="text-sm text-danger-foreground">
+              {wrong}
+            </p>
+          )}
+          <Button type="submit" variant="outline" disabled={busy}>
+            Find my matches
+          </Button>
+        </form>
+      )}
     </li>
   );
 }
@@ -430,7 +496,12 @@ function Tracker() {
   const { card, notice, setNotice, planning, send, discard } = useCareerSocket(
     (frame) => {
       // The plan and the prep follow in their own frames.
-      if (frame.tool === "career.read_gaps" || frame.tool === "career.read_prep") return;
+      if (
+        frame.tool === "career.read_gaps" ||
+        frame.tool === "career.read_prep" ||
+        frame.tool === "career.read_stack_prep"
+      )
+        return;
       if (frame.tool === "career.read_applications") {
         setDone(null);
         setStatus((old) =>
@@ -549,6 +620,10 @@ function Tracker() {
                   onPrepare={() => {
                     setDone(null);
                     void send({ type: "prep", path: item.path });
+                  }}
+                  onPrepareStack={(stack) => {
+                    setDone(null);
+                    void send({ type: "stack_prep", path: item.path, stack });
                   }}
                 />
               ))}
