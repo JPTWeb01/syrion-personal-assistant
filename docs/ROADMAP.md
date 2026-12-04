@@ -226,6 +226,10 @@ source has its own switch.
   question is answered from the owner's notes and chats under the Chat search switches by the local
   model alone, citing its sources, with no card; Ask the cloud too sends only the question after
   the chat's cloud card; Save as note writes a new note in `04_Resources/Research` after a passkey
+- [x] Part 7i ([ADR-0049](decisions/0049-insights-agent.md)): the Business Intelligence agent's
+  Insights page: the last 7 days counted from Syrion's own records (website uptime and response
+  times, applications by status, tasks done, commits per project, cards by agent, model use) with
+  no model and no card; Save as note writes a new note in `04_Reviews` after a passkey
 - [ ] The remaining agents below
 - Agents: Productivity, Research, Career, Developer, Business Intelligence, Learning, each with
   its own tool allowlist

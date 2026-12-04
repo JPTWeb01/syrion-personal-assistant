@@ -23,6 +23,7 @@ from syrion_runtime.api import brief as brief_api
 from syrion_runtime.api import career as career_api
 from syrion_runtime.api import chat as chat_api
 from syrion_runtime.api import developer as developer_api
+from syrion_runtime.api import insights as insights_api
 from syrion_runtime.api import jobs as jobs_api
 from syrion_runtime.api import notes as notes_api
 from syrion_runtime.api import relay as relay_api
@@ -47,6 +48,7 @@ from syrion_runtime.chat import ChatStore
 from syrion_runtime.chat.cloud import CloudChat
 from syrion_runtime.developer_agent import DeveloperAgent
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
+from syrion_runtime.insights_agent import InsightsAgent
 from syrion_runtime.jobs_agent import JobsAgent
 from syrion_runtime.llm.factory import create_local_ai
 from syrion_runtime.notes_agent import NotesAgent
@@ -252,6 +254,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stopped = lambda: app.state.stops.status() is not None  # noqa: E731
         websites = WebsiteService(engine, stopped=stopped)
         app.state.websites = websites
+        app.state.insights_agent = InsightsAgent(
+            app.state.gateway,
+            engine,
+            vaults,
+            vault_reader,
+            sites=websites,
+            career=app.state.career_agent,
+            reviews=app.state.notes_agent,
+            stopped=stopped,
+        )
         app.state.brief = BriefService(
             engine,
             BriefPermission(engine, sources),
@@ -374,6 +386,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     developer_api.install(app)
     tasks_api.install(app)
     research_api.install(app)
+    insights_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

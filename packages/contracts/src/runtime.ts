@@ -446,6 +446,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Insights Status */
+        get: operations["getInsights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs": {
         parameters: {
             query?: never;
@@ -1037,6 +1054,19 @@ export interface components {
             };
             /** Url */
             url: string;
+        };
+        /** AgentInsight */
+        AgentInsight: {
+            /** Agent */
+            agent: string;
+            /** Denied */
+            denied: number;
+            /** Executed */
+            executed: number;
+            /** Failed */
+            failed: number;
+            /** Proposed */
+            proposed: number;
         };
         /** AgentResponse */
         AgentResponse: {
@@ -2059,6 +2089,35 @@ export interface components {
             /** Running */
             running: boolean;
         };
+        /** InsightsReport */
+        InsightsReport: {
+            /** Agents */
+            agents: components["schemas"]["AgentInsight"][];
+            /** Applications */
+            applications: {
+                [key: string]: number;
+            } | null;
+            /** Follow Ups */
+            follow_ups: number;
+            /** Models */
+            models: components["schemas"]["ModelInsight"][];
+            /** Projects */
+            projects: components["schemas"]["ProjectInsight"][] | null;
+            /** Since */
+            since: number;
+            /** Sites */
+            sites: components["schemas"]["SiteInsight"][];
+            /** Tasks Done */
+            tasks_done: number;
+            /** Week */
+            week: string;
+        };
+        /** InsightsStatusResponse */
+        InsightsStatusResponse: {
+            insights: components["schemas"]["InsightsReport"];
+            /** Vault */
+            vault: boolean;
+        };
         /** JobsStatusResponse */
         JobsStatusResponse: {
             /** Enabled */
@@ -2153,6 +2212,23 @@ export interface components {
              * @default false
              */
             switched_off: boolean;
+        };
+        /** ModelInsight */
+        ModelInsight: {
+            /** Charged Micro Usd */
+            charged_micro_usd: number;
+            /** Cloud */
+            cloud: boolean;
+            /** Errors */
+            errors: number;
+            /** Model */
+            model: string;
+            /** Provider */
+            provider: string;
+            /** Requests */
+            requests: number;
+            /** Tokens */
+            tokens: number;
         };
         /** ModelUsageResponse */
         ModelUsageResponse: {
@@ -2334,6 +2410,17 @@ export interface components {
             study: string[];
             /** Vault */
             vault: boolean;
+        };
+        /** ProjectInsight */
+        ProjectInsight: {
+            /** Commits */
+            commits: number;
+            /** More */
+            more: boolean;
+            /** Name */
+            name: string;
+            /** Read */
+            read: boolean;
         };
         /** ProvenanceResponse */
         ProvenanceResponse: {
@@ -2548,6 +2635,23 @@ export interface components {
             passkey_id: string;
             /** Passkey Label */
             passkey_label: string;
+        };
+        /** SiteInsight */
+        SiteInsight: {
+            /** Avg Ms */
+            avg_ms: number | null;
+            /** Cert Days */
+            cert_days: number | null;
+            /** Checks */
+            checks: number;
+            /** Enabled */
+            enabled: boolean;
+            /** State */
+            state: string | null;
+            /** Up */
+            up: number;
+            /** Url */
+            url: string;
         };
         /**
          * SiteResponse
@@ -4845,6 +4949,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    getInsights: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightsStatusResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

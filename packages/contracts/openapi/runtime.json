@@ -61,6 +61,39 @@
         "title": "AddWebsiteRequest",
         "type": "object"
       },
+      "AgentInsight": {
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "denied": {
+            "title": "Denied",
+            "type": "integer"
+          },
+          "executed": {
+            "title": "Executed",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "proposed": {
+            "title": "Proposed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent",
+          "proposed",
+          "executed",
+          "denied",
+          "failed"
+        ],
+        "title": "AgentInsight",
+        "type": "object"
+      },
       "AgentResponse": {
         "properties": {
           "counts": {
@@ -2617,6 +2650,105 @@
         "title": "IndexResponse",
         "type": "object"
       },
+      "InsightsReport": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/AgentInsight"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "applications": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applications"
+          },
+          "follow_ups": {
+            "title": "Follow Ups",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelInsight"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "projects": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProjectInsight"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projects"
+          },
+          "since": {
+            "title": "Since",
+            "type": "integer"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/SiteInsight"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
+          "tasks_done": {
+            "title": "Tasks Done",
+            "type": "integer"
+          },
+          "week": {
+            "title": "Week",
+            "type": "string"
+          }
+        },
+        "required": [
+          "week",
+          "since",
+          "sites",
+          "models",
+          "agents",
+          "tasks_done",
+          "applications",
+          "follow_ups",
+          "projects"
+        ],
+        "title": "InsightsReport",
+        "type": "object"
+      },
+      "InsightsStatusResponse": {
+        "properties": {
+          "insights": {
+            "$ref": "#/components/schemas/InsightsReport"
+          },
+          "vault": {
+            "title": "Vault",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "vault",
+          "insights"
+        ],
+        "title": "InsightsStatusResponse",
+        "type": "object"
+      },
       "JobsStatusResponse": {
         "properties": {
           "enabled": {
@@ -2891,6 +3023,49 @@
           "reason"
         ],
         "title": "ModelFit",
+        "type": "object"
+      },
+      "ModelInsight": {
+        "properties": {
+          "charged_micro_usd": {
+            "title": "Charged Micro Usd",
+            "type": "integer"
+          },
+          "cloud": {
+            "title": "Cloud",
+            "type": "boolean"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "cloud",
+          "requests",
+          "errors",
+          "tokens",
+          "charged_micro_usd"
+        ],
+        "title": "ModelInsight",
         "type": "object"
       },
       "ModelUsageResponse": {
@@ -3544,6 +3719,34 @@
         "title": "PrepResponse",
         "type": "object"
       },
+      "ProjectInsight": {
+        "properties": {
+          "commits": {
+            "title": "Commits",
+            "type": "integer"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "read": {
+            "title": "Read",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "commits",
+          "more",
+          "read"
+        ],
+        "title": "ProjectInsight",
+        "type": "object"
+      },
       "ProvenanceResponse": {
         "properties": {
           "conversation_id": {
@@ -4135,6 +4338,70 @@
           "idle_expires_at"
         ],
         "title": "SessionResponse",
+        "type": "object"
+      },
+      "SiteInsight": {
+        "properties": {
+          "avg_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Ms"
+          },
+          "cert_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cert Days"
+          },
+          "checks": {
+            "title": "Checks",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "up": {
+            "title": "Up",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "enabled",
+          "checks",
+          "up",
+          "avg_ms",
+          "state",
+          "cert_days"
+        ],
+        "title": "SiteInsight",
         "type": "object"
       },
       "SiteResponse": {
@@ -7247,6 +7514,84 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/api/insights": {
+      "get": {
+        "operationId": "getInsights",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightsStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Insights Status"
       }
     },
     "/api/jobs": {

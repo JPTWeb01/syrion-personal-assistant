@@ -624,6 +624,12 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   refused as in Chat. Saving takes no text from the page; the agent writes the note, with source
   headings but never passages, into an existing `04_Resources/Research`. The relay has no message
   for it.
+- The Business Intelligence agent (ADR-0049) is allowed only `obsidian.create_note` (R1). Its
+  counts read Syrion's own database and what other agents already hold in memory, with no model,
+  no card and no new store. Saving takes no text or path from the page; the agent writes counts,
+  site addresses and model and project names, never application details or note text, as a new
+  note in an existing `04_Reviews`, refused before any card if this week's note exists. The relay
+  has no message for it.
 
 ## 14. Supply chain and development
 

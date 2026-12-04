@@ -115,6 +115,15 @@ AGENTS: tuple[AgentSpec, ...] = (
         reads=("Chat search switches",),
     ),
     AgentSpec(
+        "insights",
+        "Business Intelligence",
+        "Counts the last 7 days from Syrion's own records: website uptime and response times, "
+        "model use, cards by agent, tasks done, applications by status and commits per project; "
+        "saves them as a note in 04_Reviews after you approve it on this PC",
+        frozenset({CREATE_TOOL}),
+        reads=("Syrion's own records",),
+    ),
+    AgentSpec(
         "brief",
         "Morning brief",
         "Puts together your day: new job matches, notes waiting in the phone inbox, each "
