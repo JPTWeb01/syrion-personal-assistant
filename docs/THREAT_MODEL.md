@@ -87,13 +87,14 @@ Risk = likelihood × impact *after* mitigation (L/M/H).
 | **T-30** | The website check is turned into a request-maker (SSRF): a site added or redirected to point at the home network, a router or a metadata address, a phone or injected text changes the list, or a check signs in or sends data | X2, X3, X7 / TB2 | `https://` home pages by name only, no IP literals, paths or other ports; every resolved address must be public and the connected peer is checked again; no redirects followed; one `GET /` with no cookies or credentials, only the status line read; adding needs a PC passkey over a challenge naming the address; the relay never forwards the routes; skipped during an emergency stop (ADR-0039) | **L** |
 | **T-31** | A commit message steers the weekly review: it injects instructions, carries a pasted key to the page, a note or a phone, or the review reads files in the working folder | X3, X4 / TB3, TB7 | Only commit subjects of the last 7 days read through offline git, never the working folder; subjects matching a secret pattern left out; only the local `gemma3:4b` reads them, fenced as data, held to a schema, with key-like lines dropped; one PC-only R0 card; saving is a create card that never overwrites, with wiki links broken apart; the brief carries names and counts only (ADR-0040) | **L** |
 | **T-32** | The application tracker leaks or damages private job data: a page or phone writes a note it names, overwrites an application, sends company names off the PC or into the brief, or Syrion applies for a job | X1, X4 / TB3, TB7 | A Career agent with only three tools and no model; every card PC-only (socket checks session and origin, the relay never forwards it, the read tool is `local_only`); the page names a job or a loaded note, the agent builds the path and text; creates never overwrite and a logged job is refused; edits are two lines against the loaded version, with a backup first; never makes a folder; the brief carries counts only; nothing is ever submitted (ADR-0041) | **L** |
+| **T-33** | The study plan leaks job data or is steered by a posting: gap lines go to a cloud model, job names reach the brief or the phone, an injected line makes the model write harmful steps or inflate a topic, or a saved plan overwrites a note | X1, X3 / TB3, TB7 | One R0 `local_only` read with no fetch, keeping only score, gaps and tech stack; key-like lines left out; only `gemma3:4b`, checked local, never another model; lines fenced as data, the model's output parsed against a schema, its counts ignored and recomputed from cited lines, key-like text dropped; the note is plain lines with no links or embeds, a create that never overwrites, in a folder Syrion never makes; the brief carries topic names only (ADR-0042) | **L** |
 
 ## 5. OWASP Top 10 for LLM Applications: coverage
 
 | Risk | Covered by |
 |---|---|
-| Prompt injection | T-07, T-08, T-22, T-26, T-29 |
-| Sensitive information disclosure | T-01, T-13, T-14, T-32 |
+| Prompt injection | T-07, T-08, T-22, T-26, T-29, T-33 |
+| Sensitive information disclosure | T-01, T-13, T-14, T-32, T-33 |
 | Supply chain | T-16 |
 | Data and model poisoning | T-16, T-17 |
 | Improper output handling | T-08, T-09, tool parameter validation |

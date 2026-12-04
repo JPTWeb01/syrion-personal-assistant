@@ -33,7 +33,15 @@ STATUS = {"stopped": 423, "phone_off": 403}
 
 class BriefSwitchResponse(BaseModel):
     name: Literal[
-        "jobs", "inbox", "projects", "deadlines", "websites", "review", "applications", "phone"
+        "jobs",
+        "inbox",
+        "projects",
+        "deadlines",
+        "websites",
+        "review",
+        "applications",
+        "study",
+        "phone",
     ]
     label: str
     description: str
@@ -157,6 +165,17 @@ class BriefApplications(BaseModel):
     more: bool = False  # more notes than were read
 
 
+class BriefStudy(BaseModel):
+    """This week's study plan (ADR-0042): topic names only, read again on every open."""
+
+    state: SectionState
+    code: str | None = None
+    week: str | None = None
+    planned: bool = False  # whether the plan has been made this week
+    remind: bool = False  # a Monday without a plan yet
+    topics: list[str] = []
+
+
 class BriefResponse(BaseModel):
     day: str  # the local day it was built for
     built_at: int
@@ -167,6 +186,7 @@ class BriefResponse(BaseModel):
     websites: BriefWebsites | None = None  # absent from a phone's older cache
     review: BriefReview | None = None
     applications: BriefApplications | None = None
+    study: BriefStudy | None = None
 
 
 router = APIRouter(prefix="/api/brief", responses=ERRORS)

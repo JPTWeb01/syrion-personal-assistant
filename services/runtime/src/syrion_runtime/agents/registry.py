@@ -26,6 +26,7 @@ from syrion_runtime.tools.notes import (
 )
 from syrion_runtime.tools.project_repo import TOOL as PROJECTS_READ_REPO
 from syrion_runtime.tools.project_review import TOOL as PROJECTS_REVIEW
+from syrion_runtime.tools.study_gaps import TOOL as CAREER_GAPS
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,9 +76,9 @@ AGENTS: tuple[AgentSpec, ...] = (
         "career",
         "Career",
         "Tracks your job applications as notes in 02_Areas/Career/Applications: logs one you "
-        "applied to and changes its status after you approve it on this PC. Never applies, and "
-        "uses no model",
-        frozenset({CAREER_READ, CREATE_TOOL, EDIT_TOOL}),
+        "applied to and changes its status after you approve it on this PC, and plans a week of "
+        "study from Job Finder's gaps with the local model only. Never applies",
+        frozenset({CAREER_READ, CAREER_GAPS, CREATE_TOOL, EDIT_TOOL}),
     ),
     AgentSpec(
         "brief",

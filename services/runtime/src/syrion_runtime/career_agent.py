@@ -1,15 +1,18 @@
 """The career agent (ADR-0041, part 8b-1): the application tracker on the Applications page.
 
 It runs in-process, like the notes agent (SECURITY §4: no HTTP route proposes or executes). It can
-propose three things, and its registry entry allows no other tool:
+propose these things, and its registry entry allows no other tool:
 
 - reading the application notes in ``02_Areas/Career/Applications`` (``career.read_applications``),
 - a new application note there (``obsidian.create_note``), from a Job Finder match or the form,
-- a status change on one of them (``obsidian.edit_note``, with a backup first).
+- a status change on one of them (``obsidian.edit_note``, with a backup first),
+- reading the gaps in this week's Job Finder matches for a study plan (``career.read_gaps``,
+  ADR-0042), and saving that plan as a new note in ``02_Areas/Career/Study``.
 
 Every card is approved with a passkey on this PC. The page never sends a path to write, a note's
-text or an edit: it names the job or the note, and the agent builds the rest itself. It never uses
-a model, and nothing it reads or writes leaves the PC. Syrion never applies to a job.
+text or an edit: it names the job or the note, and the agent builds the rest itself. Only the
+study plan uses a model, and only the local one; nothing it reads or writes leaves the PC. Syrion
+never applies to a job.
 """
 
 from __future__ import annotations
@@ -27,7 +30,16 @@ from syrion_runtime.gateway import (
     PendingApproval,
     PermissionGateway,
 )
+from syrion_runtime.project_refresh import DraftRouter
 from syrion_runtime.search.indexer import VaultReader
+from syrion_runtime.study_plan import (
+    STUDY_FOLDER,
+    STUDY_MODEL,
+    StudyPlan,
+    plan,
+    plan_note,
+    plan_path,
+)
 from syrion_runtime.tools.career import (
     FOLDER,
     STATUSES,
@@ -39,9 +51,12 @@ from syrion_runtime.tools.career import (
     parse_application,
     status_edits,
 )
+from syrion_runtime.tools.job_finder import JobFinderStore, JobRefused
 from syrion_runtime.tools.note_backups import KEEP, NoteBackups
 from syrion_runtime.tools.notes import CREATE_TOOL, EDIT_TOOL, check_create
 from syrion_runtime.tools.paths import FileRefused, components
+from syrion_runtime.tools.study_gaps import DAYS, MAX_MATCHES, since_of, week_of
+from syrion_runtime.tools.study_gaps import TOOL as GAPS_TOOL
 from syrion_runtime.tools.vault import Vault, VaultStore
 
 AGENT_ID = "career"
@@ -64,17 +79,25 @@ class CareerAgent:
         vaults: VaultStore,
         vault_reader: VaultReader,
         backups: NoteBackups | None = None,
+        jobfinder: JobFinderStore | None = None,
         today: Callable[[], date] = date.today,
     ) -> None:
         self._gateway = gateway
         self._vaults = vaults
         self._reader = vault_reader
         self._backups = backups
+        self._jobfinder = jobfinder
         self._today = today
         self._lock = threading.Lock()
         self._kept: Applications | None = None
+        self._router: DraftRouter | None = None
+        self._plan: StudyPlan | None = None
         # What each waiting write card changes in the kept list once it has run.
         self._writes: dict[str, Callable[[dict[str, Any]], None]] = {}
+
+    def attach_router(self, router: DraftRouter) -> None:
+        """The local AI's router, for the study plan; only the local model is used."""
+        self._router = router
 
     # -- paths ----------------------------------------------------------------------------------
 
@@ -171,29 +194,16 @@ class CareerAgent:
                     raise CareerRefused("already_logged", "this job is already logged")
         vault, _ = self._folder()
         relative, text = application_note(new)
-        check_create({"text": text})
-        target = self._absolute(vault, relative)
-        where = relative
-        lines = text.count("\n")
-        pending = self._gateway.propose(
-            OperationProposal(
-                agent_id=AGENT_ID,
-                tool=CREATE_TOOL,
-                target=target,
-                params={"text": text},
-                scope=f"Log that you applied: a new note {where}",
-                data_read="Nothing",
-                data_written_or_sent=(
-                    f"A new note in your vault with the text shown ({lines} lines). Nothing leaves "
-                    "the PC, but Syncthing copies the note to your phone."
-                ),
-                destination=f"{where} in your vault",
-                expected_result=f"New application note {where}",
-                risks=(
-                    "None beyond the new note. It is refused if that job is already logged, so "
-                    "nothing is overwritten. Syrion doesn't apply or send anything." + PC_ONLY
-                ),
-            )
+        pending = self._propose_note(
+            vault,
+            relative,
+            text,
+            scope=f"Log that you applied: a new note {relative}",
+            expected=f"New application note {relative}",
+            risks=(
+                "None beyond the new note. It is refused if that job is already logged, so "
+                "nothing is overwritten. Syrion doesn't apply or send anything." + PC_ONLY
+            ),
         )
 
         def written(result: dict[str, Any]) -> None:
@@ -209,6 +219,31 @@ class CareerAgent:
         with self._lock:
             self._writes[pending.approval_id] = written
         return pending
+
+    def _propose_note(
+        self, vault: Vault, relative: str, text: str, *, scope: str, expected: str, risks: str
+    ) -> PendingApproval:
+        """An ordinary create card for a note the agent wrote; never overwrites."""
+        check_create({"text": text})
+        target = self._absolute(vault, relative)
+        lines = text.count("\n")
+        return self._gateway.propose(
+            OperationProposal(
+                agent_id=AGENT_ID,
+                tool=CREATE_TOOL,
+                target=target,
+                params={"text": text},
+                scope=scope,
+                data_read="Nothing",
+                data_written_or_sent=(
+                    f"A new note in your vault with the text shown ({lines} lines). Nothing leaves "
+                    "the PC, but Syncthing copies the note to your phone."
+                ),
+                destination=f"{relative} in your vault",
+                expected_result=expected,
+                risks=risks,
+            )
+        )
 
     def propose_status(self, path: str, status: str) -> PendingApproval:
         if self._backups is None:
@@ -268,6 +303,104 @@ class CareerAgent:
         with self._lock:
             self._writes[pending.approval_id] = written
         return pending
+
+    # -- the weekly study plan (ADR-0042) ------------------------------------------------------
+
+    def propose_plan(self) -> PendingApproval:
+        """Read the gaps in this week's best Job Finder matches, for the local model to plan."""
+        repo = self._jobfinder.get() if self._jobfinder is not None else None
+        if repo is None:
+            raise JobRefused("no_repo", "run `syrion jobs set PATH` at the PC")
+        today = self._today()
+        since = since_of(today)
+        return self._gateway.propose(
+            OperationProposal(
+                agent_id=AGENT_ID,
+                tool=GAPS_TOOL,
+                target=repo,
+                params={"since": since.isoformat()},
+                scope=(
+                    f"Plan your study for {week_of(today)} from the gaps in the Job Finder "
+                    f"matches of the last {DAYS} days (since {since.isoformat()})"
+                ),
+                data_read=(
+                    f"Job Finder's matches as last downloaded (no new download): of the best "
+                    f"{MAX_MATCHES} eligible ones found since that day, only their score, gaps "
+                    "and tech stack, never the company, title, letter or link; and the names of "
+                    "its study guides. Never profile.json, seen.json or the clone's files."
+                ),
+                data_written_or_sent=(
+                    f"Nothing is written. Your local model ({STUDY_MODEL}) groups the gaps into "
+                    "topics with small steps; nothing leaves the PC. If it isn't running, the "
+                    "tech names the gaps mention most are shown instead."
+                ),
+                destination="The local model on this PC, then the Applications page that asked",
+                expected_result=(
+                    "Up to 5 topics to study this week, on the Applications page. The brief shows "
+                    "only the topic names."
+                ),
+                risks=(
+                    "Job postings are treated as data; the model's steps can still be off, so "
+                    "each topic shows how many matches asked for it." + PC_ONLY
+                ),
+            )
+        )
+
+    def make_plan(self, result: dict[str, Any]) -> StudyPlan:
+        """The plan for what ``career.read_gaps`` returned, kept for the rest of the week."""
+        today = self._today()
+        study = plan(self._router, result, today, week_of(today))
+        with self._lock:
+            self._plan = study
+        return study
+
+    def last_plan(self) -> StudyPlan | None:
+        """This ISO week's plan, or None once the week has changed."""
+        with self._lock:
+            study = self._plan
+            if study is not None and study.week != week_of(self._today()):
+                self._plan = study = None
+        return study
+
+    def plan_brief(self, today: date) -> dict[str, Any]:
+        """The brief's "Study this week": topic names only (ADR-0042)."""
+        study = self.last_plan()
+        if study is None or study.week != week_of(today):
+            return {
+                "state": "ok",
+                "week": week_of(today),
+                "planned": False,
+                "remind": today.weekday() == 0,  # a Monday
+                "topics": [],
+            }
+        return {
+            "state": "ok",
+            "week": study.week,
+            "planned": True,
+            "remind": False,
+            "topics": [t.name for t in study.topics],
+        }
+
+    def propose_plan_note(self) -> PendingApproval:
+        """Save this week's plan as a new note in 02_Areas/Career/Study; never overwrites."""
+        study = self.last_plan()
+        if study is None:
+            raise CareerRefused("no_plan", "plan this week first")
+        vault = self._vault()
+        if not os.path.isdir(self._absolute(vault, STUDY_FOLDER)):
+            raise CareerRefused("no_study_folder", f"create the {STUDY_FOLDER} folder first")
+        relative = plan_path(study)
+        return self._propose_note(
+            vault,
+            relative,
+            plan_note(study),
+            scope=f"Save your study plan for {study.week}: a new note {relative}",
+            expected=f"New study plan note {relative}",
+            risks=(
+                "None beyond the new note. It is refused if that week's plan is already saved, "
+                "so nothing is overwritten." + PC_ONLY
+            ),
+        )
 
     # -- running cards --------------------------------------------------------------------------
 

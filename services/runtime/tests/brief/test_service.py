@@ -95,6 +95,7 @@ def test_built_once_a_day_until_refresh(
             "websites": "off",
             "review": "off",
             "applications": "off",
+            "study": "off",
         },
         {
             "by": "pc",
@@ -106,6 +107,7 @@ def test_built_once_a_day_until_refresh(
             "websites": "off",
             "review": "off",
             "applications": "off",
+            "study": "off",
         },
         {
             "by": "pc",
@@ -117,6 +119,7 @@ def test_built_once_a_day_until_refresh(
             "websites": "off",
             "review": "off",
             "applications": "off",
+            "study": "off",
         },
     ]
 
@@ -256,4 +259,31 @@ def test_applications_are_read_again_on_every_open(
     # A status changed since the morning shows on the next open.
     again = service.get()
     assert again["applications"] == {"state": "ok", "total": 2}
+    assert again["built_at"] == built["built_at"]
+
+
+def test_the_study_plan_is_read_again_on_every_open(
+    engine: Engine, permission: BriefPermission, day: Day
+) -> None:
+    reads: list[date] = []
+
+    def study(today: date) -> dict[str, Any]:
+        reads.append(today)
+        return {"state": "ok", "planned": len(reads) > 1}
+
+    readers = BriefReaders(
+        lambda: {"state": "ok"},
+        lambda: {"state": "ok"},
+        lambda: {"state": "ok"},
+        study=study,
+    )
+    service = BriefService(engine, permission, readers, stopped=lambda: False, clock=day)
+    assert service.get()["study"] == {"state": "off"}
+    assert reads == []
+    permission.enable_at_pc("study")
+    built = service.get()
+    assert built["study"] == {"state": "ok", "planned": False}
+    # A plan made since the morning shows on the next open, without building the brief again.
+    again = service.get()
+    assert again["study"] == {"state": "ok", "planned": True}
     assert again["built_at"] == built["built_at"]

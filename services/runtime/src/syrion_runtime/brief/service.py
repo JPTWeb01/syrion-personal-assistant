@@ -12,7 +12,8 @@ with the state of each section, never its content.
 The Websites section (ADR-0039) is the exception to once a day: it is read again on every open,
 from Syrion's own record of the last checks, so a site that went down since the morning shows.
 So is "Projects this week" (ADR-0040), from the notes agent's memory, so a review run since the
-morning shows at once, and "Applications" (ADR-0041), so a status changed since shows.
+morning shows at once, "Applications" (ADR-0041), so a status changed since shows, and "Study
+this week" (ADR-0042), so a plan made since the morning shows.
 """
 
 from __future__ import annotations
@@ -68,6 +69,7 @@ class BriefService:
         self._websites = readers.websites
         self._review = readers.review
         self._applications = readers.applications
+        self._study = readers.study
         self._stopped = stopped
         self._clock = clock
         self._lock = threading.Lock()
@@ -120,6 +122,7 @@ class BriefService:
             ("websites", self._websites),
             ("review", lambda: self._review(today)),
             ("applications", lambda: self._applications(today)),
+            ("study", lambda: self._study(today)),
         ):
             if not allowed.get(name):
                 continue

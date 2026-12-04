@@ -9,7 +9,9 @@ source. ``websites`` (ADR-0039) needs no source: it reads Syrion's own record of
 check of each ticked site. ``review`` (ADR-0040) needs the code source: it shows each project's
 name and commit count from this week's review on the Notes page, kept in memory.
 ``applications`` (ADR-0041) needs the vault source: it counts the application notes in
-``02_Areas/Career/Applications`` by status, never naming a company or a role. ``phone``
+``02_Areas/Career/Applications`` by status, never naming a company or a role. ``study``
+(ADR-0042) needs the Job Finder source: it shows the topic names of this week's study plan on the
+Applications page, kept in memory. ``phone``
 says whether the brief is shown on a paired phone too.
 """
 
@@ -20,7 +22,15 @@ from typing import ClassVar, Literal
 from syrion_runtime.search.permission import SearchSwitch, StandingPermission
 
 BriefName = Literal[
-    "jobs", "inbox", "projects", "deadlines", "websites", "review", "applications", "phone"
+    "jobs",
+    "inbox",
+    "projects",
+    "deadlines",
+    "websites",
+    "review",
+    "applications",
+    "study",
+    "phone",
 ]
 SECTIONS: tuple[str, ...] = (
     "jobs",
@@ -30,6 +40,7 @@ SECTIONS: tuple[str, ...] = (
     "websites",
     "review",
     "applications",
+    "study",
 )
 
 SWITCHES: dict[str, SearchSwitch] = {
@@ -71,6 +82,11 @@ SWITCHES: dict[str, SearchSwitch] = {
             "The brief may count your application notes by status, never naming a company",
         ),
         SearchSwitch(
+            "study",
+            "Study this week",
+            "The brief may show the topic names of this week's study plan",
+        ),
+        SearchSwitch(
             "phone",
             "Also on my phone",
             "A paired phone may show the brief through the relay",
@@ -89,6 +105,7 @@ class BriefPermission(StandingPermission):
         "deadlines": "vault",
         "review": "code",
         "applications": "vault",
+        "study": "jobs",
     }
     ENABLE_TYPE = "syrion.brief.enable"
 
