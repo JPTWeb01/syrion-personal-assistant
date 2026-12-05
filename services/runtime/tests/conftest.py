@@ -52,6 +52,7 @@ def settings(tmp_path: Path) -> Settings:
         dashboard_dir=tmp_path / "no-dashboard",
         search_worker=False,
         website_timer=False,
+        backup_timer=False,
     )
 
 

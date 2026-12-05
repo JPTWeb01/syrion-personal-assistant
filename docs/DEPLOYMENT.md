@@ -169,17 +169,41 @@ npm run dev
 %ProgramData%\Syrion\                (SYRION_DATA_DIR; ACL: SYSTEM, Administrators, owner, syrion-runtime)
 ├── syrion.db                         SQLite: state, approvals, audit
 ├── index/                            vector index (Phase 6)
-├── backups/                          encrypted backups
+├── note-backups/                     copies of notes before Syrion edits them (ADR-0030)
 └── logs/                             redacted logs
 ```
 
 ## 4. Backup and restore
 
-- Encrypted backup archives (SQLite snapshot, index, settings; never secrets or passkeys), with a
-  key derived from a recovery passphrase the owner keeps offline.
-- Destinations the owner chooses (for example a second drive such as `H:`, or cloud storage),
-  set up as an approved, scheduled operation.
-- `syrion backup verify` and a restore test are part of the Phase 10 release checklist.
+**Built (Phase 10a, ADR-0052).**
+
+- **What is backed up:** a checked snapshot of `syrion.db` (approvals, audit log, chats, search
+  index, sources, roots, settings, passkeys' public keys, paired devices), in one zip with a
+  manifest. Sign-in sessions and one-time codes are left out. API keys, the GitHub token, the
+  relay token and devices' envelope keys are in Credential Manager and never in a backup. Notes
+  are not copied: they are the owner's vault.
+- **Not encrypted.** The owner chose plain backups. Anyone who can read the folder can read the
+  chats and audit log in it, so keep the drive safe. The folder is limited to the owner's Windows
+  account, SYSTEM and Administrators, and no file tool may read it.
+- **Where:** a folder the owner chooses at the PC, for example a second drive:
+
+  1. Open a terminal in `services\runtime`.
+  2. Run `uv run syrion backup set H:\Syrion-backups`. It prints `Backup folder set:` and the
+     folder; the folder is made if missing and its permissions are replaced.
+  3. Run `uv run syrion backup create`. It prints `Backup made:` and the new file's path.
+  4. Run `uv run syrion backup verify NAME` with that file's name (or its full path). It prints
+     `Backup OK:`.
+  5. Restart Syrion. Settings → Backups shows the folder and the newest backup.
+
+- **When:** once a day while Syrion runs (it looks every 10 minutes). The newest 14 daily backups
+  are kept; backups made by hand are never deleted. Settings warns when the newest is over 3
+  days old or the last one failed.
+- **Restore** (same PC or a new one): stop Syrion, run `uv run syrion backup restore NAME` and
+  type `RESTORE`. The backup is checked first; the current database is moved to
+  `syrion.db.before-restore-<time>`, the backup's is put in place and upgraded. Then start
+  Syrion, enroll a passkey if this is a new PC, and set API keys (`syrion keys set`) and the
+  relay (`syrion relay setup`) up again.
+- A restore test is part of the Phase 10 release checklist.
 
 ## 5. Portability
 
@@ -187,7 +211,7 @@ npm run dev
 |---|---|---|
 | Relay to another PHP host | Copy `syrion-relay/` + static files, import the MySQL schema, update DNS and runtime config | None |
 | Relay to a VPS or edge platform | Re-implement the relay contract (`packages/contracts`) or run the PHP relay there | Relay only; the runtime and dashboard are unchanged |
-| Runtime to another Windows PC | Run the installer, restore the backup, re-pair devices, re-enter API keys | None |
+| Runtime to another Windows PC | Install, `syrion backup restore`, enroll a passkey, re-pair devices, re-enter API keys (§4) | None |
 | AI provider | Add an adapter behind the router interface | Adapter only |
 
 The relay is plain PHP + PDO with portable SQL, so it runs on any PHP 8 host. The dashboard is

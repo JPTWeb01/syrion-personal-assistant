@@ -308,8 +308,13 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
 
 ## Phase 10: Stability and release (v1.0)
 
+- [x] **10a, backup and restore** ([ADR-0052](decisions/0052-backup-and-restore.md)): a daily
+  checked snapshot of Syrion's database in a folder the owner chooses at the PC (limited to the
+  owner, kept away from file tools), the newest 14 kept, not encrypted by the owner's choice;
+  `syrion backup create|list|verify|restore`, restore only with Syrion stopped and the old
+  database kept; a read-only Backups card in Settings
 - Security audit against this threat model; dependency and SBOM review
-- Performance work; backup and restore tests; migration tests
+- Performance work; migration tests
 - Windows installer and setup wizard (dependency checks, Ollama check, secure config, database
   init, desktop entry), export and import of configuration, upgrade guide
 - Final documentation

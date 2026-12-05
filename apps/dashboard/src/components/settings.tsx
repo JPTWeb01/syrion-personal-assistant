@@ -1,5 +1,6 @@
 "use client";
 
+import { BackupSettings } from "@/components/backup-settings";
 import { BriefSettings } from "@/components/brief";
 import { ChatSearchSettings } from "@/components/chat-search-settings";
 import { PasskeyList } from "@/components/passkey-list";
@@ -51,6 +52,9 @@ export function Settings() {
       </RequireSession>
       <RequireSession what="your paired phones">
         <RelayDevices />
+      </RequireSession>
+      <RequireSession what="Backups">
+        <BackupSettings />
       </RequireSession>
       <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {SECTIONS.map((section) => (

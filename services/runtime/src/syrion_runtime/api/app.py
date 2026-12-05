@@ -19,6 +19,7 @@ from syrion_runtime.agents.tracing import force_tracing_off
 from syrion_runtime.api import agents as agents_api
 from syrion_runtime.api import approvals as approvals_api
 from syrion_runtime.api import auth as auth_api
+from syrion_runtime.api import backup as backup_api
 from syrion_runtime.api import brief as brief_api
 from syrion_runtime.api import career as career_api
 from syrion_runtime.api import chat as chat_api
@@ -71,6 +72,7 @@ from syrion_runtime.search.jobs import JobsSource
 from syrion_runtime.search.service import create_chat_search
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.sources import SOURCES, Sources
+from syrion_runtime.storage.backup import BackupService, protected_dirs
 from syrion_runtime.storage.database import (
     create_db_engine,
     database_ok,
@@ -118,7 +120,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.engine = engine
         auth = PasskeyAuth(engine, rp_id=settings.rp_id, origins=settings.webauthn_origins)
         app.state.auth = auth
-        roots = RootStore(engine, protected=[settings.data_dir])
+        # The data folder and the backup folder (ADR-0052): never a root, never read by a tool.
+        roots = RootStore(engine, protected=protected_dirs(settings.data_dir, engine))
         app.state.roots = roots
         policy = PathPolicy(roots.views, protected=roots.protected)
         # The relay (ADR-0025) is configured only by ``syrion relay enable``. Its host name is the
@@ -300,6 +303,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         websites_task: asyncio.Task[None] | None = (
             asyncio.create_task(websites.run()) if settings.website_timer else None
         )
+        data_backups = BackupService(engine, settings.database_path)
+        app.state.backups = data_backups
+        backup_task: asyncio.Task[None] | None = (
+            asyncio.create_task(data_backups.run()) if settings.backup_timer else None
+        )
         http: RelayHttp | None = None
         fetcher: Fetcher | None = None
         if relay is not None and remote is not None:
@@ -332,7 +340,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            for task in (relay_task, site_task, websites_task):
+            for task in (relay_task, site_task, websites_task, backup_task):
                 if task is not None:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
@@ -402,6 +410,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     insights_api.install(app)
     learning_api.install(app)
     voice_api.install(app)
+    backup_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

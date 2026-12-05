@@ -106,7 +106,7 @@ runtime, one request at a time (ADR-0051).
 | `integrations` | `obsidian`, `files`, `job_finder` adapters, each exposed as tools. |
 | `hardware` | CPU/RAM/GPU/VRAM/disk monitoring (NVML, `psutil`). The resource guard that uses it sits in `llm` (ADR-0019). |
 | `relay_client` | Outbound polling, end-to-end envelope encryption, device-token auth. |
-| `storage` | SQLite access, migrations, backup/restore. |
+| `storage` | SQLite access, migrations, daily backups and restore at the PC (ADR-0052). |
 
 ### 4.2 Dashboard (Next.js static export)
 
