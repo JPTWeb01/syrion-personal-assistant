@@ -88,7 +88,8 @@ exact operation. Nothing the relay, a model, or a document says can grant permis
 ### 4.1 Syrion Runtime (local, Python)
 
 One process, organized as internal packages with strict import boundaries. Separate processes are
-introduced only where isolation is needed (risky tools, voice).
+introduced only where isolation is needed (risky tools). Voice runs in a worker thread of the
+runtime, one request at a time (ADR-0051).
 
 | Package | Responsibility |
 |---|---|
@@ -273,13 +274,16 @@ fixed `daily.yml` on `main` for the clone's GitHub origin, unless a run is going
 in the last 24 hours. Job Finder's own agents run in GitHub Actions outside Syrion's gateway; that
 boundary is documented, not hidden. Syrion never applies to jobs.
 
-## 10. Voice (designed now, built in Phase 9)
+## 10. Voice (Phase 9, ADR-0051)
 
-Push-to-talk in the browser → audio to the runtime (local, or E2E-encrypted via the relay) →
-Silero VAD + faster-whisper → the transcript is shown for review → the same router, agents and
-gateway as typed input → optional Piper TTS. No background recording, no stored raw audio by
-default, visible recording indicator, and size/duration limits. Voice is never an authentication
-factor; approvals still need the passkey.
+Push-to-talk in the PC's own dashboard → 16 kHz WAV made in the browser → `POST
+/api/voice/transcribe` → Silero VAD + faster-whisper on the CPU, in memory → the words go into the
+message box for the owner to check and edit → Send → the same router, agents and gateway as typed
+input. Replies are read aloud by Piper through `POST /api/voice/speak`, on a button or after a
+spoken message, as chosen in Settings → Voice. No background recording, no audio kept, a visible
+recording indicator, size and duration limits, and nothing through the relay. Voice is never an
+authentication factor; approvals still need the passkey. It runs in the runtime's process, in a
+worker thread, one request at a time.
 
 ## 11. Technology stack
 
@@ -306,9 +310,8 @@ syrion/
 │   ├── runtime/                 Python local runtime
 │   │   └── syrion_runtime/      api/ gateway/ audit/ llm/ agents/ tools/
 │   │                            integrations/{obsidian,files,job_finder}/
-│   │                            hardware/ relay_client/ storage/
-│   ├── relay/                   PHP relay (portable to any PHP 8 host)
-│   └── voice/                   Phase 9
+│   │                            hardware/ relay_client/ storage/ voice/
+│   └── relay/                   PHP relay (portable to any PHP 8 host)
 ├── packages/contracts/          OpenAPI + JSON Schemas → generated types
 ├── infrastructure/
 │   ├── hosting/hostinger/       .htaccess, deploy notes

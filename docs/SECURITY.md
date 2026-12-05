@@ -494,6 +494,15 @@ the microphone (Phase 9), `frame-ancestors 'none'`, and a strict CORS allowlist.
 prepared statements. Output is encoded by context. Uploads (voice, Phase 9) have size, type and
 duration limits and are never executed or served back.
 
+Voice (ADR-0051): the runtime sends `Permissions-Policy: microphone=(self)`, so only the
+dashboard's own origin may ask for the microphone, and only on the owner's press. Recordings are
+16 kHz mono 16-bit WAV of 0.3–60 s, `audio/wav` only, with the size checked from the header and
+again while the body streams; they are read in memory by the standard library and never written,
+decoded by FFmpeg, logged or stored. The voice routes need the session and the runtime's Origin,
+are refused under the emergency stop, run one request at a time and are not offered through the
+relay. Voice models come only from `syrion voice setup`, pinned by commit and SHA-256, and are
+checked again on load.
+
 The local dashboard's pages are a static Next.js export that inlines a few bootstrap scripts. The
 runtime allows exactly those by SHA-256 hash, computed per HTML file, and nothing else inline:
 `script-src 'self' 'sha256-…'`, `style-src 'self'`, `connect-src 'self'`, `default-src 'none'`,
