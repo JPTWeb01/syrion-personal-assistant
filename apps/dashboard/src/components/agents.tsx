@@ -7,6 +7,7 @@ import { RequireSession, useSession } from "@/components/session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { AGENT_GUIDES, type AgentGuide } from "@/lib/agent-guides";
 import { useMode } from "@/lib/mode";
 import { ApiError, api, describeError, type Agent, type AgentTask } from "@/lib/runtime";
 
@@ -85,11 +86,38 @@ export function AgentsSummary() {
   );
 }
 
+/** How to use the agent: closed until you open it, so the card stays short. */
+function HowToUse({ agent, guide }: { agent: Agent; guide: AgentGuide }) {
+  return (
+    <details className="group rounded-md border bg-muted/40 text-sm">
+      <summary className="cursor-pointer px-3 py-2 font-medium select-none">
+        How to use {agent.name}
+      </summary>
+      <div className="space-y-2 px-3 pb-3">
+        <p>
+          Open{" "}
+          <Link href={guide.href} className="text-primary underline underline-offset-4">
+            {guide.page}
+          </Link>{" "}
+          in the menu, then:
+        </p>
+        <ol className="list-decimal space-y-1 pl-5">
+          {guide.steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        {guide.tip && <p className="text-muted-foreground">{guide.tip}</p>}
+      </div>
+    </details>
+  );
+}
+
 function AgentCard({ agent }: { agent: Agent }) {
   const done = Object.entries(agent.counts)
     .filter(([, n]) => n > 0)
     .map(([status, n]) => `${n} ${status}`)
     .join(", ");
+  const guide = AGENT_GUIDES[agent.id];
   return (
     <Card className="flex h-full flex-col gap-3" aria-labelledby={`agent-${agent.id}`}>
       <div className="flex items-start justify-between gap-2">
@@ -97,6 +125,7 @@ function AgentCard({ agent }: { agent: Agent }) {
         <StatusBadge agent={agent} />
       </div>
       <CardDescription>{agent.description}</CardDescription>
+      {guide && <HowToUse agent={agent} guide={guide} />}
       <div className="space-y-1 text-sm">
         <h3 className="font-medium">Allowed tools</h3>
         {agent.tools.length === 0 ? (

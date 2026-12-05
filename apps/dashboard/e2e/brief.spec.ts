@@ -298,6 +298,16 @@ test("the Agent center shows each agent's tools, tasks and errors", async ({ pag
   await expect(brief.getByText("None. It can't propose any operation.")).toBeVisible();
   await expect(brief.getByText("Refused files.read")).toBeVisible();
   await expect(brief.getByText("not_allowed")).toBeVisible();
+
+  // The How to use guide stays closed until opened, then says where and what to press.
+  const step = jobs.getByText("Press Load today's matches and approve the card.");
+  await expect(step).toBeHidden();
+  await jobs.getByText("How to use Jobs").click();
+  await expect(step).toBeVisible();
+  await expect(jobs.getByRole("link", { name: "Jobs", exact: true })).toHaveAttribute(
+    "href",
+    "/jobs/",
+  );
   await noAxeViolations(page);
 
   await page.goto("/");
