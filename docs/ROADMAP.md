@@ -1,6 +1,6 @@
 # Syrion Roadmap
 
-**Status:** Phases 0–6 and 8 complete; Phase 7 in progress · **Last updated:** 2026-12-04
+**Status:** Phases 0–6, 8 and 9 complete; Phase 7 in progress · **Last updated:** 2026-12-05
 
 Each phase ships on short-lived branches through pull requests. A phase is complete only when its
 exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
@@ -293,8 +293,16 @@ jobs. Split in two (2026-12-01):
 
 ## Phase 9: Voice (v0.9)
 
-- Push-to-talk, Silero VAD, faster-whisper (local), transcript review, Piper TTS
-- Audio limits, temporary file cleanup, recording indicator, stop control
+Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
+
+- [x] Push-to-talk in Chat (click or hold), Silero VAD and faster-whisper `base.en` on the CPU,
+  the transcript put in the message box to check and edit before Send, Piper reading replies
+  aloud (a button on each reply, or by itself after a spoken message), each switchable in
+  Settings → Voice
+- [x] Audio limits (0.3–60 s, 16 kHz mono WAV, size checked while streaming), no temporary files
+  at all (audio stays in memory), a recording indicator with the time left, Stop recording, Esc
+  to cancel, Stop speaking, and refusal under the emergency stop
+- [x] Models only from `syrion voice setup`, pinned by commit and SHA-256 and checked again on load
 
 **Exit:** T-22 controls are tested; no raw audio is kept after processing.
 

@@ -26,6 +26,7 @@ Run from this folder. [uv](https://docs.astral.sh/uv/) installs Python 3.13 and 
 | List the models, whether Ollama has them and whether they fit now | `uv run syrion models` (shows the `ollama pull` command for any that are missing, and why a model does not fit) |
 | Show CPU, RAM, disk, GPU and what Ollama has loaded | `uv run syrion system` (the dashboard Home page shows the same when signed in) |
 | Ask the local model one question | `uv run syrion ask "TEXT"` (add `--model NAME`, or `--think` to see the reasoning; refused while a stop is on, or with `insufficient_resources` when the model does not fit in free VRAM) |
+| Set up voice (talk to Chat, replies read aloud) | `uv run syrion voice setup` (about 210 MB, once; add `--model small.en` for the slower, more accurate model, then set `SYRION_VOICE_MODEL=small.en`). Restart the runtime, then choose in Settings → Voice. `uv run syrion voice status` shows what is installed |
 | Approve or deny pending requests | http://localhost:8765/approvals/ (agents propose requests from Phase 3) |
 | Verify the audit log hash chain | `uv run syrion audit verify` (add `--database PATH` for another file) |
 | Tests | `uv run pytest` (with Ollama running and the models pulled, `SYRION_OLLAMA_TESTS=1` adds live model tests; on a PC with an NVIDIA card, `SYRION_HARDWARE_TESTS=1` reads the real GPU) |
@@ -42,6 +43,7 @@ Environment variables, all optional:
 |---|---|---|
 | `SYRION_PORT` | `8765` | |
 | `SYRION_HOST` | `127.0.0.1` | Loopback addresses only; anything else is refused at startup. |
+| `SYRION_VOICE_MODEL` | `base.en` | Speech to text model: `base.en` (fast) or `small.en` (more accurate, about 3.5 times slower). Install it first with `syrion voice setup --model NAME` (ADR-0051). |
 | `SYRION_DATA_DIR` | `~/.syrion` | Holds `syrion.db`. `Set-SyrionAccess.ps1 -Apply` moves the data to `%ProgramData%\Syrion` and sets this for the whole machine. |
 | `SYRION_LOG_LEVEL` | `INFO` | |
 | `SYRION_ALLOWED_ORIGINS` | `[]` | JSON list, e.g. `["http://localhost:3000"]` for the dashboard dev server. |

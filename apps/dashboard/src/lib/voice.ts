@@ -101,7 +101,7 @@ export const VOICE_MESSAGES: Record<string, string> = {
   voice_not_installed: "Voice isn't set up on this PC yet. See Settings → Voice.",
   voice_changed:
     "A voice model file changed on disk, so Syrion refused it. Run `uv run syrion voice setup` again.",
-  busy: "Syrion is still working on the last recording. Try again in a moment.",
+  busy: "Syrion is still busy with the last voice request. Try again in a moment.",
   stopped: "The emergency stop is on. Resume first.",
   audio_too_short: "That was too short to hear. Hold the mic button while you speak.",
   audio_too_long: "Recordings can be at most one minute.",
