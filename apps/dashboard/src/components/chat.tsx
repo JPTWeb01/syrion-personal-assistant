@@ -21,6 +21,7 @@ import {
 } from "react";
 
 import { ApprovalDetails, Countdown, useNow } from "@/components/approvals";
+import { MicButton, ReadAloudButton, useSpeech } from "@/components/chat-voice";
 import { usePasskeyReady } from "@/components/passkey-forms";
 import { useSession } from "@/components/session";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +39,7 @@ import {
   type Citation,
   type Conversation,
   type SystemStatus,
+  type VoiceStatus,
 } from "@/lib/runtime";
 import {
   fitAttachment,
@@ -49,6 +51,7 @@ import {
 } from "@/lib/attachment";
 import { useMode } from "@/lib/mode";
 import { cn } from "@/lib/utils";
+import { useVoiceChoices } from "@/lib/voice";
 
 type Model = SystemStatus["models"][number];
 type ToolCall = ChatMessage["tool_calls"][number];
@@ -236,7 +239,10 @@ function ModelPicker({
   );
 }
 
-function MessageView({ message }: { message: Shown }) {
+/** Read aloud for a finished reply, when spoken replies are on (ADR-0051). */
+type Speech = { speaking: boolean; onToggle: () => void } | null;
+
+function MessageView({ message, speech = null }: { message: Shown; speech?: Speech }) {
   const mine = message.role === "user";
   return (
     <li className={cn("flex", mine ? "justify-end" : "justify-start")}>
@@ -282,6 +288,7 @@ function MessageView({ message }: { message: Shown }) {
         {!mine && (
           <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <span className="font-mono">{message.model}</span>
+            {speech && <ReadAloudButton speaking={speech.speaking} onToggle={speech.onToggle} />}
             {message.status === "stopped" && <Badge tone="warning">Stopped</Badge>}
             {message.status === "error" && (
               <Badge tone="danger">
@@ -671,6 +678,14 @@ export function Chat() {
   const sentModel = useRef<string>("");
   const modelsRef = useRef<Model[]>([]);
   const cardRef = useRef<PendingCard | null>(null);
+  // Voice (ADR-0051), only on this PC's dashboard.
+  const voiceChoices = useVoiceChoices();
+  const [voice, setVoice] = useState<VoiceStatus | null>(null);
+  const speech = useSpeech(setNotice);
+  const draftByVoice = useRef(false);
+  const sentByVoice = useRef(false);
+  const speakWhenDone = useRef<string | null>(null);
+  const textarea = useRef<HTMLTextAreaElement | null>(null);
 
   // What another page attached (ADR-0032) is read once, on the client: the page is only opened
   // by client navigation, and a full load has nothing pending.
@@ -699,6 +714,23 @@ export function Chat() {
       .catch((error: unknown) => setNotice(describeError(error)));
     loadHistory();
   }, [loadHistory, remote]);
+
+  useEffect(() => {
+    if (remote) return;
+    // Without voice set up the mic and Read aloud buttons are simply not shown.
+    api
+      .voiceStatus()
+      .then(setVoice)
+      .catch(() => setVoice(null));
+  }, [remote]);
+
+  const canListen = !remote && voiceChoices.mic && voice?.listen === true;
+  const canSpeak = !remote && voiceChoices.replies !== "off" && voice?.speak === true;
+  const autoSpeak = canSpeak && voiceChoices.replies === "after-voice";
+  const autoSpeakRef = useRef(autoSpeak);
+  useEffect(() => {
+    autoSpeakRef.current = autoSpeak;
+  }, [autoSpeak]);
 
   const onFrame = useCallback(
     (frame: ServerFrame) => {
@@ -771,6 +803,10 @@ export function Chat() {
             ),
           );
           setReplying(false);
+          // "Speak after I use voice": a reply to a spoken message is read aloud by itself.
+          if (frame.status === "complete" && sentByVoice.current && autoSpeakRef.current)
+            speakWhenDone.current = `s${frame.seq}`;
+          sentByVoice.current = false;
           if (frame.status === "error") setNotice(refusal(frame.error_code ?? "", frame.detail));
           loadHistory();
           return;
@@ -832,6 +868,22 @@ export function Chat() {
     [],
   );
 
+  useEffect(() => {
+    const key = speakWhenDone.current;
+    if (key === null) return;
+    const reply = messages.find((m) => m.key === key);
+    if (!reply) return;
+    speakWhenDone.current = null;
+    if (reply.content.trim()) speech.read(key, reply.content);
+  }, [messages, speech]);
+
+  const addTranscript = useCallback((text: string) => {
+    // Into the box for the owner to check and edit: never sent by itself (T-22).
+    setDraft((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text));
+    draftByVoice.current = true;
+    textarea.current?.focus();
+  }, []);
+
   const chosen = models?.find((m) => m.name === model);
   const isCloud = chosen?.cloud === true;
   const hasHistory = conversationId !== null && messages.length > 0;
@@ -877,6 +929,9 @@ export function Chat() {
     }
     setNotice(null);
     setOffer([]);
+    speech.stop();
+    sentByVoice.current = draftByVoice.current;
+    draftByVoice.current = false;
     sentModel.current = to;
     pending.current = draft;
     pendingAttachment.current = attachment;
@@ -1038,7 +1093,19 @@ export function Chat() {
             </li>
           )}
           {messages.map((m) => (
-            <MessageView key={m.key} message={m} />
+            <MessageView
+              key={m.key}
+              message={m}
+              speech={
+                canSpeak && m.role === "assistant" && m.key !== "streaming" && m.content.trim()
+                  ? {
+                      speaking: speech.speaking === m.key,
+                      onToggle: () =>
+                        speech.speaking === m.key ? speech.stop() : speech.read(m.key, m.content),
+                    }
+                  : null
+              }
+            />
           ))}
         </ol>
 
@@ -1064,6 +1131,13 @@ export function Chat() {
           )}
           {notice && !replying && <span>{notice}</span>}
         </div>
+
+        {speech.speaking !== null && (
+          <Button variant="outline" onClick={speech.stop} className="self-start">
+            <Square aria-hidden="true" />
+            Stop speaking
+          </Button>
+        )}
 
         {offer.length > 0 && !replying && (
           <div role="group" aria-label="Try another model" className="flex flex-wrap gap-2">
@@ -1121,8 +1195,12 @@ export function Chat() {
           </label>
           <textarea
             id="chat-input"
+            ref={textarea}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              if (!event.target.value.trim()) draftByVoice.current = false;
+            }}
             onKeyDown={onKeyDown}
             rows={3}
             // One message must fit in one sealed envelope through the relay.
@@ -1130,6 +1208,15 @@ export function Chat() {
             placeholder="Message Syrion (Enter to send, Shift+Enter for a new line)"
             className="min-h-20 flex-1 resize-y rounded-md border bg-background px-3 py-2 text-sm"
           />
+          {canListen && (
+            <MicButton
+              maxSeconds={voice?.max_seconds ?? 60}
+              disabled={card !== null}
+              onStart={speech.stop}
+              onText={addTranscript}
+              onNotice={setNotice}
+            />
+          )}
           {replying && card ? null : replying ? (
             <Button variant="danger" onClick={stop} className="sm:self-end">
               <Square aria-hidden="true" />

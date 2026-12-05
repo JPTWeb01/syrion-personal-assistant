@@ -69,6 +69,7 @@ export type StudyList = Schemas["StudyList"];
 export type StudyNoteProgress = Schemas["StudyNoteProgress"];
 export type StudyStep = Schemas["StudyStep"];
 export type Quiz = Schemas["QuizOut"];
+export type VoiceStatus = Schemas["VoiceStatusResponse"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -177,6 +178,7 @@ const localApi = {
   researchStatus: () => request<ResearchStatus>("GET", "/api/research"),
   insights: () => request<InsightsStatus>("GET", "/api/insights"),
   learning: () => request<LearningStatus>("GET", "/api/learning"),
+  voiceStatus: () => request<VoiceStatus>("GET", "/api/voice"),
   sources: () => request<Source[]>("GET", "/api/sources"),
   disableSource: (name: string) =>
     request<void>("POST", `/api/sources/${encodeURIComponent(name)}/disable`),
