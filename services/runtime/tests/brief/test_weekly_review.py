@@ -137,7 +137,7 @@ def gateway(
         engine,
         registry=ToolRegistry(
             [
-                *review_tools(projects, sources, vault_reader),
+                *review_tools(projects, sources, vault_reader, today=lambda: TODAY),
                 *note_tools(policy, vaults, sources, NoteBackups(data_dir)),
             ]
         ),
