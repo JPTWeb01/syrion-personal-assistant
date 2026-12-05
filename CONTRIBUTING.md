@@ -49,12 +49,19 @@ To see live runtime data in `next dev`, start the runtime with
 
 | Job | Checks |
 |---|---|
+| What changed | Decides whether a pull request needs the Python tests (below) |
 | Runtime | Ruff lint and format, mypy (strict), pytest (incl. Host/Origin, redaction and migration tests), pip-audit |
+| Runtime (Windows) | mypy and pytest on Windows, for the file tools' Windows APIs and the real ACL script |
 | Contracts | Regenerates OpenAPI and TypeScript types; fails if they differ from the committed files |
 | Dashboard | npm audit, Prettier, ESLint, TypeScript, static build, Playwright + axe (WCAG 2.2 AA) at 360/768/1280/1920 px |
 | Relay | Composer audit, PHPStan (level 9), PHPUnit against a real database, on PHP 8.2/8.4 × MySQL 8.4/MariaDB 11.4 |
 | Secret scan | Gitleaks over the full history |
 | SBOM | SPDX bill of materials from the lockfiles, kept as a build artifact |
+
+A pull request that changes only `apps/dashboard/`, `docs/` or top-level Markdown files skips the
+two pytest steps, since those tests never read them. Every other step and job still runs, including
+lint, mypy and pip-audit. Any other path, a moved file, or any doubt runs the tests, and every push
+to `main` runs them all. The rule is `scripts/ci/needs-python-tests.sh`.
 
 ## Adding a dependency
 

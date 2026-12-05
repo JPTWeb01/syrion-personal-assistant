@@ -26,3 +26,7 @@ repo. Syrion has several components (dashboard, runtime, relay, contracts) that 
   rejected, because the docs describe the home setup and hosting layout. `main` is protected by the
   workflow in [CONTRIBUTING.md](../../CONTRIBUTING.md) and by CI on every pull request; the
   ruleset takes effect automatically if the plan changes.
+- **Update 2026-12-04:** CI on every pull request still guards `main`, but a pull request that
+  changes only the dashboard, `docs/` or top-level Markdown skips the pytest steps, which never read
+  those files. Everything else runs, and pushes to `main` run every test. See "What CI checks" in
+  CONTRIBUTING.md.
