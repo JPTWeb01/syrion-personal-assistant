@@ -35,6 +35,7 @@ from syrion_runtime.api import stop as stop_api
 from syrion_runtime.api import system as system_api
 from syrion_runtime.api import tasks as tasks_api
 from syrion_runtime.api import usage as usage_api
+from syrion_runtime.api import voice as voice_api
 from syrion_runtime.api import websites as websites_api
 from syrion_runtime.api.chat import ChatConnection
 from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddleware
@@ -94,6 +95,7 @@ from syrion_runtime.tools.study_gaps import study_tools
 from syrion_runtime.tools.study_progress import progress_tools
 from syrion_runtime.tools.tasks import task_tools
 from syrion_runtime.tools.vault import VaultStore
+from syrion_runtime.voice import VoiceService
 from syrion_runtime.websites.service import WebsiteService
 
 logger = logging.getLogger(__name__)
@@ -287,6 +289,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ),
             stopped=stopped,
         )
+        # Push-to-talk and spoken replies on this PC; the models are fetched by `syrion voice setup`
+        # and load on first use (ADR-0051).
+        app.state.voice = VoiceService(settings.data_dir, settings.voice_model, stopped=stopped)
         app.state.pairing = None
         app.state.relay_client = None
         app.state.site_monitor = None
@@ -396,6 +401,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     research_api.install(app)
     insights_api.install(app)
     learning_api.install(app)
+    voice_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

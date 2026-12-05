@@ -28,6 +28,10 @@ dependencies = [
     # The agents' workflows (ADR-0036), pinned exactly. Graph nodes reach tools only through the
     # Permission Gateway; LangSmith tracing, which comes with it, is forced off at start.
     "langgraph==1.2.25",
+    # Voice (ADR-0051): speech-to-text with Silero VAD on this PC's processor, and Piper's speech.
+    # Pinned exactly; the models themselves are pinned by revision and SHA-256 in voice/models.py.
+    "faster-whisper==1.2.1",
+    "piper-tts==1.9.0",
 ]
 
 [dependency-groups]
@@ -81,7 +85,7 @@ plugins = ["pydantic.mypy"]
 # psutil and nvidia-ml-py ship no type information; only hardware/monitor.py imports them, and it
 # checks every value it reads before using it.
 [[tool.mypy.overrides]]
-module = ["psutil", "pynvml"]
+module = ["psutil", "pynvml", "faster_whisper"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
