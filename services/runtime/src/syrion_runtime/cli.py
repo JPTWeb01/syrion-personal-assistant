@@ -29,6 +29,9 @@ PC, never from the dashboard, and every change is audited.
 (ADR-0024, ADR-0025). It is off until ``enable``. ``setup`` makes the device token, keeps it in
 Credential Manager and prints only its SHA-256 for ``php bin/relay token`` on the server. Devices
 are paired from the dashboard, and revoked here or there.
+
+``syrion voice setup`` downloads the speech-to-text model and the Piper voice once, pinned by
+revision and SHA-256 (ADR-0051); ``syrion voice status`` shows whether they are there.
 """
 
 from __future__ import annotations
@@ -77,6 +80,8 @@ from syrion_runtime.tools.paths import FileRefused, PathPolicy
 from syrion_runtime.tools.project_repo import ProjectRefused, ProjectsStore
 from syrion_runtime.tools.roots import Classification, RootError, RootStore
 from syrion_runtime.tools.vault import VaultError, VaultStore
+from syrion_runtime.voice import PIPER_VOICE, WHISPER_MODELS
+from syrion_runtime.voice import models as voice_models
 
 EXIT_OK = 0
 EXIT_BROKEN = 1
@@ -482,6 +487,46 @@ def sources_switch(settings: Settings, name: str, *, on: bool) -> int:
     state = "on" if on else "off"
     print(f"{name} switched {state}." if changed else f"{name} was already {state}.")
     return EXIT_OK
+
+
+def voice_setup(
+    settings: Settings,
+    model: str | None,
+    *,
+    download: voice_models.Download = voice_models.hub_download,
+) -> int:
+    """Fetch the speech-to-text model and the Piper voice into the data directory, checked."""
+    whisper = WHISPER_MODELS[model or settings.voice_model]
+    ensure_data_dir(settings.data_dir)
+    for spec in (whisper, PIPER_VOICE):
+        print(f"{spec.id}: about {spec.approx_mb} MB from {spec.repo} @ {spec.revision[:12]}")
+        try:
+            folder = voice_models.install(
+                settings.data_dir, spec, download=download, progress=lambda m: print(f"  {m}")
+            )
+        except voice_models.ModelError as error:
+            print(f"Refused: {error}. Nothing was kept; run the command again.", file=sys.stderr)
+            return 1
+        except OSError as error:
+            print(f"Download failed: {error}. Run the command again.", file=sys.stderr)
+            return 1
+        print(f"  checked and saved in {folder}")
+    if model and model != settings.voice_model:
+        print(f"To use it, start the runtime with SYRION_VOICE_MODEL={model}")
+    print("Voice is ready. Restart the runtime, then turn it on in Settings > Voice.")
+    return 0
+
+
+def voice_status(settings: Settings) -> int:
+    for name, spec in WHISPER_MODELS.items():
+        state = "installed" if voice_models.installed(settings.data_dir, spec) else "not installed"
+        chosen = " (in use)" if name == settings.voice_model else ""
+        print(f"speech-to-text {name}{chosen}: {state}")
+    state = (
+        "installed" if voice_models.installed(settings.data_dir, PIPER_VOICE) else "not installed"
+    )
+    print(f"spoken replies ({PIPER_VOICE.id}): {state}")
+    return 0
 
 
 def search_status(settings: Settings) -> int:
@@ -1283,6 +1328,15 @@ def build_parser() -> argparse.ArgumentParser:
         switch = search_commands.add_parser(state, help=f"switch Chat search {state} for a source")
         switch.add_argument("name", help="vault, chats, jobs or phone")
     search_commands.add_parser("rebuild", help="forget the index; Syrion builds it again")
+    voice = commands.add_parser("voice", help="push-to-talk and spoken replies on this PC")
+    voice_commands = voice.add_subparsers(dest="voice_command")
+    voice_setup_command = voice_commands.add_parser(
+        "setup", help="download the speech-to-text model and the voice (pinned, checked)"
+    )
+    voice_setup_command.add_argument(
+        "--model", choices=sorted(WHISPER_MODELS), default=None, help="default: base.en"
+    )
+    voice_commands.add_parser("status", help="show whether the voice models are installed")
     stop_command = commands.add_parser(
         "stop", help="emergency stop: cancel pending work and refuse new operations"
     )
@@ -1410,6 +1464,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.search_command == "rebuild":
             return search_rebuild(settings)
         return search_switch(settings, args.name, on=args.search_command == "on")
+    if args.command == "voice":
+        settings = get_settings()
+        if args.voice_command == "setup":
+            return voice_setup(settings, args.model)
+        return voice_status(settings)
     if args.command == "stop":
         return stop(get_settings(), args.reason)
     if args.command == "status":
