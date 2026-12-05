@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     website_timer: bool = True
     # The speech-to-text model (ADR-0051): base.en is fast on the processor, small.en more accurate.
     voice_model: Literal["base.en", "small.en"] = "base.en"
+    # Whether a backup is made each day into the folder from `syrion backup set` (ADR-0052); tests
+    # turn it off.
+    backup_timer: bool = True
 
     @field_validator("host")
     @classmethod

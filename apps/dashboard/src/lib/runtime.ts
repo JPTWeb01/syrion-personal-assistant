@@ -63,6 +63,7 @@ export type ResearchStatus = Schemas["ResearchStatusResponse"];
 export type ResearchAnswer = Schemas["ResearchAnswer"];
 export type ResearchSource = Schemas["ResearchSource"];
 export type InsightsStatus = Schemas["InsightsStatusResponse"];
+export type BackupStatus = Schemas["BackupStatusResponse"];
 export type InsightsReport = Schemas["InsightsReport"];
 export type LearningStatus = Schemas["LearningStatusResponse"];
 export type StudyList = Schemas["StudyList"];
@@ -179,6 +180,7 @@ const localApi = {
   insights: () => request<InsightsStatus>("GET", "/api/insights"),
   learning: () => request<LearningStatus>("GET", "/api/learning"),
   voiceStatus: () => request<VoiceStatus>("GET", "/api/voice"),
+  backupStatus: () => request<BackupStatus>("GET", "/api/backup"),
   sources: () => request<Source[]>("GET", "/api/sources"),
   disableSource: (name: string) =>
     request<void>("POST", `/api/sources/${encodeURIComponent(name)}/disable`),

@@ -486,6 +486,20 @@ most restrictive applicable class wins.
 - CI runs secret scanning on every push. A test asserts that no key pattern appears in the
   dashboard build output.
 
+### 11a. Backups (Phase 10a, ADR-0052)
+
+- A backup is a checked snapshot of `syrion.db` with `sessions` and `auth_challenges` emptied. No
+  secret is in it: every key and token above is in Credential Manager, and passkeys are public
+  keys.
+- **Backups are not encrypted, by the owner's choice.** Their protection is the folder: chosen
+  only at the PC (`syrion backup set`), never a drive root, never inside or holding the data
+  folder or an allowed folder, added to the folders roots may never cover, and its permissions
+  replaced with the owner, SYSTEM and Administrators only. A lost backup drive exposes chats,
+  the audit log and the search index.
+- The dashboard only shows status. Restore is a command at the PC, refused while the runtime
+  answers on its address, after the backup's manifest, SHA-256, schema revision, row counts and
+  SQLite integrity check all pass; the replaced database is kept, and the restore is audited.
+
 ## 12. Web security (relay and dashboards)
 
 Strict CSP (no inline script, `connect-src` limited to the relay or localhost), HSTS, `X-Content-

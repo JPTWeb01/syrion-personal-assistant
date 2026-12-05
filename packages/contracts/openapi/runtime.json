@@ -620,6 +620,91 @@
         "title": "AuditVerifyResponse",
         "type": "object"
       },
+      "BackupStatusResponse": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "every_hours": {
+            "title": "Every Hours",
+            "type": "integer"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "folder_ok": {
+            "title": "Folder Ok",
+            "type": "boolean"
+          },
+          "keep": {
+            "title": "Keep",
+            "type": "integer"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_error_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error At"
+          },
+          "newest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewestBackup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folder",
+          "folder_ok",
+          "keep",
+          "every_hours",
+          "count",
+          "total_bytes",
+          "newest",
+          "stale",
+          "last_error",
+          "last_error_at"
+        ],
+        "title": "BackupStatusResponse",
+        "type": "object"
+      },
       "BriefApplicationCounts": {
         "properties": {
           "applied": {
@@ -3165,6 +3250,34 @@
           "next_free_at"
         ],
         "title": "ModelUsageResponse",
+        "type": "object"
+      },
+      "NewestBackup": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          },
+          "manual": {
+            "title": "Manual",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "bytes",
+          "created_at",
+          "manual"
+        ],
+        "title": "NewestBackup",
         "type": "object"
       },
       "NotesStatusResponse": {
@@ -6687,6 +6800,84 @@
           }
         },
         "summary": "Get Session"
+      }
+    },
+    "/api/backup": {
+      "get": {
+        "operationId": "getBackupStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Backup Status"
       }
     },
     "/api/brief": {

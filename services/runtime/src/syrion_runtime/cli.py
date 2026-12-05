@@ -32,6 +32,10 @@ are paired from the dashboard, and revoked here or there.
 
 ``syrion voice setup`` downloads the speech-to-text model and the Piper voice once, pinned by
 revision and SHA-256 (ADR-0051); ``syrion voice status`` shows whether they are there.
+
+``syrion backup set|show|create|list|verify|restore`` keeps backups of Syrion's own data (ADR-0052):
+one a day into the folder chosen here, the newest 14 kept. Restoring needs the runtime closed and
+keeps the database it replaces beside it.
 """
 
 from __future__ import annotations
@@ -43,6 +47,7 @@ import io
 import json
 import secrets
 import sys
+import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -69,12 +74,15 @@ from syrion_runtime.search.index import SearchIndex
 from syrion_runtime.search.permission import INDEXED, ChatSearchPermission
 from syrion_runtime.settings import Settings, get_settings
 from syrion_runtime.sources import SourceError, Sources
+from syrion_runtime.storage import backup as backups
+from syrion_runtime.storage.backup import BackupError, BackupService, protected_dirs
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
 from syrion_runtime.tools.chat_import import SPEAKERS, ImportRefused, read_export
 from syrion_runtime.tools.chat_import import import_chats as import_chats_into
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger, Limits, money
 from syrion_runtime.tools.job_finder import JobFinderStore, JobRefused
-from syrion_runtime.tools.note_backups import BackupError, NoteBackups
+from syrion_runtime.tools.note_backups import BackupError as NoteBackupError
+from syrion_runtime.tools.note_backups import NoteBackups
 from syrion_runtime.tools.notes import NoteRefused, restore_backup
 from syrion_runtime.tools.paths import FileRefused, PathPolicy
 from syrion_runtime.tools.project_repo import ProjectRefused, ProjectsStore
@@ -184,7 +192,7 @@ def _root_store(settings: Settings) -> Iterator[RootStore]:
     upgrade_to_head(settings.database_url)
     engine = create_db_engine(settings.database_url)
     try:
-        yield RootStore(engine, protected=[settings.data_dir])
+        yield RootStore(engine, protected=protected_dirs(settings.data_dir, engine))
     finally:
         engine.dispose()
 
@@ -241,7 +249,7 @@ def roots_remove(settings: Settings, root_id: str) -> int:
 @contextmanager
 def _vault_stores(settings: Settings) -> Iterator[tuple[VaultStore, Sources]]:
     with _engine(settings) as engine:
-        roots = RootStore(engine, protected=[settings.data_dir])
+        roots = RootStore(engine, protected=protected_dirs(settings.data_dir, engine))
         yield VaultStore(engine, roots), Sources(engine)
 
 
@@ -390,12 +398,12 @@ def notes_restore(settings: Settings, backup_id: str) -> int:
     """At the PC, like `vault set`: whoever runs commands here already holds that authority."""
     store = NoteBackups(settings.data_dir)
     with _engine(settings) as engine:
-        roots = RootStore(engine, protected=[settings.data_dir])
+        roots = RootStore(engine, protected=protected_dirs(settings.data_dir, engine))
         vaults = VaultStore(engine, roots)
         policy = PathPolicy(roots.views, protected=roots.protected)
         try:
             backup, saved = restore_backup(vaults, policy, store, backup_id)
-        except (BackupError, NoteRefused, FileRefused) as error:
+        except (NoteBackupError, NoteRefused, FileRefused) as error:
             print(f"Not restored ({error.code}): {error.detail}", file=sys.stderr)
             return EXIT_BROKEN
         with engine.begin() as connection:
@@ -420,7 +428,7 @@ def import_chats(settings: Settings, path: str, *, dry_run: bool) -> int:
         print(f"Not imported ({error.code}): {error.detail}", file=sys.stderr)
         return EXIT_BROKEN
     with _engine(settings) as engine:
-        roots = RootStore(engine, protected=[settings.data_dir])
+        roots = RootStore(engine, protected=protected_dirs(settings.data_dir, engine))
         vaults = VaultStore(engine, roots)
         policy = PathPolicy(roots.views, protected=roots.protected)
         try:
@@ -1240,6 +1248,158 @@ def relay_revoke(settings: Settings, device: str) -> int:
     return EXIT_OK
 
 
+# -- backups (ADR-0052) --------------------------------------------------------------------------
+
+
+def _size(value: int) -> str:
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{value:.0f} {unit}" if unit == "bytes" else f"{value:.1f} {unit}"
+        value /= 1024  # type: ignore[assignment]
+    return str(value)
+
+
+def _local(at: datetime) -> str:
+    return at.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def backup_set(settings: Settings, path: str) -> int:
+    with _engine(settings) as engine:
+        roots = [r.path for r in RootStore(engine).active()]
+        try:
+            folder = backups.set_dir(engine, path, data_dir=settings.data_dir, roots=roots)
+        except BackupError as error:
+            print(f"Backup folder not set ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    print("Backup folder set:")
+    print(f"  {folder}")
+    print("Only you, SYSTEM and Administrators can open it. Backups are not encrypted.")
+    print(f"While Syrion runs it makes one backup a day here and keeps the newest {backups.KEEP}.")
+    print("Restart Syrion if it is running, or run `syrion backup create` now.")
+    return EXIT_OK
+
+
+def backup_show(settings: Settings) -> int:
+    with _engine(settings) as engine:
+        status = BackupService(engine, settings.database_path).status()
+    if status["folder"] is None:
+        print("No backup folder yet. Choose one with `syrion backup set PATH`.")
+        return EXIT_OK
+    print(f"Folder: {status['folder']}" + ("" if status["folder_ok"] else "  (not found)"))
+    print(f"One backup a day while Syrion runs; the newest {status['keep']} are kept.")
+    newest = status["newest"]
+    if newest is None:
+        print("No backups yet.")
+    else:
+        made = datetime.fromtimestamp(newest["created_at"], UTC)
+        print(f"Newest: {newest['name']}  {_size(newest['bytes'])}  made {_local(made)}")
+        count = status["count"]
+        plural = "" if count == 1 else "s"
+        print(f"In the folder: {count} backup{plural}, {_size(status['total_bytes'])}")
+    if status["last_error"]:
+        print(f"The last automatic backup failed ({status['last_error']}).")
+    if status["stale"]:
+        print("Warning: no backup in the last 3 days.")
+    return EXIT_OK
+
+
+def backup_create(settings: Settings) -> int:
+    with _engine(settings) as engine:
+        service = BackupService(engine, settings.database_path)
+        try:
+            made = service.run_once(manual=True)
+        except BackupError as error:
+            print(f"No backup made ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    print(f"Backup made: {made.path}  ({_size(made.size)})")
+    print("Backups made by hand are never deleted by the daily clean-up.")
+    return EXIT_OK
+
+
+def backup_list(settings: Settings) -> int:
+    with _engine(settings) as engine:
+        folder = backups.get_dir(engine)
+    if folder is None:
+        print("No backup folder yet. Choose one with `syrion backup set PATH`.")
+        return EXIT_OK
+    files = backups.listing(folder)
+    if not files:
+        print(f"No backups in {folder} yet.")
+        return EXIT_OK
+    for item in files:
+        kind = "by hand" if item.manual else "daily"
+        print(f"{item.name}  {_size(item.size):>9}  {_local(item.created_at)}  {kind}")
+    return EXIT_OK
+
+
+def _backup_path(settings: Settings, name: str) -> Path:
+    """A bare file name means the one in the backup folder."""
+    path = Path(name)
+    if path.parent == Path(".") and not path.exists():
+        with _engine(settings) as engine:
+            folder = backups.get_dir(engine)
+        if folder is not None:
+            return folder / name
+    return path
+
+
+def backup_verify(settings: Settings, name: str) -> int:
+    path = _backup_path(settings, name)
+    with tempfile.TemporaryDirectory(prefix="syrion-verify-") as work:
+        try:
+            manifest = backups.verify(path, Path(work))
+        except BackupError as error:
+            print(f"Backup NOT OK ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    print(f"Backup OK: {path}")
+    print(f"  made {manifest.created_at} by Syrion {manifest.version}, schema {manifest.schema}")
+    print(f"  database {_size(manifest.database_bytes)}, SHA-256 matches, integrity check ok")
+    print(
+        f"  {manifest.tables.get('audit_events', 0)} audit events, "
+        f"{manifest.tables.get('chat_messages', 0)} chat messages"
+    )
+    return EXIT_OK
+
+
+def backup_restore(settings: Settings, name: str, *, yes: bool) -> int:
+    path = _backup_path(settings, name)
+    if backups.runtime_running(settings.host, settings.port):
+        print(
+            f"Syrion is running (http://{settings.host}:{settings.port}). Close it first: stop "
+            "the runtime window or service, then run this again.",
+            file=sys.stderr,
+        )
+        return EXIT_UNAVAILABLE
+    print(f"This replaces Syrion's data in {settings.data_dir} with the backup:")
+    print(f"  {path}")
+    print("The current database is kept beside it as syrion.db.before-restore-<time>.")
+    if not yes:
+        answer = input("Type RESTORE to continue: ")
+        if answer.strip() != "RESTORE":
+            print("Nothing was changed.")
+            return EXIT_BROKEN
+    try:
+        restored = backups.restore(
+            path,
+            data_dir=settings.data_dir,
+            upgrade=upgrade_to_head,
+            engine_for=create_db_engine,
+        )
+    except BackupError as error:
+        print(f"Not restored ({error.code}): {error.detail}", file=sys.stderr)
+        return EXIT_BROKEN
+    print(f"Restored the backup made {restored.manifest.created_at}.")
+    if restored.kept_as is not None:
+        print(f"The database it replaced is kept as {restored.kept_as.name}.")
+    print("Next:")
+    print("  1. Start Syrion and sign in with your passkey.")
+    print("  2. On a new PC, your old passkey may not work: run `syrion passkey enroll` to add")
+    print("     one, then revoke the old one with `syrion passkey revoke ID`.")
+    print("  3. API keys and the relay are not in backups: run `syrion keys set NAME` and")
+    print("     `syrion relay setup` again if you used them, then pair your phone again.")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="syrion", description="Syrion owner tools")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1399,6 +1559,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     relay_r2_command.add_argument("choice", choices=["allow", "deny"])
     relay_commands.add_parser("check", help="check the relay's site against the release now")
+    backup = commands.add_parser("backup", help="backups of Syrion's own data (ADR-0052)")
+    backup_commands = backup.add_subparsers(dest="backup_command")
+    backup_set_command = backup_commands.add_parser("set", help="choose the backup folder")
+    backup_set_command.add_argument("path", help=r"a full path, for example H:\Syrion-backups")
+    backup_commands.add_parser("show", help="show the folder and the newest backup")
+    backup_commands.add_parser("create", help="make a backup now (never deleted by the clean-up)")
+    backup_commands.add_parser("list", help="list the backups in the folder, newest first")
+    backup_verify_command = backup_commands.add_parser("verify", help="check a backup")
+    backup_verify_command.add_argument("file", help="a backup's file name or full path")
+    backup_restore_command = backup_commands.add_parser(
+        "restore", help="replace Syrion's data with a backup (Syrion must be closed)"
+    )
+    backup_restore_command.add_argument("file", help="a backup's file name or full path")
+    backup_restore_command.add_argument(
+        "--yes", action="store_true", help="do not ask to type RESTORE"
+    )
     return parser
 
 
@@ -1469,6 +1645,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.voice_command == "setup":
             return voice_setup(settings, args.model)
         return voice_status(settings)
+    if args.command == "backup":
+        settings = get_settings()
+        if args.backup_command == "set":
+            return backup_set(settings, args.path)
+        if args.backup_command == "create":
+            return backup_create(settings)
+        if args.backup_command == "list":
+            return backup_list(settings)
+        if args.backup_command == "verify":
+            return backup_verify(settings, args.file)
+        if args.backup_command == "restore":
+            return backup_restore(settings, args.file, yes=args.yes)
+        return backup_show(settings)
     if args.command == "stop":
         return stop(get_settings(), args.reason)
     if args.command == "status":

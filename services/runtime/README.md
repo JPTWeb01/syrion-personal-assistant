@@ -19,6 +19,9 @@ Run from this folder. [uv](https://docs.astral.sh/uv/) installs Python 3.13 and 
 | List or revoke passkeys | `uv run syrion passkey list`, `uv run syrion passkey revoke ID` |
 | Allow a folder for file tools | `uv run syrion roots add PATH` (add `--restricted` for a folder inside it that must never be read) |
 | List or remove allowed folders | `uv run syrion roots list` (add `--json` for scripts), `uv run syrion roots remove ID` |
+| Choose the backup folder (ADR-0052) | `uv run syrion backup set H:\Syrion-backups` (outside the data folder and every allowed folder; its permissions are limited to you). Syrion then makes one backup a day while it runs and keeps the newest 14 |
+| Back up now, list, check | `uv run syrion backup create`, `uv run syrion backup list`, `uv run syrion backup verify NAME`; `uv run syrion backup` shows the status |
+| Restore a backup | Stop Syrion, then `uv run syrion backup restore NAME` (type `RESTORE` to confirm). The current database is kept beside it as `syrion.db.before-restore-…` |
 | Set up the `syrion-runtime` account and folder permissions (Windows, ADR-0017) | From the repository root: `powershell -ExecutionPolicy Bypass -File scripts\windows\Set-SyrionAccess.ps1` shows the plan; add `-Apply` in an administrator PowerShell to make it so, `-Verify` to check later. Run `-Apply` again after adding or removing roots |
 | Emergency stop (cancels pending requests, blocks new ones) | `uv run syrion stop` (add `--reason TEXT`), or the Stop button in the dashboard. Resume in the dashboard with your passkey |
 | Check whether a stop is on | `uv run syrion status` |
@@ -50,6 +53,7 @@ Environment variables, all optional:
 | `SYRION_DASHBOARD_DIR` | `apps/dashboard/out` | The built dashboard to serve. Without an `index.html` there, only the API is served. |
 | `SYRION_OLLAMA_URL` | `http://127.0.0.1:11434` | `http://`, a loopback IP and a port only; a host name or another address is refused at startup. |
 | `SYRION_OLLAMA_KEEP_ALIVE` | `5m` | How long Ollama keeps a model loaded after a reply, e.g. `0`, `30s`, `10m`. |
+| `SYRION_BACKUP_TIMER` | `true` | `false` stops the daily backup; `syrion backup create` still works. |
 
 No secrets are read from environment variables or files. Later phases use Windows Credential
 Manager.

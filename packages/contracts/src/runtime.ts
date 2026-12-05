@@ -225,6 +225,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Backup Status */
+        get: operations["getBackupStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/brief": {
         parameters: {
             query?: never;
@@ -1322,6 +1339,28 @@ export interface components {
              */
             status: "ok" | "broken";
         };
+        /** BackupStatusResponse */
+        BackupStatusResponse: {
+            /** Count */
+            count: number;
+            /** Every Hours */
+            every_hours: number;
+            /** Folder */
+            folder: string | null;
+            /** Folder Ok */
+            folder_ok: boolean;
+            /** Keep */
+            keep: number;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Error At */
+            last_error_at: number | null;
+            newest: components["schemas"]["NewestBackup"] | null;
+            /** Stale */
+            stale: boolean;
+            /** Total Bytes */
+            total_bytes: number;
+        };
         /** BriefApplicationCounts */
         BriefApplicationCounts: {
             /**
@@ -2322,6 +2361,17 @@ export interface components {
             this_month: components["schemas"]["UsageTotals"];
             /** Tokens Left */
             tokens_left: number | null;
+        };
+        /** NewestBackup */
+        NewestBackup: {
+            /** Bytes */
+            bytes: number;
+            /** Created At */
+            created_at: number;
+            /** Manual */
+            manual: boolean;
+            /** Name */
+            name: string;
         };
         /** NotesStatusResponse */
         NotesStatusResponse: {
@@ -4072,6 +4122,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getBackupStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupStatusResponse"];
                 };
             };
             /** @description Bad Request */
