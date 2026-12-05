@@ -18,8 +18,39 @@ env:
   UV_VERSION: "0.13.x"
 
 jobs:
+  # Decides whether a pull request needs the Python tests: not when it changes only the dashboard,
+  # docs/ or top-level Markdown, which those tests never read (scripts/ci/needs-python-tests.sh).
+  # Every other check still runs, pushes to main always run them, and if this job fails or says
+  # anything but "false" the tests run.
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.decide.outputs.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Decide whether the Python tests are needed
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          python=true
+          # A pull request is checked out as a merge commit: its first parent is the base branch.
+          if [ "$EVENT" = pull_request ] && [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 3 ]; then
+            if files=$(git diff --no-renames --name-only HEAD^1 HEAD); then
+              printf 'Changed:\n%s\n' "$files"
+              python=$(printf '%s\n' "$files" | bash scripts/ci/needs-python-tests.sh) || python=true
+            fi
+          fi
+          echo "python=$python" | tee -a "$GITHUB_OUTPUT"
+
   runtime:
     name: Runtime (Python)
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -42,7 +73,11 @@ jobs:
       - name: Type check
         run: uv run mypy
       - name: Tests (includes migration round trip and model/migration drift)
+        if: needs.changes.outputs.python != 'false'
         run: uv run pytest
+      - name: Tests skipped
+        if: needs.changes.outputs.python == 'false'
+        run: echo "::notice::Only the dashboard, docs/ or Markdown changed, so the Python tests were skipped. They run on every push to main."
       - name: Dependency audit (exact locked versions)
         run: |
           uv export --frozen --no-emit-project --all-groups --format requirements-txt -o "$RUNNER_TEMP/req.txt" -q
@@ -52,6 +87,8 @@ jobs:
   # junctions, final paths) that the Linux job cannot exercise.
   runtime-windows:
     name: Runtime (Python, Windows)
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     defaults:
       run:
@@ -70,10 +107,14 @@ jobs:
       - name: Type check
         run: uv run mypy
       - name: Tests
+        if: needs.changes.outputs.python != 'false'
         run: uv run pytest
         env:
           # The runner is elevated: also run Set-SyrionAccess.ps1 for real (ADR-0017)
           SYRION_ACL_TESTS: "1"
+      - name: Tests skipped
+        if: needs.changes.outputs.python == 'false'
+        run: echo "::notice::Only the dashboard, docs/ or Markdown changed, so the Python tests were skipped. They run on every push to main."
 
   contracts:
     name: Contracts (OpenAPI drift)
