@@ -1,0 +1,253 @@
+"use client";
+
+/**
+ * Voice in the browser (ADR-0051): the owner's two Settings choices, push-to-talk recording, and
+ * reading replies aloud. Recording runs only between the owner's press and Stop (or the time limit);
+ * the microphone is released as soon as it ends. Only this PC's dashboard has voice.
+ */
+
+import { useEffect, useState } from "react";
+
+import { ApiError } from "@/lib/errors";
+import { currentMode } from "@/lib/mode";
+import { RUNTIME_URL } from "@/lib/runtime";
+import { downsample, encodeWav, speechChunks, speechText } from "@/lib/voice-audio";
+
+// -- the owner's choices, kept in this browser like the theme (no secrets, no passkey needed) ----
+
+export type Replies = "off" | "button" | "after-voice";
+export type VoiceChoices = { mic: boolean; replies: Replies };
+
+const MIC_KEY = "syrion-voice-mic";
+const REPLIES_KEY = "syrion-voice-replies";
+const CHANGED = "syrion-voice-changed";
+export const DEFAULT_CHOICES: VoiceChoices = { mic: true, replies: "button" };
+
+export function readChoices(): VoiceChoices {
+  const replies = window.localStorage.getItem(REPLIES_KEY);
+  return {
+    mic: window.localStorage.getItem(MIC_KEY) !== "off",
+    replies: replies === "off" || replies === "after-voice" ? replies : "button",
+  };
+}
+
+export function saveChoices(choices: VoiceChoices) {
+  if (choices.mic) window.localStorage.removeItem(MIC_KEY);
+  else window.localStorage.setItem(MIC_KEY, "off");
+  if (choices.replies === "button") window.localStorage.removeItem(REPLIES_KEY);
+  else window.localStorage.setItem(REPLIES_KEY, choices.replies);
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+/** The choices, kept in step with Settings in this tab and in any other. */
+export function useVoiceChoices(): VoiceChoices {
+  const [choices, setChoices] = useState<VoiceChoices>(DEFAULT_CHOICES);
+  useEffect(() => {
+    const update = () => setChoices(readChoices());
+    update();
+    window.addEventListener(CHANGED, update);
+    window.addEventListener("storage", update);
+    return () => {
+      window.removeEventListener(CHANGED, update);
+      window.removeEventListener("storage", update);
+    };
+  }, []);
+  return choices;
+}
+
+// -- the runtime's two voice routes ------------------------------------------------------------
+
+async function refusal(response: Response): Promise<ApiError> {
+  const payload: unknown = await response.json().catch(() => null);
+  const code =
+    payload && typeof payload === "object" && "error" in payload
+      ? String((payload as { error: unknown }).error)
+      : `http_${response.status}`;
+  return new ApiError(response.status, code);
+}
+
+function localOnly() {
+  if (currentMode() !== "local") throw new ApiError(501, "pc_only");
+}
+
+export async function transcribe(wav: ArrayBuffer): Promise<{ text: string; seconds: number }> {
+  localOnly();
+  const response = await fetch(`${RUNTIME_URL}/api/voice/transcribe`, {
+    method: "POST",
+    cache: "no-store",
+    credentials: "include",
+    headers: { "content-type": "audio/wav" },
+    body: wav,
+  });
+  if (!response.ok) throw await refusal(response);
+  return (await response.json()) as { text: string; seconds: number };
+}
+
+async function speakPiece(text: string): Promise<ArrayBuffer> {
+  localOnly();
+  const response = await fetch(`${RUNTIME_URL}/api/voice/speak`, {
+    method: "POST",
+    cache: "no-store",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+  if (!response.ok) throw await refusal(response);
+  return response.arrayBuffer();
+}
+
+/** A sentence for the owner, never the raw code. */
+export const VOICE_MESSAGES: Record<string, string> = {
+  voice_not_installed: "Voice isn't set up on this PC yet. See Settings → Voice.",
+  voice_changed:
+    "A voice model file changed on disk, so Syrion refused it. Run `uv run syrion voice setup` again.",
+  busy: "Syrion is still working on the last recording. Try again in a moment.",
+  stopped: "The emergency stop is on. Resume first.",
+  audio_too_short: "That was too short to hear. Hold the mic button while you speak.",
+  audio_too_long: "Recordings can be at most one minute.",
+  audio_format: "The recording couldn't be read. Try again.",
+  text_too_long: "That reply is too long to read in one piece.",
+  unauthenticated: "Your session ended. Sign in again.",
+};
+
+export function describeVoiceError(error: unknown): string {
+  if (error instanceof ApiError)
+    return VOICE_MESSAGES[error.code] ?? `The runtime refused (${error.code}).`;
+  if (error instanceof DOMException) {
+    if (error.name === "NotAllowedError" || error.name === "SecurityError")
+      return "The browser blocked the microphone. Allow it for this site (the icon at the left of the address bar), then try again.";
+    if (error.name === "NotFoundError" || error.name === "OverconstrainedError")
+      return "No microphone was found. Plug one in, then try again.";
+    if (error.name === "NotReadableError")
+      return "Another app is using the microphone. Close it, then try again.";
+  }
+  return "Can't reach the runtime. Is it running?";
+}
+
+// -- one shared audio context, created on a click so the browser lets it play ---------------------
+
+let shared: AudioContext | null = null;
+
+/** Call from a click or key press: browsers only allow sound after the owner has interacted. */
+export function audioContext(): AudioContext {
+  if (shared === null || shared.state === "closed") shared = new AudioContext();
+  if (shared.state === "suspended") void shared.resume();
+  return shared;
+}
+
+// -- push-to-talk ------------------------------------------------------------------------------
+
+/** One recording: the microphone is on from `start` until `finish` or `cancel`. */
+export class Recording {
+  private constructor(
+    private readonly stream: MediaStream,
+    private readonly context: AudioContext,
+    private readonly node: AudioWorkletNode,
+    private readonly blocks: Float32Array[],
+  ) {}
+
+  static async start(): Promise<Recording> {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    });
+    // Its own context, closed when the recording ends, so nothing keeps the microphone open.
+    const context = new AudioContext();
+    try {
+      await context.audioWorklet.addModule("/voice-capture.js");
+      const source = context.createMediaStreamSource(stream);
+      const node = new AudioWorkletNode(context, "voice-capture", {
+        numberOfInputs: 1,
+        numberOfOutputs: 0,
+        channelCount: 1,
+        channelCountMode: "explicit",
+      });
+      const blocks: Float32Array[] = [];
+      node.port.onmessage = (event: MessageEvent<Float32Array>) => blocks.push(event.data);
+      source.connect(node);
+      return new Recording(stream, context, node, blocks);
+    } catch (error) {
+      for (const track of stream.getTracks()) track.stop();
+      void context.close();
+      throw error;
+    }
+  }
+
+  /** Ends the recording and returns it as 16 kHz WAV. */
+  async finish(): Promise<ArrayBuffer> {
+    // Ask the worklet for its last partial block, then let it arrive before closing.
+    this.node.port.postMessage("flush");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const rate = this.context.sampleRate;
+    this.release();
+    const length = this.blocks.reduce((sum, block) => sum + block.length, 0);
+    const all = new Float32Array(length);
+    let at = 0;
+    for (const block of this.blocks) {
+      all.set(block, at);
+      at += block.length;
+    }
+    this.blocks.length = 0;
+    return encodeWav(downsample(all, rate));
+  }
+
+  /** Ends the recording and throws it away. */
+  cancel() {
+    this.release();
+    this.blocks.length = 0;
+  }
+
+  private release() {
+    for (const track of this.stream.getTracks()) track.stop();
+    this.node.port.onmessage = null;
+    this.node.disconnect();
+    void this.context.close();
+  }
+}
+
+// -- reading aloud -----------------------------------------------------------------------------
+
+/** Reads one text aloud in pieces, fetching the next piece while the current one plays. */
+export class Reader {
+  private source: AudioBufferSourceNode | null = null;
+  private stopped = false;
+
+  constructor(private readonly onEnd: (error: unknown) => void) {}
+
+  async read(markdown: string) {
+    const { chunks } = speechChunks(speechText(markdown));
+    const context = audioContext();
+    try {
+      let next = chunks.length > 0 ? speakPiece(chunks[0] ?? "") : null;
+      for (let i = 0; i < chunks.length && next; i++) {
+        const wav = await next;
+        if (this.stopped) return;
+        next = i + 1 < chunks.length ? speakPiece(chunks[i + 1] ?? "") : null;
+        const audio = await context.decodeAudioData(wav);
+        if (this.stopped) return;
+        await new Promise<void>((resolve) => {
+          const source = context.createBufferSource();
+          source.buffer = audio;
+          source.connect(context.destination);
+          source.onended = () => resolve();
+          this.source = source;
+          source.start();
+        });
+        this.source = null;
+        if (this.stopped) return;
+      }
+      this.onEnd(null);
+    } catch (error) {
+      if (!this.stopped) this.onEnd(error);
+    }
+  }
+
+  stop() {
+    this.stopped = true;
+    try {
+      this.source?.stop();
+    } catch {
+      // already ended
+    }
+    this.source = null;
+  }
+}
