@@ -24,6 +24,7 @@ from syrion_runtime.storage.backup import BackupError, BackupService
 from syrion_runtime.storage.database import (
     alembic_config,
     create_db_engine,
+    head_revision,
     upgrade_to_head,
 )
 from syrion_runtime.storage.models import Enrollment, Passkey, Session
@@ -104,7 +105,7 @@ def test_a_backup_holds_a_checked_snapshot_without_sessions(
     with zipfile.ZipFile(made.path) as archive:
         assert sorted(archive.namelist()) == ["manifest.json", "syrion.db"]
         manifest = json.loads(archive.read("manifest.json"))
-    assert manifest["schema"] == "0014"
+    assert manifest["schema"] == head_revision()
     assert manifest["tables"]["sessions"] == 0
     assert manifest["tables"]["passkeys"] == 1
     assert manifest["tables"]["audit_events"] == 1
@@ -356,7 +357,9 @@ def test_an_older_backup_is_brought_up_to_date(
     assert restored.kept_as is None  # nothing was there
     copy = sqlite3.connect(data_dir / "syrion.db")
     try:
-        assert copy.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0014"
+        assert (
+            copy.execute("SELECT version_num FROM alembic_version").fetchone()[0] == head_revision()
+        )
     finally:
         copy.close()
 

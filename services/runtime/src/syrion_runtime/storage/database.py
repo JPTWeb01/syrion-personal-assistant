@@ -7,6 +7,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.pool import ConnectionPoolEntry
@@ -51,6 +52,14 @@ def alembic_config(database_url: str) -> Config:
     config.set_main_option("script_location", str(migrations))
     config.set_main_option("sqlalchemy.url", database_url)
     return config
+
+
+def head_revision() -> str:
+    """The newest schema revision this version of Syrion knows."""
+    head = ScriptDirectory.from_config(alembic_config("sqlite://")).get_current_head()
+    if head is None:  # the migrations are part of the package: never, unless it is broken
+        raise RuntimeError("no schema migrations found")
+    return head
 
 
 def upgrade_to_head(database_url: str) -> None:

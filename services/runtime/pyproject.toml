@@ -32,6 +32,9 @@ dependencies = [
     # Pinned exactly; the models themselves are pinned by revision and SHA-256 in voice/models.py.
     "faster-whisper==1.2.1",
     "piper-tts==1.9.0",
+    # Search scores every passage with one matrix product (Phase 10). It came in through the voice
+    # packages already; named here because the runtime now uses it directly.
+    "numpy>=2.5",
 ]
 
 [dependency-groups]
