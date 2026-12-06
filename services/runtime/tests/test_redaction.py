@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import logging
 import sys
+from pathlib import Path
 
 import pytest
 
-from syrion_runtime.logging_setup import REDACTED, RedactingFilter, redact
+from syrion_runtime import logging_setup
+from syrion_runtime.logging_setup import REDACTED, RedactingFilter, configure_logging, redact
 
 
 @pytest.mark.parametrize(
@@ -49,3 +51,22 @@ def test_filter_masks_exception_text() -> None:
     RedactingFilter().filter(record)
     assert record.exc_text is not None
     assert "leaked" not in record.exc_text
+
+
+def test_the_log_file_is_capped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """T-21: the tray's log rolls over and keeps a fixed number of old files."""
+    monkeypatch.setattr(logging_setup, "LOG_MAX_BYTES", 2000)
+    root = logging.getLogger()
+    saved = (root.handlers[:], root.level)
+    log = tmp_path / "tray.log"
+    try:
+        configure_logging("INFO", log)
+        for i in range(500):
+            logging.getLogger("syrion.test").info("line %d %s", i, "x" * 40)
+        for handler in root.handlers:
+            handler.close()
+    finally:
+        root.handlers[:], root.level = saved
+    files = sorted(p.name for p in tmp_path.iterdir())
+    assert files == ["tray.log", "tray.log.1", "tray.log.2", "tray.log.3"]
+    assert all((tmp_path / name).stat().st_size <= 2000 for name in files)

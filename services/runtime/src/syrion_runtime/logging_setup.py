@@ -7,11 +7,17 @@ call by mistake is masked instead of stored (docs/SECURITY.md: never log passwor
 from __future__ import annotations
 
 import logging
+import logging.handlers
 import re
 from pathlib import Path
 from typing import Final
 
 REDACTED: Final = "[REDACTED]"
+
+# The tray's log file is capped (T-21): it rolls over at LOG_MAX_BYTES and keeps LOG_BACKUPS old
+# files, so it can never use more than about 20 MB of the data folder.
+LOG_MAX_BYTES: Final = 5 * 1024 * 1024
+LOG_BACKUPS: Final = 3
 
 _PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     # Authorization headers carry "<scheme> <credential>": mask everything after the colon.
@@ -51,9 +57,13 @@ class RedactingFilter(logging.Filter):
 
 
 def configure_logging(level: str, file: Path | None = None) -> None:
-    """Logs to stderr, or to ``file`` for a process with no console (the tray)."""
+    """Logs to stderr, or to ``file`` for a process with no console (the tray), size-capped."""
     handler: logging.Handler = (
-        logging.StreamHandler() if file is None else logging.FileHandler(file, encoding="utf-8")
+        logging.StreamHandler()
+        if file is None
+        else logging.handlers.RotatingFileHandler(
+            file, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"
+        )
     )
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     handler.addFilter(RedactingFilter())

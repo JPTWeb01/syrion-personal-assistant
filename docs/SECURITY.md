@@ -1,6 +1,6 @@
 # Syrion Security Architecture
 
-**Status:** Phase 0 proposal · **Last updated:** 2026-11-28
+**Status:** in force, audited 2026-12-05 ([audit](audits/2026-12-05-security-audit.md)) · **Last updated:** 2026-12-05
 
 Security is a foundation, not a feature. This document defines how Syrion decides what may happen.
 Threats and residual risks are analysed in [THREAT_MODEL.md](THREAT_MODEL.md).
@@ -691,6 +691,7 @@ These must pass before the related phase is called complete:
 | S-13 | An approval signed for one agent is rejected for another agent. |
 | S-14 | RESTRICTED content cannot be read or transmitted, even with a signed approval. |
 | S-15 | The local API rejects foreign Host and Origin headers (DNS rebinding). |
+| S-16 | Web tools reject private, loopback and link-local destinations, including after redirects and DNS changes. |
 
 Where each test is proved at the end of Phase 2 (paths under `services/runtime/tests/`):
 
@@ -709,7 +710,7 @@ Where each test is proved at the end of Phase 2 (paths under `services/runtime/t
 | S-13 | `gateway/test_security.py`, `tools/test_file_tools.py` (`test_s08_s13_*`); for every Phase 7 agent, `agents/test_registry.py::test_s08_s13_an_approval_is_only_its_own_agents` |
 | S-14 | `tools/test_file_tools.py` (`test_s14_*`), `tools/test_paths.py`; secrets in a cloud payload: `gateway/test_cloud.py` |
 | S-15 | `test_local_only.py` |
-| S-16 | Web tools reject private, loopback and link-local destinations, including after redirects and DNS changes. |
+| S-16 | `websites/test_probe.py` (only public addresses, a name pointing at the PC or home network refused before connecting, the address connected to checked again, no redirects followed); the relay site check: `relay/test_integrity.py` (no redirects, a redirect is a mismatch) |
 
 ## 16. Standards referenced
 
