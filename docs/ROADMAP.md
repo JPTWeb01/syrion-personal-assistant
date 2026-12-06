@@ -303,6 +303,8 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
   at all (audio stays in memory), a recording indicator with the time left, Stop recording, Esc
   to cancel, Stop speaking, and refusal under the emergency stop
 - [x] Models only from `syrion voice setup`, pinned by commit and SHA-256 and checked again on load
+- [x] Choosing the microphone and speaker in Chat (Devices) and Settings → Voice, with a live
+  microphone test; a device that isn't connected falls back to the Windows default
 
 **Exit:** T-22 controls are tested; no raw audio is kept after processing.
 

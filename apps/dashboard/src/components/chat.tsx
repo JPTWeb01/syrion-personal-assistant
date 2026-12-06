@@ -6,6 +6,7 @@ import {
   Paperclip,
   Plus,
   SendHorizontal,
+  SlidersHorizontal,
   Square,
   Trash2,
   TriangleAlert,
@@ -23,6 +24,7 @@ import {
 import { ApprovalDetails, Countdown, useNow } from "@/components/approvals";
 import { MicButton, ReadAloudButton, useSpeech } from "@/components/chat-voice";
 import { usePasskeyReady } from "@/components/passkey-forms";
+import { VoiceDevices } from "@/components/voice-devices";
 import { useSession } from "@/components/session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -682,6 +684,7 @@ export function Chat() {
   const voiceChoices = useVoiceChoices();
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const speech = useSpeech(setNotice);
+  const [showDevices, setShowDevices] = useState(false);
   const draftByVoice = useRef(false);
   const sentByVoice = useRef(false);
   const speakWhenDone = useRef<string | null>(null);
@@ -1217,6 +1220,19 @@ export function Chat() {
               onNotice={setNotice}
             />
           )}
+          {(canListen || canSpeak) && (
+            <Button
+              variant="outline"
+              className="sm:self-end"
+              aria-expanded={showDevices}
+              aria-controls="voice-devices"
+              onClick={() => setShowDevices((open) => !open)}
+              title="Choose the microphone and speaker"
+            >
+              <SlidersHorizontal aria-hidden="true" />
+              Devices
+            </Button>
+          )}
           {replying && card ? null : replying ? (
             <Button variant="danger" onClick={stop} className="sm:self-end">
               <Square aria-hidden="true" />
@@ -1229,6 +1245,15 @@ export function Chat() {
             </Button>
           )}
         </form>
+        {(canListen || canSpeak) && showDevices && (
+          <section
+            id="voice-devices"
+            aria-label="Voice devices"
+            className="rounded-md border bg-surface p-3"
+          >
+            <VoiceDevices speaker={canSpeak} />
+          </section>
+        )}
       </section>
     </div>
   );

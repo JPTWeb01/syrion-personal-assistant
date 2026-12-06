@@ -6,8 +6,9 @@ class VoiceCapture extends AudioWorkletProcessor {
     this.block = new Float32Array(4096);
     this.filled = 0;
     this.port.onmessage = (event) => {
+      // The last partial block, marked so the page knows nothing more is coming.
       if (event.data === "flush") {
-        this.port.postMessage(this.block.slice(0, this.filled));
+        this.port.postMessage({ last: this.block.slice(0, this.filled) });
         this.filled = 0;
       }
     };
@@ -16,6 +17,11 @@ class VoiceCapture extends AudioWorkletProcessor {
   process(inputs) {
     const channel = inputs[0] && inputs[0][0];
     if (!channel) return true;
+    // Tell the page once that sound is arriving, so it says "Recording" only from then on.
+    if (!this.started) {
+      this.started = true;
+      this.port.postMessage("started");
+    }
     let read = 0;
     while (read < channel.length) {
       const count = Math.min(channel.length - read, this.block.length - this.filled);

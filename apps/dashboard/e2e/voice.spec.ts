@@ -309,3 +309,165 @@ test("a refusal is explained in words", async ({ page }) => {
   await expect(page.getByText("The emergency stop is on. Resume first.")).toBeVisible();
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("");
 });
+
+// -- choosing the microphone and speaker -------------------------------------------------------
+
+/** Records what the page asked the browser for: microphone constraints and speaker ids. */
+async function watchDevices(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { mics: unknown[]; sinks: string[] };
+    w.mics = [];
+    w.sinks = [];
+    const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (constraints) => {
+      w.mics.push(constraints?.audio ?? null);
+      return getUserMedia(constraints);
+    };
+    const proto = AudioContext.prototype as unknown as { setSinkId: (id: string) => Promise<void> };
+    const setSinkId = proto.setSinkId;
+    proto.setSinkId = function (this: AudioContext, id: string) {
+      w.sinks.push(id);
+      return setSinkId.call(this, id);
+    };
+  });
+}
+
+const micIds = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { mics: { deviceId?: { exact: string } }[] }).mics.map(
+      (audio) => audio.deviceId?.exact ?? "default",
+    ),
+  );
+const sinks = (page: Page) => page.evaluate(() => (window as unknown as { sinks: string[] }).sinks);
+const deviceId = (page: Page, kind: MediaDeviceKind, label: string) =>
+  page.evaluate(
+    async ([kind, label]) =>
+      (await navigator.mediaDevices.enumerateDevices()).find(
+        (d) => d.kind === kind && d.label === label,
+      )!.deviceId,
+    [kind, label] as const,
+  );
+
+test("Chat's Devices panel chooses the microphone Talk records from and the speaker replies play on", async ({
+  page,
+}) => {
+  await watchDevices(page);
+  const calls = await signedIn(page);
+  await answering(page, "You have two tasks.");
+  await page.goto("/chat/");
+
+  const toggle = page.getByRole("button", { name: "Devices" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const panel = page.getByRole("region", { name: "Voice devices" });
+  const mic = panel.getByLabel("Microphone");
+  const speaker = panel.getByLabel("Speaker");
+  await expect(mic).toHaveValue("");
+  await expect(mic.getByRole("option")).toHaveText([
+    "Windows default",
+    "Fake Audio Input 1",
+    "Fake Audio Input 2",
+  ]);
+  await expect(speaker.getByRole("option")).toHaveText([
+    "Windows default",
+    "Fake Audio Output 1",
+    "Fake Audio Output 2",
+  ]);
+  await mic.selectOption({ label: "Fake Audio Input 2" });
+  await speaker.selectOption({ label: "Fake Audio Output 1" });
+
+  const results = await new AxeBuilder({ page })
+    .include("#voice-devices")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+
+  // Talk records from the chosen microphone.
+  await talk(page).click();
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Show my tasks for today");
+  expect(calls.transcribe).toHaveLength(1);
+  expect(await micIds(page)).toEqual([await deviceId(page, "audioinput", "Fake Audio Input 2")]);
+
+  // Read aloud plays on the chosen speaker.
+  await page.keyboard.press("Enter");
+  await messages(page).getByRole("button", { name: "Read aloud" }).click();
+  await expect(page.getByRole("button", { name: "Stop speaking" })).toBeVisible();
+  expect(await sinks(page)).toEqual([await deviceId(page, "audiooutput", "Fake Audio Output 1")]);
+
+  // Kept in this browser.
+  await page.reload();
+  await page.getByRole("button", { name: "Devices" }).click();
+  await expect(
+    page.getByRole("region", { name: "Voice devices" }).getByLabel("Microphone"),
+  ).toHaveValue(await deviceId(page, "audioinput", "Fake Audio Input 2"));
+});
+
+test("a chosen device that isn't connected falls back to the Windows default and says so", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      "syrion-voice-input",
+      JSON.stringify({ id: "gone-mic", label: "Old headset" }),
+    );
+    window.localStorage.setItem(
+      "syrion-voice-output",
+      JSON.stringify({ id: "gone-speaker", label: "Old speakers" }),
+    );
+  });
+  await watchDevices(page);
+  await signedIn(page);
+  await answering(page, "You have two tasks.");
+  await page.goto("/chat/");
+
+  await page.getByRole("button", { name: "Devices" }).click();
+  const panel = page.getByRole("region", { name: "Voice devices" });
+  await expect(panel.getByLabel("Microphone")).toHaveValue("gone-mic");
+  await expect(panel.getByLabel("Microphone").locator("option:checked")).toHaveText(
+    "Old headset (not connected)",
+  );
+
+  await talk(page).click();
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Show my tasks for today");
+  await expect(
+    page.getByText(
+      "The microphone you chose (Old headset) isn't connected, so Syrion used the Windows default. Check the words",
+    ),
+  ).toBeVisible();
+  expect(await micIds(page)).toEqual(["default"]);
+
+  await page.keyboard.press("Enter");
+  await messages(page).getByRole("button", { name: "Read aloud" }).click();
+  await expect(
+    page.getByText(
+      "The speaker you chose (Old speakers) isn't connected, so Syrion used the Windows default.",
+    ),
+  ).toBeVisible();
+  expect(await sinks(page)).toEqual([]);
+});
+
+test("Settings chooses the devices too and tests the microphone with a live level", async ({
+  page,
+}) => {
+  await signedIn(page);
+  await page.goto("/settings/");
+  const devices = voiceCard(page).getByRole("group", { name: "Devices" });
+  await devices.getByLabel("Microphone").selectOption({ label: "Fake Audio Input 1" });
+  await expect(devices.getByLabel("Speaker")).toHaveValue("");
+
+  await devices.getByRole("button", { name: "Test the microphone" }).click();
+  await expect(devices.getByRole("meter", { name: "Microphone level" })).toBeVisible();
+  // Chromium's fake microphone beeps: the bar moves.
+  await expect(devices.getByText("It hears you.")).toBeVisible({ timeout: 10_000 });
+  await devices.getByRole("button", { name: "Stop the test" }).click();
+  await expect(devices.getByRole("meter")).toHaveCount(0);
+
+  const results = await new AxeBuilder({ page })
+    .include('section[aria-labelledby="voice-heading"]')
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+});

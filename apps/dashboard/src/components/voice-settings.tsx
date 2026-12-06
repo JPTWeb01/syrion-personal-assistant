@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { VoiceDevices } from "@/components/voice-devices";
 import { api, describeError, type VoiceStatus } from "@/lib/runtime";
 import {
   Reader,
@@ -58,10 +59,13 @@ export function VoiceSettings() {
     }
     setNotice(null);
     setPlaying(true);
-    const current = new Reader((error) => {
-      setPlaying(false);
-      if (error) setNotice(describeVoiceError(error));
-    });
+    const current = new Reader(
+      (error) => {
+        setPlaying(false);
+        if (error) setNotice(describeVoiceError(error));
+      },
+      (message) => setNotice(message),
+    );
     reader.current = current;
     void current.read(SAMPLE);
   }
@@ -145,6 +149,13 @@ export function VoiceSettings() {
           </div>
         ))}
       </fieldset>
+
+      {(status?.listen || status?.speak) && (
+        <fieldset className="space-y-2 text-sm">
+          <legend className="font-medium">Devices</legend>
+          <VoiceDevices speaker={status.speak} />
+        </fieldset>
+      )}
 
       {status?.speak && (
         <Button variant="outline" onClick={sample}>

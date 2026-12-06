@@ -12,6 +12,12 @@ import { ApiError } from "@/lib/errors";
 import { currentMode } from "@/lib/mode";
 import { RUNTIME_URL } from "@/lib/runtime";
 import { downsample, encodeWav, speechChunks, speechText } from "@/lib/voice-audio";
+import {
+  missingMicMessage,
+  missingSpeakerMessage,
+  openMicrophone,
+  pointAtSpeaker,
+} from "@/lib/voice-devices";
 
 // -- the owner's choices, kept in this browser like the theme (no secrets, no passkey needed) ----
 
@@ -144,12 +150,14 @@ export class Recording {
     private readonly context: AudioContext,
     private readonly node: AudioWorkletNode,
     private readonly blocks: Float32Array[],
+    /** Set when the chosen microphone was not connected and the Windows default was used. */
+    readonly notice: string | null,
   ) {}
 
   static async start(): Promise<Recording> {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-    });
+    // The microphone chosen in Chat or Settings, or the Windows default.
+    const { stream, missing } = await openMicrophone();
+    const notice = missing === null ? null : missingMicMessage(missing);
     // Its own context, closed when the recording ends, so nothing keeps the microphone open.
     const context = new AudioContext();
     try {
@@ -162,9 +170,22 @@ export class Recording {
         channelCountMode: "explicit",
       });
       const blocks: Float32Array[] = [];
-      node.port.onmessage = (event: MessageEvent<Float32Array>) => blocks.push(event.data);
-      source.connect(node);
-      return new Recording(stream, context, node, blocks);
+      // Resolve once sound is arriving (or after a second, rather than hang), so nothing the
+      // owner says after "Recording" appears is lost.
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 1000);
+        node.port.onmessage = (
+          event: MessageEvent<Float32Array | { last: Float32Array } | string>,
+        ) => {
+          if (event.data instanceof Float32Array) blocks.push(event.data);
+          else if (event.data === "started") {
+            clearTimeout(timer);
+            resolve();
+          }
+        };
+        source.connect(node);
+      });
+      return new Recording(stream, context, node, blocks, notice);
     } catch (error) {
       for (const track of stream.getTracks()) track.stop();
       void context.close();
@@ -174,9 +195,24 @@ export class Recording {
 
   /** Ends the recording and returns it as 16 kHz WAV. */
   async finish(): Promise<ArrayBuffer> {
-    // Ask the worklet for its last partial block, then let it arrive before closing.
-    this.node.port.postMessage("flush");
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    // Ask the worklet for its last partial block and wait for it (a busy PC can take a while),
+    // giving up after a second rather than hanging.
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 1000);
+      this.node.port.onmessage = (
+        event: MessageEvent<Float32Array | { last: Float32Array } | string>,
+      ) => {
+        if (event.data instanceof Float32Array) {
+          this.blocks.push(event.data);
+          return;
+        }
+        if (typeof event.data === "string") return;
+        this.blocks.push(event.data.last);
+        clearTimeout(timer);
+        resolve();
+      };
+      this.node.port.postMessage("flush");
+    });
     const rate = this.context.sampleRate;
     this.release();
     const length = this.blocks.reduce((sum, block) => sum + block.length, 0);
@@ -211,12 +247,19 @@ export class Reader {
   private source: AudioBufferSourceNode | null = null;
   private stopped = false;
 
-  constructor(private readonly onEnd: (error: unknown) => void) {}
+  constructor(
+    private readonly onEnd: (error: unknown) => void,
+    /** Told when the chosen speaker was not connected and the Windows default was used. */
+    private readonly onNotice?: (message: string) => void,
+  ) {}
 
   async read(markdown: string) {
     const { chunks } = speechChunks(speechText(markdown));
     const context = audioContext();
     try {
+      const missing = await pointAtSpeaker(context);
+      if (this.stopped) return;
+      if (missing !== null) this.onNotice?.(missingSpeakerMessage(missing));
       let next = chunks.length > 0 ? speakPiece(chunks[0] ?? "") : null;
       for (let i = 0; i < chunks.length && next; i++) {
         const wav = await next;
