@@ -315,7 +315,10 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
   owner, kept away from file tools), the newest 14 kept, not encrypted by the owner's choice;
   `syrion backup create|list|verify|restore`, restore only with Syrion stopped and the old
   database kept; a read-only Backups card in Settings
-- Security audit against this threat model; dependency and SBOM review
+- [x] **10b, security audit** ([report](audits/2026-12-05-security-audit.md)): every threat's
+  controls checked against the code and tests, dependency, licence and secret scans run, the S-16
+  evidence filled in, the tray log capped, and overstated claims corrected; the separate runtime
+  account (F-01) is left for the owner to decide
 - Performance work; migration tests
 - Windows installer and setup wizard (dependency checks, Ollama check, secure config, database
   init, desktop entry), export and import of configuration, upgrade guide
