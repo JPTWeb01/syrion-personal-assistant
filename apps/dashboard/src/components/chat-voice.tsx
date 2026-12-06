@@ -28,12 +28,15 @@ export function useSpeech(onError: (message: string) => void) {
   const read = useCallback(
     (key: string, text: string) => {
       stop();
-      const current = new Reader((error) => {
-        if (reader.current !== current) return;
-        reader.current = null;
-        setSpeaking(null);
-        if (error) onErrorRef.current(describeVoiceError(error));
-      });
+      const current = new Reader(
+        (error) => {
+          if (reader.current !== current) return;
+          reader.current = null;
+          setSpeaking(null);
+          if (error) onErrorRef.current(describeVoiceError(error));
+        },
+        (message) => onErrorRef.current(message),
+      );
       reader.current = current;
       setSpeaking(key);
       void current.read(text);
@@ -93,6 +96,7 @@ export function MicButton({
   const [state, setState] = useState<MicState>("idle");
   const [elapsed, setElapsed] = useState(0);
   const recording = useRef<Recording | null>(null);
+  const deviceNotice = useRef<string | null>(null);
   const startedAt = useRef(0);
   const pressedAt = useRef(0);
   const finishWhenReady = useRef(false);
@@ -114,11 +118,15 @@ export function MicButton({
     try {
       const wav = await current.finish();
       const { text } = await transcribe(wav);
+      // A missing chosen microphone is said again with the result, so it isn't lost.
+      const before = deviceNotice.current ? `${deviceNotice.current} ` : "";
       if (text) {
         onText(text);
-        onNotice("Check the words in the message box, then press Send.");
+        onNotice(`${before}Check the words in the message box, then press Send.`);
       } else {
-        onNotice("No words were heard. Try again, a little closer to the microphone.");
+        onNotice(
+          `${before}No words were heard. Try again, a little closer to the microphone, or choose another one under Devices.`,
+        );
       }
     } catch (error) {
       onNotice(describeVoiceError(error));
@@ -147,6 +155,8 @@ export function MicButton({
         return;
       }
       recording.current = started;
+      deviceNotice.current = started.notice;
+      if (started.notice) onNotice(started.notice);
       startedAt.current = Date.now();
       setElapsed(0);
       set("recording");

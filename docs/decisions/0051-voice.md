@@ -42,9 +42,19 @@ text on the processor. The owner wants both speaking and listening, each switcha
    default), or Speak after I use voice (a reply to a message sent from the mic is read by itself;
    the button stays). Neither needs a passkey: listening only fills the box, and speaking only
    reads what is already on screen.
+   **Devices (added after Phase 9).** A Devices button in Chat, and the same lists in Settings →
+   Voice, choose the microphone Talk records from and the speaker replies play on ("Windows
+   default" first; Windows' own default is not changed). The choice is a device name and the
+   browser's per-site id, kept in this browser; it is matched by id, then by name, because the
+   browser can give a device a new id. A chosen device that is not connected falls back to the
+   Windows default and the owner is told. "Test the microphone" shows a live level from the chosen
+   microphone; nothing is recorded or sent. The speaker uses `AudioContext.setSinkId` (Chrome and
+   Edge); where it is missing, only the microphone list is shown. Nothing new reaches the runtime
+   and the headers are unchanged.
 7. **Controls.** Talk: click to start and click Stop, or hold and let go; Esc throws the
    recording away. While recording, a red dot and "Recording 0:05 / 1:00" are shown with
-   `role=status`. Replies are read without Markdown, links and code blocks, in pieces of at most
+   `role=status`, only once sound is arriving from the microphone, so nothing said after it
+   appears is lost; Stop waits for the recorder's last samples. Replies are read without Markdown, links and code blocks, in pieces of at most
    600 characters (6,000 in all); "Stop speaking" shows whenever anything plays, and recording or
    sending stops playback.
 8. **Headers.** `Permissions-Policy` allows the microphone for the dashboard's own origin only
