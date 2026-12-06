@@ -283,7 +283,9 @@ input. Replies are read aloud by Piper through `POST /api/voice/speak`, on a but
 spoken message, as chosen in Settings → Voice. No background recording, no audio kept, a visible
 recording indicator, size and duration limits, and nothing through the relay. Voice is never an
 authentication factor; approvals still need the passkey. It runs in the runtime's process, in a
-worker thread, one request at a time.
+worker thread, one request at a time. While voice is on, a gold voice orb above the messages
+shows whether Syrion is waiting, listening, thinking or speaking, following the reply's sound
+through a Web Audio analyser in the browser.
 
 ## 11. Technology stack
 

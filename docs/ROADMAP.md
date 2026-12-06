@@ -305,6 +305,8 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
 - [x] Models only from `syrion voice setup`, pinned by commit and SHA-256 and checked again on load
 - [x] Choosing the microphone and speaker in Chat (Devices) and Settings → Voice, with a live
   microphone test; a device that isn't connected falls back to the Windows default
+- [x] The LJ voice (public domain) with a calmer speaking style, and a gold voice orb in Chat that
+  listens, thinks and speaks with it (switchable in Settings → Voice)
 
 **Exit:** T-22 controls are tested; no raw audio is kept after processing.
 

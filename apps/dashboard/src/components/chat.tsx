@@ -22,9 +22,10 @@ import {
 } from "react";
 
 import { ApprovalDetails, Countdown, useNow } from "@/components/approvals";
-import { MicButton, ReadAloudButton, useSpeech } from "@/components/chat-voice";
+import { MicButton, ReadAloudButton, useSpeech, type MicState } from "@/components/chat-voice";
 import { usePasskeyReady } from "@/components/passkey-forms";
 import { VoiceDevices } from "@/components/voice-devices";
+import { VoiceOrb, type OrbState } from "@/components/voice-orb";
 import { useSession } from "@/components/session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -684,6 +685,7 @@ export function Chat() {
   const voiceChoices = useVoiceChoices();
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const speech = useSpeech(setNotice);
+  const [mic, setMic] = useState<MicState>("idle");
   const [showDevices, setShowDevices] = useState(false);
   const draftByVoice = useRef(false);
   const sentByVoice = useRef(false);
@@ -730,6 +732,15 @@ export function Chat() {
   const canListen = !remote && voiceChoices.mic && voice?.listen === true;
   const canSpeak = !remote && voiceChoices.replies !== "off" && voice?.speak === true;
   const autoSpeak = canSpeak && voiceChoices.replies === "after-voice";
+  const showOrb = voiceChoices.orb && (canListen || canSpeak);
+  const orbState: OrbState =
+    speech.speaking !== null
+      ? "speaking"
+      : mic === "starting" || mic === "recording"
+        ? "listening"
+        : mic === "transcribing" || replying
+          ? "thinking"
+          : "idle";
   const autoSpeakRef = useRef(autoSpeak);
   useEffect(() => {
     autoSpeakRef.current = autoSpeak;
@@ -1085,6 +1096,8 @@ export function Chat() {
           />
         )}
 
+        {showOrb && <VoiceOrb state={orbState} size={180} />}
+
         <ol aria-label="Messages" className="min-h-48 space-y-3">
           {messages.length === 0 && (
             <li className="text-sm text-muted-foreground">
@@ -1218,6 +1231,7 @@ export function Chat() {
               onStart={speech.stop}
               onText={addTranscript}
               onNotice={setNotice}
+              onState={setMic}
             />
           )}
           {(canListen || canSpeak) && (

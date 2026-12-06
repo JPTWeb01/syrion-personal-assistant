@@ -519,6 +519,8 @@ def voice_setup(
             print(f"Download failed: {error}. Run the command again.", file=sys.stderr)
             return 1
         print(f"  checked and saved in {folder}")
+    for name in voice_models.remove_retired(settings.data_dir):
+        print(f"Removed {name}, a voice Syrion no longer uses.")
     if model and model != settings.voice_model:
         print(f"To use it, start the runtime with SYRION_VOICE_MODEL={model}")
     print("Voice is ready. Restart the runtime, then turn it on in Settings > Voice.")

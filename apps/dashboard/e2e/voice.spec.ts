@@ -145,6 +145,7 @@ async function answering(page: Page, text: string) {
 const voiceCard = (page: Page) => page.getByRole("region", { name: "Voice" });
 const talk = (page: Page) => page.getByRole("button", { name: /^Talk/ });
 const messages = (page: Page) => page.getByRole("list", { name: "Messages" });
+const orb = (page: Page) => page.getByRole("img", { name: /^Syrion is/ });
 
 test("Settings keeps both voice choices in this browser", async ({ page }) => {
   await signedIn(page);
@@ -183,6 +184,7 @@ test("before voice is set up, Settings says how and Chat shows no voice buttons"
   await expect(messages(page).getByText("Hello.")).toBeVisible();
   await expect(talk(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Read aloud" })).toHaveCount(0);
+  await expect(orb(page)).toHaveCount(0);
 });
 
 test("with the mic switched off in Settings, Chat has no Talk button", async ({ page }) => {
@@ -206,6 +208,8 @@ test("talking puts the words in the box to check, and nothing is sent by itself"
   await expect(
     page.getByRole("status").filter({ hasText: /Recording 0:0\d \/ 1:00/ }),
   ).toBeVisible();
+  // Let the fake microphone send some sound first: on a busy PC the first samples come late.
+  await page.waitForTimeout(500);
   await page.getByRole("button", { name: "Stop recording" }).click();
   await expect(box).toHaveValue("Please: Show my tasks for today");
   await expect(box).toBeFocused();
@@ -470,4 +474,36 @@ test("Settings chooses the devices too and tests the microphone with a live leve
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
   expect(results.violations).toEqual([]);
+});
+
+test("the voice orb shows when Syrion listens and speaks", async ({ page }) => {
+  await signedIn(page);
+  await answering(page, "You have two tasks.");
+  await page.goto("/chat/");
+  await expect(orb(page)).toHaveAccessibleName("Syrion is waiting");
+
+  await talk(page).click();
+  await expect(orb(page)).toHaveAccessibleName("Syrion is listening");
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Show my tasks for today");
+  await expect(orb(page)).toHaveAccessibleName("Syrion is waiting");
+
+  await page.keyboard.press("Enter");
+  await expect(messages(page).getByText("You have two tasks.")).toBeVisible();
+  await messages(page).getByRole("button", { name: "Read aloud" }).click();
+  await expect(orb(page)).toHaveAccessibleName("Syrion is speaking");
+  await page.getByRole("button", { name: "Stop speaking" }).click();
+  await expect(orb(page)).toHaveAccessibleName("Syrion is waiting");
+});
+
+test("the voice orb can be switched off in Settings", async ({ page }) => {
+  await signedIn(page);
+  await page.goto("/settings/");
+  const choice = voiceCard(page).getByLabel("Voice orb in Chat");
+  await expect(choice).toBeChecked();
+  await choice.uncheck();
+  await page.goto("/chat/");
+  await expect(page.getByLabel("Message", { exact: true })).toBeVisible();
+  await expect(talk(page)).toBeVisible();
+  await expect(orb(page)).toHaveCount(0);
 });

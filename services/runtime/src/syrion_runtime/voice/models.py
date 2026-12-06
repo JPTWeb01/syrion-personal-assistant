@@ -74,25 +74,30 @@ WHISPER_MODELS: dict[str, VoiceModel] = {
     ),
 }
 
-_LESSAC = "en/en_US/lessac/medium/en_US-lessac-medium"
+# LJ Speech, high quality: a North American female voice, trained on a public-domain dataset
+# (Keith Ito's LJ Speech, from LibriVox). The owner chose it in December 2026 (ADR-0051).
+_LJSPEECH = "en/en_US/ljspeech/high/en_US-ljspeech-high"
 PIPER_VOICE = VoiceModel(
-    id="piper-en_US-lessac-medium",
+    id="piper-en_US-ljspeech-high",
     repo="rhasspy/piper-voices",
-    revision="0e65c26a78e9a841beb05f417d0240aca74d38cb",
+    revision="b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25",
     files=(
         ModelFile(
             "voice.onnx",
-            f"{_LESSAC}.onnx",
-            "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f",
+            f"{_LJSPEECH}.onnx",
+            "5d4f08ba6a2a48c44592eed3ce56bf85e9de3dd4e20df90541ae68a8310c029a",
         ),
         ModelFile(
             "voice.onnx.json",
-            f"{_LESSAC}.onnx.json",
-            "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0",
+            f"{_LJSPEECH}.onnx.json",
+            "7e1f4634af596d83cca997fb7a931ba80b70f8a316a2655ee69c55365e0ace14",
         ),
     ),
-    approx_mb=63,
+    approx_mb=114,
 )
+
+# Voices Syrion used before: ``syrion voice setup`` removes their folders once the new voice is in.
+RETIRED_VOICES = ("piper-en_US-lessac-medium",)
 
 # Fetches one file of a repository at a revision into a folder and returns its path.
 Download = Callable[[str, str, str, Path], Path]
@@ -178,3 +183,14 @@ def install(
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     return folder
+
+
+def remove_retired(data_dir: Path) -> list[str]:
+    """Delete the folders of voices Syrion no longer uses; returns the ones removed."""
+    removed = []
+    for name in RETIRED_VOICES:
+        folder = voice_dir(data_dir) / name
+        if folder.is_dir():
+            shutil.rmtree(folder)
+            removed.append(name)
+    return removed

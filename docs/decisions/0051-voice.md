@@ -12,7 +12,7 @@ text on the processor. The owner wants both speaking and listening, each switcha
 ## Decision
 1. **Local only.** Speech to text is faster-whisper 1.2.1 (CTranslate2, int8 on the CPU, up to
    8 threads) with its bundled Silero VAD skipping silence; spoken replies are Piper 1.9.0
-   (`en_US-lessac-medium`). Nothing is sent to any cloud. Measured on this PC: a 5 s clip takes
+   (`en_US-ljspeech-high` since the amendment below). Nothing is sent to any cloud. Measured on this PC: a 5 s clip takes
    about 0.7 s with `base.en` (the default) and about 2.4 s with `small.en`
    (`SYRION_VOICE_MODEL=small.en`); a sentence of speech takes 0.3–1 s; the first use loads the
    model in about 2 s. The GPU stays with Ollama.
@@ -69,9 +69,32 @@ text on the processor. The owner wants both speaking and listening, each switcha
   onnxruntime and espeak-ng data. `av` is installed but never given the browser's audio.
 - **piper-tts is GPL-3.0-or-later** (it embeds espeak-ng). Syrion is private and not distributed,
   so this is fine; distributing Syrion would need GPL terms or another speech engine.
-- The first download is about 210 MB (`base.en` 145 MB, the voice 63 MB); `small.en` adds about
+- The first download is about 260 MB (`base.en` 145 MB, the voice 114 MB); `small.en` adds about
   485 MB.
 - Voice works only on the PC's own dashboard. Voice through the relay would need audio sealed for
   the PC and is not built.
 - Chromium's fake microphone tests recording in CI; the words themselves are only tested with the
   real models on the PC.
+
+## Amendment (2026-12-06): the LJ voice and the voice orb
+- **Voice.** The owner chose `en_US-ljspeech-high` (a North American female voice, high quality)
+  from a preview of eleven Piper voices, asking for one that is free for any use. It is trained on
+  Keith Ito's LJ Speech dataset, which is public domain. Amy was not chosen because her licence
+  could not be confirmed, and no Canadian Piper voice exists. It is pinned like the old voice
+  (commit `b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25` of `rhasspy/piper-voices`, SHA-256 of both
+  files) and unmodified.
+- **Speaking style.** Replies are read a little slower (length scale × 1.06), with a little more
+  rhythm variation (noise width × 1.25, at most 1.0) and a 0.22 s pause between sentences, so they
+  sound less robotic. Measured on this PC: a 5.5 s reply is made in about 2.2 s, including loading
+  the model the first time.
+- **Old voice removed.** `syrion voice setup` deletes `piper-en_US-lessac-medium` only after the
+  new voice is installed and verified, so a failed download never leaves the PC without a voice.
+  Until the owner runs it, Settings shows spoken replies as "Not set up".
+- **Voice orb.** Chat shows a gold orb above the messages while voice is on: it turns slowly when
+  waiting, turns light blue while the mic records, spins faster while Syrion transcribes or
+  replies, and swells with the voice while a reply is read aloud. It follows the sound through a
+  Web Audio `AnalyserNode` placed between the reply and the speaker, which reads levels only and
+  records nothing. Phoneme timings were tried in the preview but need a patched model (a new
+  `onnx` dependency and a changed SHA-256), so they were left out. The orb is drawn on a canvas
+  with no network use, is labelled for screen readers by state, stays still under reduced motion,
+  and can be switched off in Settings → Voice ("Voice orb in Chat", kept in this browser).

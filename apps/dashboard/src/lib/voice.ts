@@ -22,18 +22,20 @@ import {
 // -- the owner's choices, kept in this browser like the theme (no secrets, no passkey needed) ----
 
 export type Replies = "off" | "button" | "after-voice";
-export type VoiceChoices = { mic: boolean; replies: Replies };
+export type VoiceChoices = { mic: boolean; replies: Replies; orb: boolean };
 
 const MIC_KEY = "syrion-voice-mic";
 const REPLIES_KEY = "syrion-voice-replies";
+const ORB_KEY = "syrion-voice-orb";
 const CHANGED = "syrion-voice-changed";
-export const DEFAULT_CHOICES: VoiceChoices = { mic: true, replies: "button" };
+export const DEFAULT_CHOICES: VoiceChoices = { mic: true, replies: "button", orb: true };
 
 export function readChoices(): VoiceChoices {
   const replies = window.localStorage.getItem(REPLIES_KEY);
   return {
     mic: window.localStorage.getItem(MIC_KEY) !== "off",
     replies: replies === "off" || replies === "after-voice" ? replies : "button",
+    orb: window.localStorage.getItem(ORB_KEY) !== "off",
   };
 }
 
@@ -42,6 +44,8 @@ export function saveChoices(choices: VoiceChoices) {
   else window.localStorage.setItem(MIC_KEY, "off");
   if (choices.replies === "button") window.localStorage.removeItem(REPLIES_KEY);
   else window.localStorage.setItem(REPLIES_KEY, choices.replies);
+  if (choices.orb) window.localStorage.removeItem(ORB_KEY);
+  else window.localStorage.setItem(ORB_KEY, "off");
   window.dispatchEvent(new Event(CHANGED));
 }
 
@@ -133,12 +137,32 @@ export function describeVoiceError(error: unknown): string {
 // -- one shared audio context, created on a click so the browser lets it play ---------------------
 
 let shared: AudioContext | null = null;
+let analyser: AnalyserNode | null = null;
 
 /** Call from a click or key press: browsers only allow sound after the owner has interacted. */
 export function audioContext(): AudioContext {
   if (shared === null || shared.state === "closed") shared = new AudioContext();
   if (shared.state === "suspended") void shared.resume();
   return shared;
+}
+
+/**
+ * Where spoken replies go on their way to the speaker: it measures the sound so the voice orb can
+ * move with it. It reads levels only; nothing is recorded or kept.
+ */
+function speechOutput(context: AudioContext): AnalyserNode {
+  if (analyser === null || analyser.context !== context) {
+    analyser = context.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0.6;
+    analyser.connect(context.destination);
+  }
+  return analyser;
+}
+
+/** The analyser of the voice that is playing, if any has played; for the voice orb. */
+export function speechAnalyser(): AnalyserNode | null {
+  return analyser !== null && analyser.context === shared ? analyser : null;
 }
 
 // -- push-to-talk ------------------------------------------------------------------------------
@@ -270,7 +294,7 @@ export class Reader {
         await new Promise<void>((resolve) => {
           const source = context.createBufferSource();
           source.buffer = audio;
-          source.connect(context.destination);
+          source.connect(speechOutput(context));
           source.onended = () => resolve();
           this.source = source;
           source.start();
