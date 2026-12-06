@@ -6,6 +6,8 @@ import threading
 import wave
 from collections.abc import Iterable
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import numpy as np
 import pytest
@@ -155,3 +157,28 @@ def test_the_emergency_stop_refuses_both(tmp_path: Path, monkeypatch: pytest.Mon
 def test_clean_text_keeps_words_and_drops_control_characters() -> None:
     assert clean_text("a\tb" + chr(0x200B) + "c\r\n" + chr(0x2028) + "d", 100) == "a b c d"
     assert clean_text("x" * 10, 4) == "xxxx"
+
+
+def test_replies_use_the_calmer_speaking_style(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import piper_tts
+
+    from syrion_runtime.voice import service
+
+    used: list[object] = []
+
+    class FakeVoice:
+        config = SimpleNamespace(length_scale=1.0, noise_scale=0.667, noise_w_scale=0.333)
+
+        def synthesize_wav(self, text: str, wav: object, syn_config: object = None) -> None:
+            used.append(syn_config)
+
+    monkeypatch.setattr(piper_tts.PiperVoice, "load", staticmethod(lambda *_, **__: FakeVoice()))
+    service._Piper(tmp_path).speak("Hello there.", cast("wave.Wave_write", None))
+    style = used[0]
+    assert isinstance(style, piper_tts.SynthesisConfig)
+    assert style.length_scale == pytest.approx(1.06)
+    assert style.noise_scale == pytest.approx(0.667)
+    assert style.noise_w_scale == pytest.approx(0.333 * 1.25)
+    assert style.sentence_silence == pytest.approx(0.22)

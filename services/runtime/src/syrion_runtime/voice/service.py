@@ -77,14 +77,28 @@ class _Whisper:
         return (segment.text for segment in segments)
 
 
+# A calmer, less even delivery than Piper's defaults: about 6% slower, a little more variety in
+# the length of each sound, and a short pause between sentences.
+PACE = 1.06
+RHYTHM = 1.25
+SENTENCE_PAUSE = 0.22  # seconds
+
+
 class _Piper:
     def __init__(self, folder: Path) -> None:
-        from piper_tts import PiperVoice
+        from piper_tts import PiperVoice, SynthesisConfig
 
         self._voice = PiperVoice.load(folder / "voice.onnx", config_path=folder / "voice.onnx.json")
+        config = self._voice.config
+        self._style = SynthesisConfig(
+            length_scale=(config.length_scale or 1.0) * PACE,
+            noise_scale=config.noise_scale,
+            noise_w_scale=min(1.0, (config.noise_w_scale or 0.8) * RHYTHM),
+            sentence_silence=SENTENCE_PAUSE,
+        )
 
     def speak(self, text: str, wav: wave.Wave_write) -> None:
-        self._voice.synthesize_wav(text, wav)
+        self._voice.synthesize_wav(text, wav, syn_config=self._style)
 
 
 def _whisper_factory(folder: Path) -> Transcriber:

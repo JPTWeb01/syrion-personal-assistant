@@ -97,7 +97,7 @@ export function VoiceSettings() {
           </p>
           {notSetUp && (
             <div className="space-y-1 text-muted-foreground">
-              <p>To set up voice on this PC (a one-time download of about 200 MB):</p>
+              <p>To set up voice on this PC (a one-time download of about 260 MB):</p>
               <ol className="list-decimal space-y-1 pl-5">
                 <li>
                   Open a terminal in the <code>services\runtime</code> folder.
@@ -126,6 +126,23 @@ export function VoiceSettings() {
           <span className="block text-muted-foreground">
             Shows a mic button next to Send in Chat. The browser asks once for permission to use
             your microphone. Recordings stop after {status?.max_seconds ?? 60} seconds.
+          </span>
+        </label>
+      </div>
+
+      <div className="flex items-start gap-2 text-sm">
+        <input
+          id="voice-orb"
+          type="checkbox"
+          className="mt-0.5 size-4 shrink-0"
+          checked={choices.orb}
+          onChange={(event) => saveChoices({ ...choices, orb: event.target.checked })}
+        />
+        <label htmlFor="voice-orb">
+          Voice orb in Chat
+          <span className="block text-muted-foreground">
+            A gold orb above the messages that moves with Syrion&apos;s voice, turns light blue
+            while the mic records, and spins while Syrion is thinking.
           </span>
         </label>
       </div>

@@ -46,3 +46,31 @@ def test_status_names_each_model(tmp_path: Path, capsys: pytest.CaptureFixture[s
     out = capsys.readouterr().out
     assert "speech-to-text base.en (in use): not installed" in out
     assert "spoken replies" in out
+
+
+def test_setup_removes_the_old_voice_only_after_the_new_one_is_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = Settings(data_dir=tmp_path / "data")
+    voices = voice_models.voice_dir(settings.data_dir)
+    old = voices / "piper-en_US-lessac-medium"
+    kept = voices / "whisper-small.en"
+    for folder in (old, kept):
+        folder.mkdir(parents=True)
+        (folder / "voice.onnx").write_bytes(b"x")
+
+    def refused(*_: object, **__: object) -> Path:
+        raise voice_models.ModelError("hash_mismatch", "piper/voice.onnx")
+
+    monkeypatch.setattr(voice_models, "install", refused)
+    assert cli.voice_setup(settings, None) == 1
+    assert old.is_dir()  # a failed setup leaves the voice that works
+
+    def install(data_dir: Path, model: voice_models.VoiceModel, **_: object) -> Path:
+        return voice_models.model_dir(data_dir, model)
+
+    monkeypatch.setattr(voice_models, "install", install)
+    assert cli.voice_setup(settings, None) == 0
+    assert not old.exists()
+    assert kept.is_dir()  # only voices on the retired list are removed
+    assert "Removed piper-en_US-lessac-medium" in capsys.readouterr().out

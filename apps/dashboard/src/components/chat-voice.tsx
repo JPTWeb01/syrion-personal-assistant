@@ -73,7 +73,7 @@ export function ReadAloudButton({
   );
 }
 
-type MicState = "idle" | "starting" | "recording" | "transcribing";
+export type MicState = "idle" | "starting" | "recording" | "transcribing";
 
 /**
  * Push-to-talk (ADR-0051). Click to start and click Stop to finish, or hold and let go. Esc
@@ -86,12 +86,15 @@ export function MicButton({
   onStart,
   onText,
   onNotice,
+  onState,
 }: {
   maxSeconds: number;
   disabled: boolean;
   onStart: () => void;
   onText: (text: string) => void;
   onNotice: (message: string | null) => void;
+  /** Told when the mic starts, records, turns speech into text, or stops: for the voice orb. */
+  onState?: (state: MicState) => void;
 }) {
   const [state, setState] = useState<MicState>("idle");
   const [elapsed, setElapsed] = useState(0);
@@ -101,10 +104,15 @@ export function MicButton({
   const pressedAt = useRef(0);
   const finishWhenReady = useRef(false);
   const stateRef = useRef<MicState>("idle");
+  const tell = useRef(onState);
+  useEffect(() => {
+    tell.current = onState;
+  }, [onState]);
 
   const set = (next: MicState) => {
     stateRef.current = next;
     setState(next);
+    tell.current?.(next);
   };
 
   const finish = useCallback(async () => {
