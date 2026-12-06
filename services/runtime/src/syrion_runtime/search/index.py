@@ -15,7 +15,6 @@ free pages, like the chat history.
 from __future__ import annotations
 
 import math
-import operator
 import re
 import sqlite3
 import threading
@@ -24,6 +23,8 @@ from array import array
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+import numpy as np
+import numpy.typing as npt
 from sqlalchemy import Connection, Engine, bindparam, delete, func, insert, select, text, update
 
 from syrion_runtime.search.chunks import Passage
@@ -105,6 +106,21 @@ def fts_query(question: str) -> str | None:
     return " OR ".join(f'"{w}"' for w in words)
 
 
+@dataclass(frozen=True, slots=True)
+class _Vectors:
+    """Every embedding of one length as one matrix, so a question is scored in one product."""
+
+    ids: npt.NDArray[np.int64]
+    sources: npt.NDArray[np.object_]
+    matrix: npt.NDArray[np.float32]  # one unit-length row per passage
+
+
+@dataclass(frozen=True, slots=True)
+class _Cache:
+    source_of: dict[int, str]  # every passage, embedded or not
+    by_length: dict[int, _Vectors]
+
+
 def _secure_delete(connection: Connection) -> None:
     connection.exec_driver_sql("PRAGMA secure_delete=ON")
 
@@ -114,11 +130,11 @@ class SearchIndex:
         self._engine = engine
         self._clock = clock
         self._lock = threading.Lock()
-        self._vectors: dict[int, array[float]] | None = None  # chunk id -> vector, cached
+        self._cache: _Cache | None = None  # rebuilt after any change
 
     def _changed(self) -> None:
         with self._lock:
-            self._vectors = None
+            self._cache = None
 
     # -- reading ---------------------------------------------------------------------------------
 
@@ -292,16 +308,37 @@ class SearchIndex:
 
     # -- searching -------------------------------------------------------------------------------
 
-    def _vector_cache(self, connection: Connection) -> dict[int, array[float]]:
+    def _load(self, connection: Connection) -> _Cache:
         with self._lock:
-            if self._vectors is None:
+            if self._cache is None:
+                source_of: dict[int, str] = {}
+                grouped: dict[int, tuple[list[int], list[str], list[bytes]]] = {}
                 rows = connection.execute(
-                    select(SearchChunk.id, SearchChunk.embedding).where(
-                        SearchChunk.embedding.is_not(None)
+                    select(SearchChunk.id, SearchDoc.source, SearchChunk.embedding).join(
+                        SearchDoc, SearchDoc.id == SearchChunk.doc_id
                     )
                 )
-                self._vectors = {r.id: unpack(r.embedding) for r in rows}
-            return self._vectors
+                for cid, source, embedding in rows:
+                    source_of[cid] = source
+                    if embedding is not None:
+                        ids, sources, blobs = grouped.setdefault(len(embedding), ([], [], []))
+                        ids.append(cid)
+                        sources.append(source)
+                        blobs.append(embedding)
+                self._cache = _Cache(
+                    source_of,
+                    {
+                        size // 4: _Vectors(
+                            np.array(ids, dtype=np.int64),
+                            np.array(sources, dtype=object),
+                            np.frombuffer(b"".join(blobs), dtype=np.float32).reshape(
+                                len(blobs), size // 4
+                            ),
+                        )
+                        for size, (ids, sources, blobs) in grouped.items()
+                    },
+                )
+            return self._cache
 
     def search(
         self,
@@ -313,15 +350,10 @@ class SearchIndex:
     ) -> list[Hit]:
         if not sources:
             return []
+        wanted = list(sources)
         ranks: dict[int, float] = {}
         with self._engine.connect() as connection:
-            allowed = set(
-                connection.execute(
-                    select(SearchChunk.id)
-                    .join(SearchDoc, SearchDoc.id == SearchChunk.doc_id)
-                    .where(SearchDoc.source.in_(list(sources)))
-                ).scalars()
-            )
+            cache = self._load(connection)
             query = fts_query(question)
             if query is not None:
                 words = connection.execute(
@@ -331,22 +363,11 @@ class SearchIndex:
                     ),
                     {"q": query, "n": CANDIDATES * 4},
                 ).scalars()
-                kept = [cid for cid in words if cid in allowed][:CANDIDATES]
+                kept = [cid for cid in words if cache.source_of.get(cid) in wanted][:CANDIDATES]
                 for rank, cid in enumerate(kept):
                     ranks[cid] = ranks.get(cid, 0.0) + 1.0 / (RRF_K + rank + 1)
             if vector is not None:
-                query_vector = unpack(pack(vector))
-                cache = self._vector_cache(connection)
-                scored = sorted(
-                    (
-                        (sum(map(operator.mul, query_vector, v)), cid)
-                        for cid, v in cache.items()
-                        if cid in allowed and len(v) == len(query_vector)
-                    ),
-                    reverse=True,
-                )[:CANDIDATES]
-                scored = [(score, cid) for score, cid in scored if score >= MIN_SIMILARITY]
-                for rank, (_, cid) in enumerate(scored):
+                for rank, cid in enumerate(_nearest(cache, wanted, unpack(pack(vector)))):
                     ranks[cid] = ranks.get(cid, 0.0) + 1.0 / (RRF_K + rank + 1)
             best = sorted(ranks.items(), key=lambda item: (-item[1], item[0]))[:limit]
             if not best:
@@ -364,7 +385,11 @@ class SearchIndex:
                         SearchDoc.mtime,
                     )
                     .join(SearchDoc, SearchDoc.id == SearchChunk.doc_id)
-                    .where(SearchChunk.id.in_([cid for cid, _ in best]))
+                    .where(
+                        SearchChunk.id.in_([cid for cid, _ in best]),
+                        # read now, not from the cache: never a passage of a source left out
+                        SearchDoc.source.in_(wanted),
+                    )
                 )
             }
         return [
@@ -372,3 +397,18 @@ class SearchIndex:
             for cid, score in best
             if (r := rows.get(cid)) is not None
         ]
+
+
+def _nearest(cache: _Cache, sources: list[str], vector: array[float]) -> list[int]:
+    """The passages closest to ``vector`` among ``sources``: at most CANDIDATES, highest
+    similarity first (a tie goes to the newer passage), none below MIN_SIMILARITY."""
+    vectors = cache.by_length.get(len(vector))
+    if vectors is None:
+        return []
+    keep = np.flatnonzero(np.isin(vectors.sources, sources))
+    if keep.size == 0:
+        return []
+    scores = (vectors.matrix @ np.frombuffer(vector, dtype=np.float32))[keep]
+    ids = vectors.ids[keep]
+    order = np.lexsort((-ids, -scores))[:CANDIDATES]
+    return [int(ids[n]) for n in order if scores[n] >= MIN_SIMILARITY]

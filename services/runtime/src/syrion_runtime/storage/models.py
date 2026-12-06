@@ -80,6 +80,7 @@ class Approval(Base):
     __table_args__ = (
         CheckConstraint(_in("status", APPROVAL_STATUSES), name="ck_approvals_status"),
         Index("ix_approvals_status_expires", "status", "expires_at"),
+        Index("ix_approvals_agent_updated", "agent_id", "updated_at"),  # Agents page (0015)
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
@@ -109,6 +110,7 @@ class AuditEvent(Base):
         CheckConstraint("length(prev_hash) = 64", name="ck_audit_events_prev_hash_length"),
         Index("ix_audit_events_approval", "approval_id"),
         Index("ix_audit_events_type_ts", "type", "ts"),  # login rate limiting (migration 0004)
+        Index("ix_audit_events_actor_type_ts", "actor", "type", "ts"),  # Agents page (0015)
     )
 
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)

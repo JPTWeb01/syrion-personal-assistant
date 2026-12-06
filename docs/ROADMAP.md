@@ -319,7 +319,11 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
   controls checked against the code and tests, dependency, licence and secret scans run, the S-16
   evidence filled in, the tray log capped, and overstated claims corrected; the separate runtime
   account (F-01) is left for the owner to decide
-- Performance work; migration tests
+- [x] **10c, performance and migration tests** ([report](benchmarks/2026-12-06-performance.md)):
+  every page timed on five years of data at the owner's pace; the Agents page (1,047 → 110 ms)
+  gets two indexes in migration 0015, search by meaning at the 20,000-passage cap (660–930 →
+  31 ms) scores with numpy (ADR-0033); every migration tested down and back up on its own, and
+  data written at 0014 kept through the upgrade with the audit log still verifying
 - Windows installer and setup wizard (dependency checks, Ollama check, secure config, database
   init, desktop entry), export and import of configuration, upgrade guide
 - Final documentation

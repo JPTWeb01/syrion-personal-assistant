@@ -1,6 +1,6 @@
 # ADR-0033: Chat searches the owner's data under a standing permission per source
 
-**Status:** Accepted, amended while building 6d-1 (below) · **Date:** 2026-12-02
+**Status:** Accepted, amended while building 6d-1 and in Phase 10 (below) · **Date:** 2026-12-02
 
 ## Context
 The owner wants Chat to work like talking to someone who knows all their data: ask a question,
@@ -64,7 +64,7 @@ phone session (T-03).
   pauses indexing while a chat reply runs or memory is short, and the index is capped at 20,000
   passages and 200 MB, refusing to grow past either with a note in Settings.
 - No new Python dependency: cosine similarity over a few thousand vectors is fast enough in plain
-  Python, and FTS5 is built into SQLite.
+  Python, and FTS5 is built into SQLite. *(Changed in Phase 10: numpy, below.)*
 
 ### How Chat answers
 - **Search first, then answer (no tool calling).** For each message, while "Search my data" is on
@@ -132,6 +132,19 @@ Where these differ from the text above, these hold.
   lists the items used (`match/<id>`, `lesson/<date>`, `guide/<project>`).
 - **Migration 0013** remakes the index tables so `jobs` is allowed. The index is a cache: it is
   emptied and refilled by the next pass; the switches and the chat history are untouched.
+
+### Changed in Phase 10 (performance)
+- **Search by meaning uses numpy.** Measured at the 20,000-passage cap, scoring each passage in
+  plain Python took 660–930 ms per question. The vectors are now read once into a matrix, kept in
+  memory until the index changes, and scored with one matrix product: 31 ms per question, about
+  200 ms for the first after a change. numpy was already installed with the voice packages; it is
+  now a direct dependency. The ranking is unchanged (highest similarity first, a tie to the newer
+  passage, the 50 best, none under 0.5), and a test compares it with the plain definition.
+- **The cache never widens what is returned.** The passages found are read again from the
+  database with the sources allowed for this question, so a source switched off is never cited.
+- **Not changed yet:** each indexed note recounts the whole index for the caps, so a full rebuild
+  slows as it grows (about 19 ms per note at the start, 86 ms near the cap; 57 s for 1,000 notes
+  and 20,000 passages). It runs in the background and only on a rebuild, so it is left as it is.
 
 ### Parts
 | Part | What |

@@ -2,12 +2,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import create_engine, inspect, text
+from alembic.script import ScriptDirectory
+from sqlalchemy import MetaData, Table, create_engine, event, inspect, select, text
+from sqlalchemy.exc import IntegrityError
 
-from syrion_runtime.storage.database import alembic_config, upgrade_to_head
+from syrion_runtime.agents.activity import activity
+from syrion_runtime.audit.chain import append_event, verify_chain
+from syrion_runtime.storage.database import alembic_config, head_revision, upgrade_to_head
 from syrion_runtime.storage.models import Base
 
 
@@ -73,4 +78,109 @@ def test_0013_rebuilds_the_index_for_job_finder_and_keeps_the_switches(tmp_path:
             ),
             {"s": "0" * 64},
         )
+    engine.dispose()
+
+
+def _revisions() -> list[str]:
+    script = ScriptDirectory.from_config(alembic_config("sqlite://"))
+    return [r.revision for r in reversed(list(script.walk_revisions()))]
+
+
+def test_every_step_goes_down_and_back_up(tmp_path: Path) -> None:
+    """Each migration can be undone and redone on its own, not only all of them at once."""
+    config = alembic_config(_url(tmp_path))
+    revisions = _revisions()
+    assert revisions[-1] == head_revision()
+    for revision in revisions:
+        command.upgrade(config, revision)
+        command.downgrade(config, "-1")
+        command.upgrade(config, revision)
+
+
+def _dump(url: str) -> dict[str, list[tuple[object, ...]]]:
+    engine = create_engine(url)
+    with engine.connect() as c:
+        names = [n for n in inspect(c).get_table_names() if n != "alembic_version"]
+        out: dict[str, list[tuple[object, ...]]] = {}
+        for n in names:
+            if n.startswith("search_fts"):
+                continue
+            table = Table(n, MetaData(), autoload_with=c)
+            out[n] = [tuple(r) for r in c.execute(select(table).order_by(*table.columns))]
+    engine.dispose()
+    return out
+
+
+def test_data_written_at_0014_survives_the_upgrade_to_head(tmp_path: Path) -> None:
+    """The owner's database after Phase 9 is upgraded in place: every row is kept as it was,
+    the audit log still verifies and still refuses to be changed."""
+    url = _url(tmp_path)
+    config = alembic_config(url)
+    command.upgrade(config, "0014")
+    engine = create_engine(url)
+    with engine.begin() as c:
+        for n, agent in enumerate(["notes", "brief", "owner"]):
+            append_event(c, ts=1_000 + n, type="operation.refused", actor=agent, data={"n": n})
+        c.execute(
+            text("INSERT INTO operations VALUES (:h, :c, 'notes', 'notes.read', 'R1', 10, 610)"),
+            {"h": "a" * 64, "c": b"{}"},
+        )
+        c.execute(
+            text(
+                "INSERT INTO approvals(id, operation_hash, agent_id, status, expires_at, "
+                "updated_at) VALUES (:id, :h, 'notes', 'executed', 610, 40)"
+            ),
+            {"id": "1" * 32, "h": "a" * 64},
+        )
+        c.execute(text("INSERT INTO conversations VALUES (:id, 'Adobo', 5, 6)"), {"id": "2" * 32})
+        c.execute(
+            text(
+                "INSERT INTO chat_messages(conversation_id, seq, role, content, model, status, "
+                "created_at) VALUES (:id, 1, 'user', 'How much vinegar?', NULL, 'complete', 5)"
+            ),
+            {"id": "2" * 32},
+        )
+        c.execute(text("INSERT INTO runtime_meta(key, value) VALUES ('brief.on', 'yes')"))
+    engine.dispose()
+    before = _dump(url)
+    assert sum(1 for rows in before.values() if rows) >= 6  # the case means something
+
+    upgrade_to_head(url)
+
+    assert _dump(url) == before
+    engine = create_engine(url)
+    with engine.connect() as c:
+        result = verify_chain(c)
+        assert result.ok
+        assert result.count == 3
+    for statement in ("UPDATE audit_events SET actor = 'x'", "DELETE FROM audit_events"):
+        with pytest.raises(IntegrityError, match="append-only"), engine.begin() as c:
+            c.execute(text(statement))
+    engine.dispose()
+
+
+def test_the_agents_page_reads_by_index_not_whole_tables(tmp_path: Path) -> None:
+    """Every query the Agents page makes finds its agent's rows by an index (migration 0015):
+    none reads the whole of approvals or audit_events."""
+    url = _url(tmp_path)
+    upgrade_to_head(url)
+    engine = create_engine(url)
+    seen: list[tuple[str, object]] = []
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _keep(_conn: object, _cursor: object, sql: str, params: object, *_: object) -> None:
+        if sql.lstrip().upper().startswith("SELECT"):
+            seen.append((sql, params))
+
+    activity(engine, "notes", 10_000_000)
+    event.remove(engine, "before_cursor_execute", _keep)
+    assert len(seen) >= 4
+    with engine.connect() as c:
+        for sql, params in seen:
+            plan = " | ".join(
+                r[3]
+                for r in c.exec_driver_sql("EXPLAIN QUERY PLAN " + sql, params)  # type: ignore[arg-type]
+            )
+            assert "SCAN approvals" not in plan, plan
+            assert "SCAN audit_events" not in plan, plan
     engine.dispose()
