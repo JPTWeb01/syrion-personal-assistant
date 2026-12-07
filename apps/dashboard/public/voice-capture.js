@@ -1,5 +1,6 @@
 // Copies the microphone's samples to the page in blocks while recording (ADR-0051). It runs only
-// while the owner holds or toggles the mic button; the page stops the microphone when done.
+// while the owner holds or toggles the mic button, or has Hands-free on; the page stops the
+// microphone when done.
 class VoiceCapture extends AudioWorkletProcessor {
   constructor() {
     super();

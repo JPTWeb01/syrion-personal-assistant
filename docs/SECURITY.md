@@ -509,7 +509,9 @@ prepared statements. Output is encoded by context. Uploads (voice, Phase 9) have
 duration limits and are never executed or served back.
 
 Voice (ADR-0051): the runtime sends `Permissions-Policy: microphone=(self)`, so only the
-dashboard's own origin may ask for the microphone, and only on the owner's press. Recordings are
+dashboard's own origin may ask for the microphone, and only on the owner's press (Talk, or
+Hands-free, which keeps it open until turned off and sends only speech that starts with the wake
+word; tools and cloud requests still need their approval cards). Recordings are
 16 kHz mono 16-bit WAV of 0.3–60 s, `audio/wav` only, with the size checked from the header and
 again while the body streams; they are read in memory by the standard library and never written,
 decoded by FFmpeg, logged or stored. The voice routes need the session and the runtime's Origin,

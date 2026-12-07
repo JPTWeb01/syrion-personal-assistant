@@ -9,6 +9,7 @@ import { VoiceDevices } from "@/components/voice-devices";
 import { api, describeError, type VoiceStatus } from "@/lib/runtime";
 import {
   Reader,
+  PAUSES,
   describeVoiceError,
   saveChoices,
   useVoiceChoices,
@@ -32,9 +33,10 @@ const REPLY_OPTIONS: { value: Replies; label: string; help: string }[] = [
 const SAMPLE = "Hello. This is how Syrion sounds when it reads a reply aloud.";
 
 /**
- * Settings -> Voice (ADR-0051). Two choices kept in this browser, like the theme: whether Chat
- * shows the mic button, and whether replies are spoken. Neither needs a passkey: the transcript is
- * always shown for checking before it is sent, and spoken replies only read what is on screen.
+ * Settings -> Voice (ADR-0051). Choices kept in this browser, like the theme: whether Chat shows
+ * the mic buttons, how long Hands-free waits before sending, and whether replies are spoken. None
+ * needs a passkey: a message sent by voice can only get a reply, every action still needs its own
+ * approval, and spoken replies only read what is on screen.
  */
 export function VoiceSettings() {
   const choices = useVoiceChoices();
@@ -76,7 +78,9 @@ export function VoiceSettings() {
       <CardTitle id="voice-heading">Voice</CardTitle>
       <CardDescription>
         Talk to Chat with your microphone and hear replies read aloud. Speech is turned into text on
-        this PC and no recording is kept. You always see the words before anything is sent.
+        this PC and no recording is kept. With Talk you see the words before they are sent; with
+        Hands-free they are sent after you pause, and anything Syrion would do still needs your
+        approval.
       </CardDescription>
 
       {status === null ? (
@@ -124,8 +128,9 @@ export function VoiceSettings() {
         <label htmlFor="voice-mic">
           Talk with the mic
           <span className="block text-muted-foreground">
-            Shows a mic button next to Send in Chat. The browser asks once for permission to use
-            your microphone. Recordings stop after {status?.max_seconds ?? 60} seconds.
+            Shows the Talk and Hands-free buttons next to Send in Chat. The browser asks once for
+            permission to use your microphone. Recordings stop after {status?.max_seconds ?? 60}{" "}
+            seconds.
           </span>
         </label>
       </div>
@@ -146,6 +151,31 @@ export function VoiceSettings() {
           </span>
         </label>
       </div>
+
+      <fieldset className="space-y-2 text-sm">
+        <legend className="font-medium">Hands-free: send after a pause of</legend>
+        <p className="text-muted-foreground">
+          With Hands-free on in Chat, say &quot;Syrion&quot; and then your message. It is sent when
+          you have been quiet this long. A longer pause gives you time to think mid-sentence.
+        </p>
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          {PAUSES.map((seconds) => (
+            <div key={seconds} className="flex items-center gap-2">
+              <input
+                id={`voice-pause-${seconds}`}
+                type="radio"
+                name="voice-pause"
+                className="size-4 shrink-0"
+                checked={choices.pause === seconds}
+                onChange={() => saveChoices({ ...choices, pause: seconds })}
+              />
+              <label htmlFor={`voice-pause-${seconds}`}>
+                {seconds} {seconds === 1 ? "second" : "seconds"}
+              </label>
+            </div>
+          ))}
+        </div>
+      </fieldset>
 
       <fieldset className="space-y-2 text-sm">
         <legend className="font-medium">Spoken replies</legend>

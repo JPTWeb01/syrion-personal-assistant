@@ -22,20 +22,26 @@ import {
 // -- the owner's choices, kept in this browser like the theme (no secrets, no passkey needed) ----
 
 export type Replies = "off" | "button" | "after-voice";
-export type VoiceChoices = { mic: boolean; replies: Replies; orb: boolean };
+/** Hands-free sends this many seconds after the owner stops talking (ADR-0051 amendment). */
+export const PAUSES = [1, 1.5, 2, 3] as const;
+export type Pause = (typeof PAUSES)[number];
+export type VoiceChoices = { mic: boolean; replies: Replies; orb: boolean; pause: Pause };
 
 const MIC_KEY = "syrion-voice-mic";
 const REPLIES_KEY = "syrion-voice-replies";
 const ORB_KEY = "syrion-voice-orb";
+const PAUSE_KEY = "syrion-voice-pause";
 const CHANGED = "syrion-voice-changed";
-export const DEFAULT_CHOICES: VoiceChoices = { mic: true, replies: "button", orb: true };
+export const DEFAULT_CHOICES: VoiceChoices = { mic: true, replies: "button", orb: true, pause: 2 };
 
 export function readChoices(): VoiceChoices {
   const replies = window.localStorage.getItem(REPLIES_KEY);
+  const pause = Number(window.localStorage.getItem(PAUSE_KEY));
   return {
     mic: window.localStorage.getItem(MIC_KEY) !== "off",
     replies: replies === "off" || replies === "after-voice" ? replies : "button",
     orb: window.localStorage.getItem(ORB_KEY) !== "off",
+    pause: PAUSES.find((p) => p === pause) ?? DEFAULT_CHOICES.pause,
   };
 }
 
@@ -46,6 +52,8 @@ export function saveChoices(choices: VoiceChoices) {
   else window.localStorage.setItem(REPLIES_KEY, choices.replies);
   if (choices.orb) window.localStorage.removeItem(ORB_KEY);
   else window.localStorage.setItem(ORB_KEY, "off");
+  if (choices.pause === DEFAULT_CHOICES.pause) window.localStorage.removeItem(PAUSE_KEY);
+  else window.localStorage.setItem(PAUSE_KEY, String(choices.pause));
   window.dispatchEvent(new Event(CHANGED));
 }
 

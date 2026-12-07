@@ -285,7 +285,10 @@ recording indicator, size and duration limits, and nothing through the relay. Vo
 authentication factor; approvals still need the passkey. It runs in the runtime's process, in a
 worker thread, one request at a time. While voice is on, a gold voice orb above the messages
 shows whether Syrion is waiting, listening, thinking or speaking, following the reply's sound
-through a Web Audio analyser in the browser.
+through a Web Audio analyser in the browser. Hands-free (an amendment to ADR-0051) is a second
+choice next to Talk: while it is on, the browser tells speech from silence, sends the first seconds
+of each bit of speech to the same transcribe route to look for "Syrion", and sends the message by
+itself after the owner's pause; tools and cloud requests still need their cards.
 
 ## 11. Technology stack
 
