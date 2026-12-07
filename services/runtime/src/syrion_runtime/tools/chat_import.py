@@ -20,10 +20,18 @@ it is long) in ``05_Archive/AI Chats/ChatGPT`` or ``.../Claude``:
 
 The notes are PRIVATE and stay out of everything until the owner turns the ``chatgpt`` or
 ``claude`` source on (ADR-0029); both start off.
+
+Claude's newer exports come as several ZIPs. Besides ``conversations``, two more are read the same
+way (ADR-0034, 2026-12-07): ``projects/*.json`` become one note per project (its description,
+instructions and documents) in ``.../Claude/Projects``, and ``memories/*.json`` one note of what
+Claude remembers in ``.../Claude/Memories``. Claude's own example project is left out. A memory
+note is named by a hash of its text, so a changed memory adds a new note and an unchanged one is
+left alone.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -47,7 +55,11 @@ from syrion_runtime.tools.vault import (
 )
 
 Provider = Literal["chatgpt", "claude"]
+Kind = Literal["conversations", "projects", "memories"]
 EXPORT_MEMBER = "conversations.json"
+EXTRA_FOLDERS: dict[str, str] = {"projects": "Projects", "memories": "Memories"}  # in .../Claude
+MAX_EXTRA_FILES = 10_000
+NAME_ONLY = "The export has only this project's name: no description, instructions or documents.\n"
 MAX_EXPORT_BYTES = 512 * 1024 * 1024
 MAX_CONVERSATIONS = 50_000
 MAX_MESSAGE_CHARS = 200_000
@@ -59,6 +71,11 @@ _ID = re.compile(r"[^0-9A-Za-z_-]")
 _NAME_BAD = re.compile(r'[<>:"/\\|?*#^\[\]%{}`~$!]')
 _KNOWN_ID = re.compile(r"\(([0-9A-Za-z_-]{8})\)(?: part \d+)?\.md$", re.IGNORECASE)
 _TILDES = re.compile(r"~{3,}")
+_MARKUP = re.compile(r"[\[\]<>]")  # no link, image, embed or HTML tag can form in a heading
+_STEM = re.compile(
+    r"^(?:\d{4}-\d{2}-\d{2}|undated) (.+) \(([0-9A-Za-z_-]{8})\)(?: part \d+)?\.md$",
+    re.IGNORECASE,
+)
 
 
 class ImportRefused(ValueError):  # noqa: N818 - a refusal, like FileRefused
@@ -85,22 +102,47 @@ class Conversation:
     messages: tuple[Message, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class Section:
+    heading: str
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Project:
+    id: str
+    name: str
+    created: datetime | None
+    updated: datetime | None
+    starter: bool  # Claude's own example project
+    sections: tuple[Section, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Memory:
+    id: str  # a hash of the text, so a changed memory is a new note
+    sections: tuple[Section, ...]
+
+
 @dataclass
 class ImportResult:
     provider: Provider
-    conversations: int = 0
+    kind: Kind = "conversations"
+    conversations: int = 0  # items read: conversations, projects or memory files
     written: int = 0  # conversations
     notes: int = 0  # files, counting parts
     already: int = 0
     secret: int = 0
     empty: int = 0
     unreadable: int = 0
+    starter: int = 0
     folder: str = ""
     names: list[str] = field(default_factory=list)  # for a dry run's preview; never audited
 
     def audit_data(self) -> dict[str, Any]:
         return {
             "provider": self.provider,
+            "kind": self.kind,
             "conversations": self.conversations,
             "written": self.written,
             "notes": self.notes,
@@ -108,6 +150,7 @@ class ImportResult:
             "secret": self.secret,
             "empty": self.empty,
             "unreadable": self.unreadable,
+            "starter": self.starter,
         }
 
 
@@ -155,6 +198,49 @@ def read_export(path: str) -> list[Any]:
     if len(items) > MAX_CONVERSATIONS:
         raise ImportRefused("too_many", f"more than {MAX_CONVERSATIONS} conversations")
     return items
+
+
+def _extra_kind(name: str) -> str | None:
+    parts = name.replace("\\", "/").split("/")
+    if len(parts) < 2 or not parts[-1].casefold().endswith(".json"):
+        return None
+    folder = parts[-2].casefold()
+    return folder if folder in EXTRA_FOLDERS else None
+
+
+def read_claude_extra(path: str) -> tuple[Kind, list[Any]]:
+    """The projects or the memories from one of Claude's export ZIPs, each file parsed (or None)."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            found: dict[str, list[zipfile.ZipInfo]] = {}
+            for info in archive.infolist():
+                kind = None if info.is_dir() else _extra_kind(info.filename)
+                if kind is not None:
+                    found.setdefault(kind, []).append(info)
+            if not found:
+                raise ImportRefused(
+                    "no_conversations", f"the ZIP has no {EXPORT_MEMBER}, projects or memories"
+                )
+            if len(found) > 1:
+                raise ImportRefused("not_an_export", "the ZIP has both projects and memories")
+            kind, members = next(iter(found.items()))
+            if len(members) > MAX_EXTRA_FILES:
+                raise ImportRefused("too_many", f"more than {MAX_EXTRA_FILES} files")
+            left = MAX_EXPORT_BYTES
+            items: list[Any] = []
+            for member in sorted(members, key=lambda info: info.filename):
+                with archive.open(member) as stream:
+                    data = stream.read(left + 1)  # a size the header lied about stops here
+                left -= len(data)
+                if left < 0:
+                    raise ImportRefused("too_large", f"the {kind} are larger than 512 MB")
+                try:
+                    items.append(json.loads(data.decode("utf-8-sig")))
+                except (UnicodeDecodeError, ValueError, RecursionError):
+                    items.append(None)
+    except (OSError, zipfile.BadZipFile, RuntimeError) as error:
+        raise ImportRefused("unreadable", type(error).__name__) from None
+    return ("projects" if kind == "projects" else "memories"), items
 
 
 def detect(items: list[Any]) -> Provider:
@@ -304,6 +390,66 @@ def parse_claude(item: object) -> Conversation | None:
     )
 
 
+def _section(heading: str, value: object) -> Section | None:
+    text = _text(value)
+    return Section(heading, text) if text else None
+
+
+def parse_project(item: object) -> Project | None:
+    if not isinstance(item, dict) or not isinstance(item.get("docs", []), list):
+        return None
+    sections = [
+        _section("Description", item.get("description")),
+        _section("Instructions", item.get("prompt_template")),
+    ]
+    for doc in item.get("docs", []):
+        if isinstance(doc, dict):
+            name = clean_text(doc.get("filename"), 200) or "Untitled"
+            sections.append(_section(f"Document: {name}", doc.get("content")))
+    return Project(
+        _id(item.get("uuid")),
+        clean_text(item.get("name"), 300),
+        _time(item.get("created_at")),
+        _time(item.get("updated_at")),
+        item.get("is_starter_project") is True,
+        tuple(s for s in sections if s is not None),
+    )
+
+
+def _project_label(project_id: str, names: dict[str, str]) -> str:
+    return names.get(_id(project_id)[:8].casefold()) or f"project {_id(project_id)[:8]}"
+
+
+_PROJECT_PATH = re.compile(r"^/?projects/([0-9A-Za-z_-]+)(/.*)?$")
+
+
+def parse_memory(item: object, names: dict[str, str] | None = None) -> Memory | None:
+    """What Claude remembers: from all chats, for each project, and its memory files.
+
+    ``names`` maps a project's eight-character id to its name, from the projects already imported.
+    """
+    if not isinstance(item, dict):
+        return None
+    names = names or {}
+    sections = [_section("What Claude remembers from your chats", item.get("conversations_memory"))]
+    projects = item.get("project_memories")
+    for project_id, text in projects.items() if isinstance(projects, dict) else ():
+        sections.append(_section(f"Project memory: {_project_label(project_id, names)}", text))
+    files = item.get("memory_files")
+    for file in files if isinstance(files, list) else ():
+        if not isinstance(file, dict):
+            continue
+        path = clean_text(file.get("path"), 300) or "untitled"
+        if (match := _PROJECT_PATH.match(path)) is not None:
+            path = f"projects/{_project_label(match[1], names)}{match[2] or ''}"
+        sections.append(_section(f"Memory file: {path}", file.get("content")))
+    kept = tuple(s for s in sections if s is not None)
+    digest = hashlib.sha256(
+        json.dumps([[s.heading, s.text] for s in kept], ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    return Memory(digest[:8], kept)
+
+
 def conversations(items: list[Any], provider: Provider) -> Iterator[Conversation | None]:
     parse = parse_chatgpt if provider == "chatgpt" else parse_claude
     for item in items:
@@ -321,16 +467,24 @@ def _stamp(when: datetime | None) -> str:
     return when.strftime("%Y-%m-%d %H:%M UTC") if when else "no time"
 
 
+def _heading(text: str) -> str:
+    """One line of heading text in which no Markdown link, image, embed or tag can form."""
+    return " ".join(_MARKUP.sub(" ", text).split()).lstrip("#").strip()
+
+
 def note_title(conversation: Conversation) -> str:
-    title = " ".join(conversation.title.split()).lstrip("#").strip()
-    return title or "Untitled"
+    return _heading(conversation.title) or "Untitled"
+
+
+def _stem(when: datetime | None, title: str, short_id: str) -> str:
+    """``2026-11-03 Title words (abcd1234)``: safe on Windows, Android and in Obsidian links."""
+    name = _NAME_BAD.sub(" ", title)
+    name = " ".join(name.split())[:TITLE_CHARS].strip(" .") or "Untitled"
+    return f"{_day(when)} {name} ({short_id[:8]})"
 
 
 def file_stem(conversation: Conversation) -> str:
-    """``2026-11-03 Title words (abcd1234)``: safe on Windows, Android and in Obsidian links."""
-    name = _NAME_BAD.sub(" ", note_title(conversation))
-    name = " ".join(name.split())[:TITLE_CHARS].strip(" .") or "Untitled"
-    return f"{_day(conversation.created)} {name} ({conversation.id[:8]})"
+    return _stem(conversation.created, note_title(conversation), conversation.id)
 
 
 def _fence(text: str) -> str:
@@ -344,11 +498,13 @@ def _message_block(conversation: Conversation, message: Message) -> str:
     return f"## {speaker} · {_stamp(message.created)}\n\n{fence}text\n{message.text}\n{fence}\n"
 
 
-def render(conversation: Conversation, imported: datetime) -> list[str]:
-    """The note's text, or several parts each under PART_BYTES."""
-    title = note_title(conversation)
-    provider = SPEAKERS[conversation.provider]
-    blocks = [_message_block(conversation, m) for m in conversation.messages]
+def _section_block(section: Section) -> str:
+    fence = _fence(section.text)
+    return f"## {_heading(section.heading) or 'Untitled'}\n\n{fence}text\n{section.text}\n{fence}\n"
+
+
+def _assemble(front: list[str], title: str, intro: str, blocks: list[str]) -> list[str]:
+    """Frontmatter, title and intro over the blocks, split into parts each under PART_BYTES."""
     parts: list[list[str]] = [[]]
     size = 0
     for block in blocks:
@@ -361,21 +517,65 @@ def render(conversation: Conversation, imported: datetime) -> list[str]:
     out: list[str] = []
     for number, part in enumerate(parts, start=1):
         label = f" (part {number} of {len(parts)})" if len(parts) > 1 else ""
-        head = (
-            "---\n"
-            "classification: private\n"
-            f"source: {conversation.provider}\n"
-            f"conversation: {conversation.id}\n"
-            f"created: {_day(conversation.created)}\n"
-            f"updated: {_day(conversation.updated)}\n"
-            f"imported: {imported.strftime('%Y-%m-%d')}\n"
-            "---\n"
-            f"# {title}{label}\n\n"
-            f"Imported from {provider} on {imported.strftime('%Y-%m-%d')}. Each message is kept as "
-            "plain text: links and images in it are never opened.\n\n"
-        )
-        out.append(head + "\n".join(part))
+        head = "---\n" + "".join(f"{line}\n" for line in front) + "---\n"
+        out.append(f"{head}# {title}{label}\n\n{intro}\n\n" + "\n".join(part))
     return out
+
+
+def render(conversation: Conversation, imported: datetime) -> list[str]:
+    """The note's text, or several parts each under PART_BYTES."""
+    day = imported.strftime("%Y-%m-%d")
+    return _assemble(
+        [
+            "classification: private",
+            f"source: {conversation.provider}",
+            f"conversation: {conversation.id}",
+            f"created: {_day(conversation.created)}",
+            f"updated: {_day(conversation.updated)}",
+            f"imported: {day}",
+        ],
+        note_title(conversation),
+        f"Imported from {SPEAKERS[conversation.provider]} on {day}. Each message is kept as "
+        "plain text: links and images in it are never opened.",
+        [_message_block(conversation, m) for m in conversation.messages],
+    )
+
+
+def render_project(project: Project, imported: datetime) -> list[str]:
+    day = imported.strftime("%Y-%m-%d")
+    return _assemble(
+        [
+            "classification: private",
+            "source: claude",
+            f"project: {project.id}",
+            f"created: {_day(project.created)}",
+            f"updated: {_day(project.updated)}",
+            f"imported: {day}",
+        ],
+        _heading(project.name) or "Untitled",
+        f"A Claude project, imported on {day}: its description, instructions and documents, "
+        "kept as plain text. Links and images in it are never opened.",
+        [_section_block(s) for s in project.sections] or [NAME_ONLY],
+    )
+
+
+def render_memory(memory: Memory, imported: datetime) -> list[str]:
+    day = imported.strftime("%Y-%m-%d")
+    return _assemble(
+        ["classification: private", "source: claude", f"memory: {memory.id}", f"imported: {day}"],
+        f"What Claude remembered on {day}",
+        f"Claude's memory, imported on {day}, kept as plain text. Links and images in it are "
+        "never opened.",
+        [_section_block(s) for s in memory.sections],
+    )
+
+
+def memory_stem(memory: Memory, imported: datetime) -> str:
+    return _stem(imported, "Claude memory", memory.id)
+
+
+def project_stem(project: Project) -> str:
+    return _stem(project.created, _heading(project.name) or "Untitled", project.id)
 
 
 def _known_ids(folder: str) -> set[str]:
@@ -391,13 +591,29 @@ def _known_ids(folder: str) -> set[str]:
     return known
 
 
-def target_folder(vaults: VaultStore, policy: PathPolicy, provider: Provider) -> tuple[Vault, str]:
-    """``<vault>/05_Archive/AI Chats/<Provider>``, checked like a note write."""
+def _project_names(folder: str) -> dict[str, str]:
+    """Each imported project's eight-character id and name, from the notes' file names."""
+    try:
+        entries, _ = fs.list_directory(folder, 1_000_000)
+    except FileRefused:
+        return {}
+    names: dict[str, str] = {}
+    for entry in entries:
+        match = _STEM.match(entry.name)
+        if match and entry.kind == "file":
+            names[match[2].casefold()] = match[1]
+    return names
+
+
+def target_folder(
+    vaults: VaultStore, policy: PathPolicy, provider: Provider, below: str | None = None
+) -> tuple[Vault, str]:
+    """``<vault>/05_Archive/AI Chats/<Provider>[/<below>]``, checked like a note write."""
     vault = vaults.get()
     if vault is None:
         raise ImportRefused("no_vault", "run `syrion vault set PATH` first")
     path = vault.path
-    for name in (*CHATS_FOLDER, ARCHIVE_SOURCES[provider]):
+    for name in (*CHATS_FOLDER, ARCHIVE_SOURCES[provider], *((below,) if below else ())):
         path = vaults.flavour.join(path, name)
     names = vaults.relative(vault, path) or ()
     if any(hidden_name(n) or restricted_name(n) for n in names):
@@ -460,29 +676,95 @@ def import_chats(
         if find_secret(texts) is not None:
             result.secret += 1
             continue
-        stem = file_stem(conversation)
-        names = (
-            [f"{stem}.md"]
-            if len(texts) == 1
-            else [f"{stem} part {k}.md" for k in range(1, len(texts) + 1)]
-        )
         known.add(conversation.id[:8].casefold())
-        if dry_run:
-            result.written += 1
-            result.notes += len(texts)
-            if len(result.names) < 10:
-                result.names.extend(names[:1])
-            continue
-        if not made:
-            _make_folders(vaults, vault, folder)
-            made = True
-        wrote = _write_all(vaults, folder, names, texts)
-        if wrote:
-            result.written += 1
-            result.notes += wrote
-        else:
-            result.already += 1
+        made = _place(result, vaults, vault, file_stem(conversation), texts, dry_run, made)
     return result
+
+
+def import_claude_extra(
+    kind: Kind,
+    items: list[Any],
+    vaults: VaultStore,
+    policy: PathPolicy,
+    *,
+    dry_run: bool = False,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> ImportResult:
+    """Claude's projects or memories, one note each, in ``.../Claude/Projects`` or ``/Memories``."""
+    if kind == "conversations":
+        raise ImportRefused("not_an_export", "conversations go through import_chats")
+    vault, folder = target_folder(vaults, policy, "claude", EXTRA_FOLDERS[kind])
+    result = ImportResult("claude", kind, folder=folder)
+    known = _known_ids(folder) if os.path.isdir(folder) else set()
+    names: dict[str, str] = {}
+    if kind == "memories":
+        _, projects = target_folder(vaults, policy, "claude", EXTRA_FOLDERS["projects"])
+        names = _project_names(projects) if os.path.isdir(projects) else {}
+    made = False
+    imported = clock()
+    for item in items:
+        result.conversations += 1
+        if kind == "projects":
+            project = parse_project(item)
+            if project is None or len(project.id) < 8:
+                result.unreadable += 1
+                continue
+            if project.starter:
+                result.starter += 1
+                continue
+            short, sections = project.id[:8], project.sections
+            texts, stem = render_project(project, imported), project_stem(project)
+        else:
+            memory = parse_memory(item, names)
+            if memory is None:
+                result.unreadable += 1
+                continue
+            short, sections = memory.id, memory.sections
+            texts, stem = render_memory(memory, imported), memory_stem(memory, imported)
+        if short.casefold() in known:
+            result.already += 1
+            continue
+        if kind == "memories" and not sections:  # a project with only a name still names it
+            result.empty += 1
+            continue
+        if find_secret(texts) is not None:
+            result.secret += 1
+            continue
+        known.add(short.casefold())
+        made = _place(result, vaults, vault, stem, texts, dry_run, made)
+    return result
+
+
+def _place(
+    result: ImportResult,
+    vaults: VaultStore,
+    vault: Vault,
+    stem: str,
+    texts: list[str],
+    dry_run: bool,
+    made: bool,
+) -> bool:
+    """Count or write one item's notes into ``result.folder``; returns whether it exists now."""
+    names = (
+        [f"{stem}.md"]
+        if len(texts) == 1
+        else [f"{stem} part {k}.md" for k in range(1, len(texts) + 1)]
+    )
+    if dry_run:
+        result.written += 1
+        result.notes += len(texts)
+        if len(result.names) < 10:
+            result.names.extend(names[:1])
+        return made
+    if not made:
+        _make_folders(vaults, vault, result.folder)
+    wrote = _write_all(vaults, result.folder, names, texts)
+    if wrote:
+        result.written += 1
+        result.notes += wrote
+    else:
+        result.already += 1
+    return True
 
 
 def _write_all(vaults: VaultStore, folder: str, names: Iterable[str], texts: list[str]) -> int:

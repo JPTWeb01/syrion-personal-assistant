@@ -77,7 +77,14 @@ from syrion_runtime.sources import SourceError, Sources
 from syrion_runtime.storage import backup as backups
 from syrion_runtime.storage.backup import BackupError, BackupService, protected_dirs
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
-from syrion_runtime.tools.chat_import import SPEAKERS, ImportRefused, read_export
+from syrion_runtime.tools.chat_import import (
+    SPEAKERS,
+    ImportRefused,
+    Kind,
+    import_claude_extra,
+    read_claude_extra,
+    read_export,
+)
 from syrion_runtime.tools.chat_import import import_chats as import_chats_into
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger, Limits, money
 from syrion_runtime.tools.job_finder import JobFinderStore, JobRefused
@@ -422,8 +429,14 @@ def notes_restore(settings: Settings, backup_id: str) -> int:
 
 def import_chats(settings: Settings, path: str, *, dry_run: bool) -> int:
     """At the PC only, like `vault set` (ADR-0034). Nothing is overwritten."""
+    kind: Kind = "conversations"
     try:
-        items = read_export(path)
+        try:
+            items = read_export(path)
+        except ImportRefused as error:
+            if error.code != "no_conversations":
+                raise
+            kind, items = read_claude_extra(path)  # Claude's projects or memories ZIP
     except ImportRefused as error:
         print(f"Not imported ({error.code}): {error.detail}", file=sys.stderr)
         return EXIT_BROKEN
@@ -432,13 +445,16 @@ def import_chats(settings: Settings, path: str, *, dry_run: bool) -> int:
         vaults = VaultStore(engine, roots)
         policy = PathPolicy(roots.views, protected=roots.protected)
         try:
-            result = import_chats_into(
-                items,
-                vaults,
-                policy,
-                dry_run=dry_run,
-                on_progress=lambda n: print(f"  {n} conversations read…"),
-            )
+            if kind == "conversations":
+                result = import_chats_into(
+                    items,
+                    vaults,
+                    policy,
+                    dry_run=dry_run,
+                    on_progress=lambda n: print(f"  {n} conversations read…"),
+                )
+            else:
+                result = import_claude_extra(kind, items, vaults, policy, dry_run=dry_run)
         except (ImportRefused, FileRefused) as error:
             print(f"Not imported ({error.code}): {error.detail}", file=sys.stderr)
             return EXIT_BROKEN
@@ -453,7 +469,12 @@ def import_chats(settings: Settings, path: str, *, dry_run: bool) -> int:
                 )
         on = Sources(engine).enabled(result.provider)
     label = SPEAKERS[result.provider]
-    print(f"{label} export: {result.conversations} conversations")
+    found = {
+        "conversations": f"{label} export: {result.conversations} conversations",
+        "projects": f"{label} projects export: {result.conversations} projects",
+        "memories": f"{label} memory export: {result.conversations} memory files",
+    }
+    print(found[result.kind])
     verb = "Would write" if dry_run else "Wrote"
     print(f"  {verb} {result.written} ({result.notes} notes) into")
     print(f"    {result.folder}")
@@ -461,8 +482,11 @@ def import_chats(settings: Settings, path: str, *, dry_run: bool) -> int:
         print(f"  {result.already} already imported, left alone")
     if result.secret:
         print(f"  {result.secret} left out: they contain something that looks like a key or token")
+    if result.starter:
+        print(f"  {result.starter} left out: Claude's own example project")
     if result.empty:
-        print(f"  {result.empty} left out: no text messages")
+        nothing = "no text messages" if result.kind == "conversations" else "empty"
+        print(f"  {result.empty} left out: {nothing}")
     if result.unreadable:
         print(f"  {result.unreadable} left out: not readable")
     if dry_run:
@@ -472,7 +496,7 @@ def import_chats(settings: Settings, path: str, *, dry_run: bool) -> int:
         return EXIT_OK
     if not on:
         print(f"The {label} chats source is off, so Syrion doesn't use these notes yet.")
-        print(f"Turn it on in Settings → Sources, or run `syrion sources on {result.provider}`.")
+        print(f"Turn it on in Settings > Sources, or run `syrion sources on {result.provider}`.")
     return EXIT_OK
 
 
@@ -1462,7 +1486,9 @@ def build_parser() -> argparse.ArgumentParser:
     imports = commands.add_parser("import", help="bring outside data into the vault")
     import_commands = imports.add_subparsers(dest="import_command", required=True)
     import_chats_command = import_commands.add_parser(
-        "chats", help=r"a ChatGPT or Claude export ZIP into 05_Archive\AI Chats (never overwrites)"
+        "chats",
+        help=r"a ChatGPT or Claude export ZIP (or Claude's projects or memories ZIP) into "
+        r"05_Archive\AI Chats (never overwrites)",
     )
     import_chats_command.add_argument("path", help="the export ZIP, or its conversations.json")
     import_chats_command.add_argument(

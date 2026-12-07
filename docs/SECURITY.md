@@ -566,7 +566,10 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   tilde run in it, so Obsidian renders nothing (no remote images, embeds or links). A conversation
   the secret scan flags is not written at all, existing notes are never overwritten, and
   `chats.imported` records counts only. The `chatgpt` and `claude` sources start off; while off,
-  their archive folders are hidden from the note tools, the index and retrieval.
+  their archive folders are hidden from the note tools, the index and retrieval. Claude's projects
+  and memories ZIPs (ADR-0034 amendment) are read the same way into `...\Claude\Projects` and
+  `...\Claude\Memories`, under the same switch; headings taken from any export have `[ ] < >`
+  replaced, so no link, image or tag forms outside the fenced text.
 - Refreshing a project note (ADR-0035) reads only committed files at `HEAD` through git (README,
   roadmap, the last 20 commit subjects), never the working folder, with every git transport,
   hook and filter off. The `repo:` value must name a real folder inside the projects folder the
