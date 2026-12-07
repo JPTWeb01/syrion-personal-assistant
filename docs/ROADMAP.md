@@ -307,6 +307,8 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
   microphone test; a device that isn't connected falls back to the Windows default
 - [x] The LJ voice (public domain) with a calmer speaking style, and a gold voice orb in Chat that
   listens, thinks and speaks with it (switchable in Settings → Voice)
+- [x] Hands-free next to Talk: say "Syrion", then the message, sent after a pause chosen in
+  Settings → Voice (2 s by default), with an 8 s follow-up after each reply; tools still need cards
 
 **Exit:** T-22 controls are tested; no raw audio is kept after processing.
 

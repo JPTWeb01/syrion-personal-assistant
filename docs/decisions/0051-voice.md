@@ -98,3 +98,31 @@ text on the processor. The owner wants both speaking and listening, each switcha
   `onnx` dependency and a changed SHA-256), so they were left out. The orb is drawn on a canvas
   with no network use, is labelled for screen readers by state, stays still under reduced motion,
   and can be switched off in Settings → Voice ("Voice orb in Chat", kept in this browser).
+
+## Amendment (2026-12-07): Hands-free, with the wake word "Syrion"
+The owner asked to talk to Syrion like a smart speaker, keeping Talk and Send as they are.
+- **What it does.** A **Hands-free** button next to Talk in Chat. While it is on, saying "Syrion"
+  and then a message sends the message once the owner has been quiet for the pause chosen in
+  Settings → Voice (1, 1.5, 2 or 3 s; 2 s by default, kept in this browser). "Syrion" alone plays
+  a short chime and listens for 8 s. After a reply (and its reading aloud), a follow-up needs no
+  wake word for 8 s. Replies to Hands-free are read aloud unless spoken replies are off. Talk is
+  unchanged: its words still go into the box to check, and it waits while Hands-free is on.
+- **Why sending by itself is acceptable here.** A sent message can only get a reply. Every tool
+  use (R0–R2) and every cloud request still needs its own approval card and the passkey, exactly
+  as for typed text; nothing about the router, agents, gateway or cards changes. If the message
+  box already holds text, nothing is sent: the words are added to the box with a notice.
+  A message that can't go to the chosen model (an attachment, or a training cloud model) is put in
+  the box rather than lost.
+- **The microphone.** It is open only while Hands-free is on, on the Chat page of this PC's
+  dashboard, and closed when the owner turns it off or leaves the page. A status line under the
+  button always says what it is doing. The browser tells speech from silence by loudness (an
+  adaptive noise floor; a steady sound longer than 20 s counts as noise). Only speech goes to the
+  runtime: the first 3 s of each bit, to look for the wake word, and the whole message once it
+  was heard. Nothing else leaves the page, and the runtime still keeps no audio and logs no words.
+  It does not listen while Syrion replies, speaks or waits for an approval.
+- **The wake word.** It is found in the existing `base.en` transcript, at the start only, by a
+  phonetic pattern (Whisper writes "Syrion" as "Syrian", "Siri", "Si Rionne" and similar; giving
+  Whisper the word as a prompt or hotword made it drop the word, so that was not used). The owner
+  accepted that "Siri" or "Syrian" at the start of a sentence can wake it. openWakeWord's models
+  (CC BY-NC-SA) and Porcupine (needs an account key) were rejected for their licences. No runtime
+  change and no new dependency.

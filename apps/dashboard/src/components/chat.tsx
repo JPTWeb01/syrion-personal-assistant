@@ -22,6 +22,7 @@ import {
 } from "react";
 
 import { ApprovalDetails, Countdown, useNow } from "@/components/approvals";
+import { HandsFreeButton } from "@/components/chat-hands-free";
 import { MicButton, ReadAloudButton, useSpeech, type MicState } from "@/components/chat-voice";
 import { usePasskeyReady } from "@/components/passkey-forms";
 import { VoiceDevices } from "@/components/voice-devices";
@@ -54,6 +55,7 @@ import {
 } from "@/lib/attachment";
 import { useMode } from "@/lib/mode";
 import { cn } from "@/lib/utils";
+import type { HandsFreeState } from "@/lib/hands-free";
 import { useVoiceChoices } from "@/lib/voice";
 
 type Model = SystemStatus["models"][number];
@@ -690,6 +692,12 @@ export function Chat() {
   const draftByVoice = useRef(false);
   const sentByVoice = useRef(false);
   const speakWhenDone = useRef<string | null>(null);
+  // Hands-free (ADR-0051 amendment): its state while on, and whether the reply in progress
+  // answers a message it sent (read aloud, then a follow-up needs no wake word).
+  const [handsFree, setHandsFree] = useState<HandsFreeState | null>(null);
+  const [followUp, setFollowUp] = useState(0);
+  const handsFreeTurn = useRef(false);
+  const draftRef = useRef("");
   const textarea = useRef<HTMLTextAreaElement | null>(null);
 
   // What another page attached (ADR-0032) is read once, on the client: the page is only opened
@@ -736,15 +744,20 @@ export function Chat() {
   const orbState: OrbState =
     speech.speaking !== null
       ? "speaking"
-      : mic === "starting" || mic === "recording"
+      : mic === "starting" || mic === "recording" || handsFree === "listening"
         ? "listening"
-        : mic === "transcribing" || replying
+        : mic === "transcribing" || handsFree === "transcribing" || replying
           ? "thinking"
           : "idle";
   const autoSpeakRef = useRef(autoSpeak);
+  const canSpeakRef = useRef(canSpeak);
   useEffect(() => {
     autoSpeakRef.current = autoSpeak;
-  }, [autoSpeak]);
+    canSpeakRef.current = canSpeak;
+  }, [autoSpeak, canSpeak]);
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   const onFrame = useCallback(
     (frame: ServerFrame) => {
@@ -767,6 +780,7 @@ export function Chat() {
             setOffer(long ? [long] : []);
             return;
           }
+          handsFreeTurn.current = false;
           setNotice(refusal(frame.code, frame.detail));
           setOffer(
             ESCALATE.has(frame.code)
@@ -817,10 +831,18 @@ export function Chat() {
             ),
           );
           setReplying(false);
-          // "Speak after I use voice": a reply to a spoken message is read aloud by itself.
-          if (frame.status === "complete" && sentByVoice.current && autoSpeakRef.current)
+          // "Speak after I use voice": a reply to a spoken message is read aloud by itself, and
+          // so is every reply to Hands-free unless spoken replies are off.
+          if (
+            frame.status === "complete" &&
+            ((sentByVoice.current && autoSpeakRef.current) ||
+              (handsFreeTurn.current && canSpeakRef.current))
+          )
             speakWhenDone.current = `s${frame.seq}`;
           sentByVoice.current = false;
+          // After a Hands-free reply (and its reading), a follow-up needs no wake word.
+          if (handsFreeTurn.current) setFollowUp((n) => n + 1);
+          handsFreeTurn.current = false;
           if (frame.status === "error") setNotice(refusal(frame.error_code ?? "", frame.detail));
           loadHistory();
           return;
@@ -906,11 +928,16 @@ export function Chat() {
   const needsPublic =
     isCloud && chosen?.free_tier_trains === true && (!isPublic || attachment !== null);
 
-  const send = async (event?: FormEvent, to: string = model) => {
+  /** `spoken` is a message from Hands-free, sent without going through the box. */
+  const send = async (event?: FormEvent, to: string = model, spoken?: string) => {
     event?.preventDefault();
-    const content = draft.trim();
+    const text = spoken ?? draft;
+    const content = text.trim();
     if (!content || replying) return;
     const target = models?.find((m) => m.name === to);
+    // A spoken message that can't be sent is put in the box, so it isn't lost.
+    if (spoken && target?.cloud && target.free_tier_trains && (attachment || !isPublic))
+      setDraft(spoken);
     if (target?.cloud && target.free_tier_trains && attachment) {
       setNotice(
         `${target.provider} never gets attachments. Remove the attachment, or choose another model.`,
@@ -925,7 +952,7 @@ export function Chat() {
     }
     const frame = {
       type: "send",
-      content: draft,
+      content: text,
       model: to || null,
       conversation_id: conversationId,
       // Anything attached is PRIVATE; the runtime enforces it too.
@@ -938,16 +965,18 @@ export function Chat() {
     const sent =
       attachment && remote ? fitAttachment(frame, attachment, REMOTE_FRAME_BYTES) : attachment;
     if (attachment && !sent) {
+      if (spoken) setDraft(spoken);
       setNotice("Your message leaves no room for the attachment. Shorten the message.");
       return;
     }
     setNotice(null);
     setOffer([]);
     speech.stop();
-    sentByVoice.current = draftByVoice.current;
+    sentByVoice.current = spoken !== undefined || draftByVoice.current;
+    handsFreeTurn.current = spoken !== undefined;
     draftByVoice.current = false;
     sentModel.current = to;
-    pending.current = draft;
+    pending.current = text;
     pendingAttachment.current = attachment;
     setDraft("");
     setAttachment(null);
@@ -957,7 +986,7 @@ export function Chat() {
       {
         key: "pending-user",
         role: "user",
-        content: draft,
+        content: text,
         attachment: sent,
         tool_calls: [],
         model: null,
@@ -981,6 +1010,27 @@ export function Chat() {
       );
     }
   };
+
+  const sendRef = useRef(send);
+  useEffect(() => {
+    sendRef.current = send;
+  });
+
+  // A Hands-free message is sent as it was heard (anything Syrion would do still needs its card).
+  // If something is typed in the box, nothing is sent by itself: the words join the box instead.
+  const sendSpoken = useCallback(
+    (text: string) => {
+      if (draftRef.current.trim() || replyingRef.current) {
+        addTranscript(text);
+        setNotice(
+          "You had something in the message box, so nothing was sent. Check it, then press Send.",
+        );
+        return;
+      }
+      void sendRef.current(undefined, undefined, text);
+    },
+    [addTranscript],
+  );
 
   const stop = () => socket.current?.send(JSON.stringify({ type: "stop" }));
 
@@ -1227,11 +1277,22 @@ export function Chat() {
           {canListen && (
             <MicButton
               maxSeconds={voice?.max_seconds ?? 60}
-              disabled={card !== null}
+              disabled={card !== null || handsFree !== null}
               onStart={speech.stop}
               onText={addTranscript}
               onNotice={setNotice}
               onState={setMic}
+            />
+          )}
+          {canListen && (
+            <HandsFreeButton
+              pauseSeconds={voiceChoices.pause}
+              paused={replying || card !== null || speech.speaking !== null || mic !== "idle"}
+              followUp={followUp}
+              disabled={card !== null || mic !== "idle"}
+              onMessage={sendSpoken}
+              onNotice={setNotice}
+              onState={setHandsFree}
             />
           )}
           {(canListen || canSpeak) && (
