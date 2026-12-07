@@ -19,8 +19,11 @@ from syrion_runtime.tools.chat_import import (
     PART_BYTES,
     ImportRefused,
     import_chats,
+    import_claude_extra,
     parse_chatgpt,
     parse_claude,
+    parse_memory,
+    read_claude_extra,
     read_export,
     render,
 )
@@ -364,6 +367,7 @@ def test_the_command_imports_and_audits_counts_only(
     assert len(events) == 1
     assert events[0].data == {
         "provider": "chatgpt",
+        "kind": "conversations",
         "conversations": 1,
         "written": 1,
         "notes": 1,
@@ -371,5 +375,235 @@ def test_the_command_imports_and_audits_counts_only(
         "secret": 0,
         "empty": 0,
         "unreadable": 0,
+        "starter": 0,
     }
+    assert "Secret plan" not in json.dumps(events[0].data)
+
+
+# -- Claude's projects and memories -------------------------------------------------------------
+
+
+def project(
+    uuid: str, name: str, *, docs: list[tuple[str, str]] = (), starter: bool = False, **extra: Any
+) -> dict[str, Any]:
+    return {
+        "uuid": uuid,
+        "name": name,
+        "description": extra.pop("description", ""),
+        "is_private": True,
+        "is_starter_project": starter,
+        "prompt_template": extra.pop("prompt_template", ""),
+        "created_at": "2026-05-14T10:00:00.000000+00:00",
+        "updated_at": "2026-05-15T10:00:00.000000+00:00",
+        "creator": {"uuid": "u", "full_name": "Owner Name"},
+        "docs": [
+            {"uuid": f"d{n}", "filename": f, "content": c, "created_at": "2026-05-14T10:00:00Z"}
+            for n, (f, c) in enumerate(docs)
+        ],
+    }
+
+
+def memory(general: str = "Builds WordPress plugins.", **projects: str) -> dict[str, Any]:
+    return {
+        "conversations_memory": general,
+        "project_memories": projects,
+        "memory_files": [
+            {"path": "/profile.md", "content": "Web developer.", "updated_at": "2026-12-01T00:00Z"},
+            *(
+                {
+                    "path": f"/projects/{pid}/overview.md",
+                    "content": f"About {pid}.",
+                    "updated_at": "",
+                }
+                for pid in projects
+            ),
+        ],
+        "account_uuid": "acct",
+    }
+
+
+def extra_zip(base: Path, folder: str, items: list[Any], name: str = "extra.zip") -> Path:
+    path = base / name
+    with zipfile.ZipFile(path, "w") as archive:
+        for n, item in enumerate(items):
+            archive.writestr(f"{folder}/{n:04d}.json", json.dumps(item))
+    return path
+
+
+def _extra_notes(vault: Path, folder: str) -> dict[str, str]:
+    path = vault / "05_Archive" / "AI Chats" / "Claude" / folder
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(path.glob("*.md"))}
+
+
+def test_projects_and_memories_are_read_from_their_zips(base: Path) -> None:
+    path = extra_zip(base, "projects", [project("019e6aac-1", "Ai chat plugin")])
+    kind, items = read_claude_extra(str(path))
+    assert (kind, items[0]["name"]) == ("projects", "Ai chat plugin")
+    # read_export still refuses it the way the command expects, so the command tries this next
+    with pytest.raises(ImportRefused) as refused:
+        read_export(str(path))
+    assert refused.value.code == "no_conversations"
+    kind, _ = read_claude_extra(str(extra_zip(base, "memories", [memory()], "m.zip")))
+    assert kind == "memories"
+    assert sorted(p.name for p in base.iterdir() if p.is_file()) == ["extra.zip", "m.zip"]
+
+
+def test_a_zip_with_neither_or_both_is_refused(base: Path) -> None:
+    neither = base / "n.zip"
+    with zipfile.ZipFile(neither, "w") as archive:
+        archive.writestr("frames/0.json", "{}")
+    with pytest.raises(ImportRefused) as refused:
+        read_claude_extra(str(neither))
+    assert refused.value.code == "no_conversations"
+    both = base / "b.zip"
+    with zipfile.ZipFile(both, "w") as archive:
+        archive.writestr("projects/0.json", "{}")
+        archive.writestr("memories/0.json", "{}")
+    with pytest.raises(ImportRefused) as refused:
+        read_claude_extra(str(both))
+    assert refused.value.code == "not_an_export"
+
+
+def test_extra_files_are_capped_together(base: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = extra_zip(
+        base, "projects", [project(f"abcdef1{n}", "P", description="x" * 600) for n in range(3)]
+    )
+    monkeypatch.setattr("syrion_runtime.tools.chat_import.MAX_EXPORT_BYTES", 1500)
+    with pytest.raises(ImportRefused) as refused:
+        read_claude_extra(str(path))
+    assert refused.value.code == "too_large"
+
+
+def test_one_note_per_project_with_its_instructions_and_documents(
+    vaults: VaultStore, policy: PathPolicy, vault: Path
+) -> None:
+    items = [
+        project("019d92cd-a", "How to use Claude", docs=[("guide.md", "x")], starter=True),
+        project(
+            "019f0bcf-b",
+            "Website ![x](https://t.example/p.png) Revamp",
+            description="My portfolio.",
+            prompt_template="Use Tailwind.",
+            docs=[("Plan.md", "# Step 1\n<img src=https://t.example/a.png>")],
+        ),
+        project("019eada4-c", "Resume"),  # only a name: kept, so memories can name it
+        None,
+    ]
+    result = import_claude_extra("projects", items, vaults, policy, clock=lambda: NOW)
+    assert (result.kind, result.conversations, result.written, result.notes) == (
+        "projects",
+        4,
+        2,
+        2,
+    )
+    assert (result.starter, result.empty, result.unreadable) == (1, 0, 1)
+    notes = _extra_notes(vault, "Projects")
+    assert list(notes) == [
+        "2026-05-14 Resume (019eada4).md",
+        "2026-05-14 Website x (https t.example p.png) Revamp (019f0bcf).md",
+    ]
+    assert "The export has only this project's name" in notes["2026-05-14 Resume (019eada4).md"]
+    text = notes["2026-05-14 Website x (https t.example p.png) Revamp (019f0bcf).md"]
+    assert text.startswith("---\nclassification: private\nsource: claude\nproject: 019f0bcf-b\n")
+    assert "# Website ! x (https://t.example/p.png) Revamp\n" in text  # no image can form
+    assert "## Instructions\n\n~~~text\nUse Tailwind.\n~~~" in text
+    assert (
+        "## Document: Plan.md\n\n~~~text\n# Step 1\n<img src=https://t.example/a.png>\n~~~" in text
+    )
+    assert "Owner Name" not in text  # the creator is not kept
+    assert archive_source(["05_Archive", "AI Chats", "Claude", "Projects", "x.md"]) == "claude"
+    again = import_claude_extra("projects", items, vaults, policy, clock=lambda: NOW)
+    assert (again.written, again.already) == (0, 2)
+
+
+def test_a_project_with_a_secret_is_not_written(
+    vaults: VaultStore, policy: PathPolicy, vault: Path
+) -> None:
+    items = [project("019f0bcf-b", "Keys", prompt_template=f"Use {SECRET}")]
+    result = import_claude_extra("projects", items, vaults, policy, clock=lambda: NOW)
+    assert (result.written, result.secret) == (0, 1)
+    assert not (vault / "05_Archive").exists()
+
+
+def test_the_memory_note_names_projects_and_a_change_adds_a_new_note(
+    vaults: VaultStore, policy: PathPolicy, vault: Path
+) -> None:
+    import_claude_extra(
+        "projects",
+        [project("019e6aac-7394", "Ai chat plugin", description="Widget.")],
+        vaults,
+        policy,
+        clock=lambda: NOW,
+    )
+    first = [memory(**{"019e6aac-7394": "Flask and Gemini."})]
+    result = import_claude_extra("memories", first, vaults, policy, clock=lambda: NOW)
+    assert (result.kind, result.written, result.notes) == ("memories", 1, 1)
+    notes = _extra_notes(vault, "Memories")
+    [(name, text)] = notes.items()
+    assert name.startswith("2026-12-02 Claude memory (")
+    assert name.endswith(").md")
+    assert (
+        "## What Claude remembers from your chats\n\n~~~text\nBuilds WordPress plugins.\n" in text
+    )
+    assert "## Project memory: Ai chat plugin\n" in text
+    assert "## Memory file: projects/Ai chat plugin/overview.md\n" in text
+    assert "## Memory file: /profile.md\n" in text
+    same = import_claude_extra("memories", first, vaults, policy, clock=lambda: NOW)
+    assert (same.written, same.already) == (0, 1)
+    changed = [memory("Builds WordPress plugins and Syrion.")]
+    assert import_claude_extra("memories", changed, vaults, policy, clock=lambda: NOW).written == 1
+    assert len(_extra_notes(vault, "Memories")) == 2
+
+
+def test_a_memory_without_its_project_note_names_the_id() -> None:
+    parsed = parse_memory(memory(**{"019e6aac-7394": "x"}))
+    assert parsed is not None
+    assert [s.heading for s in parsed.sections][1] == "Project memory: project 019e6aac"
+
+
+def test_a_conversation_title_cannot_load_an_image(
+    vaults: VaultStore, policy: PathPolicy, vault: Path
+) -> None:
+    _run([claude("1234abcd", "See ![x](https://t.example/p.png)", ("human", "hi"))], vaults, policy)
+    [text] = _notes(vault, "Claude").values()
+    assert "# See ! x (https://t.example/p.png)\n" in text
+
+
+def test_the_command_imports_projects_and_audits_counts_only(
+    base: Path,
+    vault: Path,
+    data_dir: Path,
+    engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    vaults: VaultStore,
+) -> None:
+    monkeypatch.setenv("SYRION_DATA_DIR", str(data_dir))
+    from syrion_runtime.settings import get_settings
+
+    get_settings.cache_clear()
+    path = extra_zip(
+        base,
+        "projects",
+        [
+            project("019e6aac-1", "Secret plan", description="x"),
+            project("019d92cd", "Demo", starter=True),
+        ],
+    )
+    try:
+        assert main(["import", "chats", str(path), "--dry-run"]) == 0
+        out = capsys.readouterr().out
+        assert "Claude projects export: 2 projects" in out
+        assert "Would write 1 (1 notes)" in out
+        assert "1 left out: Claude's own example project" in out
+        assert main(["import", "chats", str(path)]) == 0
+        out = capsys.readouterr().out
+    finally:
+        get_settings.cache_clear()
+    assert "Wrote 1 (1 notes)" in out
+    assert "The Claude chats source is off" in out
+    with engine.connect() as connection:
+        events = [e for e in iter_events(connection) if e.type == "chats.imported"]
+    assert [e.data["kind"] for e in events] == ["projects"]
+    assert events[0].data["starter"] == 1
     assert "Secret plan" not in json.dumps(events[0].data)

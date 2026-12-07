@@ -61,3 +61,27 @@ written to steer an assistant (X3).
   can mislead and a missed variant would land in the vault. Rejected for now.
 - **Import from the dashboard:** needs a file upload path into the runtime from a browser that
   might be the phone. Rejected; the CLI at the PC is enough for an occasional job.
+
+## Amendment (2026-12-07): Claude's projects and memories
+Claude's export now comes as a list of separate ZIPs. `conversations-000.zip` still holds
+`conversations.json` and imports as before. Two more are read by the same command:
+
+1. **`projects-000.zip`**: each `projects/*.json` becomes one note in
+   `05_Archive\AI Chats\Claude\Projects`, named `YYYY-MM-DD Name (id8).md`, with the project's
+   description, instructions and documents, each in its own fenced `~~~text` block under a
+   `## Description`, `## Instructions` or `## Document: name` heading. The creator's name is not
+   kept. Claude's own example project (`is_starter_project`) is left out. A project with only a
+   name still gets a short note, so the memory note can name it.
+2. **`memories-000.zip`**: each `memories/*.json` becomes one note in `...\Claude\Memories`,
+   named `YYYY-MM-DD Claude memory (hash8).md`, where the hash is of the note's text: an unchanged
+   memory is skipped, a changed one adds a new note beside the old. Project memories and memory
+   files under `/projects/<id>/` are labelled with the project's name, read from the notes already
+   in `...\Claude\Projects` (so projects are imported first), or `project <id8>` otherwise.
+3. **The same rules as chats.** Read inside the ZIP without extracting, 512 MiB in all whatever
+   the headers say, at most 10,000 files, never overwriting, secret-scanned per note, fenced text,
+   `classification: private`. Both folders are under `...\Claude`, so the `claude` source switch
+   covers them. `chats.imported` gains `kind` (`conversations`, `projects` or `memories`) and
+   `starter`, still counts only.
+4. **Headings from the export can't form markup.** Titles and section headings taken from the
+   export (conversation titles too, from now on) have `[`, `]`, `<` and `>` replaced with spaces,
+   so no link, image, embed or HTML tag forms outside the fenced blocks.
