@@ -697,7 +697,6 @@ export function Chat() {
   const [handsFree, setHandsFree] = useState<HandsFreeState | null>(null);
   const [followUp, setFollowUp] = useState(0);
   const handsFreeTurn = useRef(false);
-  const draftRef = useRef("");
   const textarea = useRef<HTMLTextAreaElement | null>(null);
 
   // What another page attached (ADR-0032) is read once, on the client: the page is only opened
@@ -755,9 +754,6 @@ export function Chat() {
     autoSpeakRef.current = autoSpeak;
     canSpeakRef.current = canSpeak;
   }, [autoSpeak, canSpeak]);
-  useEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
 
   const onFrame = useCallback(
     (frame: ServerFrame) => {
@@ -928,16 +924,21 @@ export function Chat() {
   const needsPublic =
     isCloud && chosen?.free_tier_trains === true && (!isPublic || attachment !== null);
 
-  /** `spoken` is a message from Hands-free, sent without going through the box. */
+  /**
+   * `spoken` is a message from Hands-free, sent without going through the box: whatever the owner
+   * typed there stays as it is.
+   */
   const send = async (event?: FormEvent, to: string = model, spoken?: string) => {
     event?.preventDefault();
     const text = spoken ?? draft;
     const content = text.trim();
     if (!content || replying) return;
     const target = models?.find((m) => m.name === to);
-    // A spoken message that can't be sent is put in the box, so it isn't lost.
-    if (spoken && target?.cloud && target.free_tier_trains && (attachment || !isPublic))
-      setDraft(spoken);
+    // A spoken message that can't be sent is added to the box, so it isn't lost.
+    const keepSpoken = () => {
+      if (spoken) setDraft((typed) => (typed.trim() ? `${typed.trimEnd()} ${spoken}` : spoken));
+    };
+    if (target?.cloud && target.free_tier_trains && (attachment || !isPublic)) keepSpoken();
     if (target?.cloud && target.free_tier_trains && attachment) {
       setNotice(
         `${target.provider} never gets attachments. Remove the attachment, or choose another model.`,
@@ -965,7 +966,7 @@ export function Chat() {
     const sent =
       attachment && remote ? fitAttachment(frame, attachment, REMOTE_FRAME_BYTES) : attachment;
     if (attachment && !sent) {
-      if (spoken) setDraft(spoken);
+      keepSpoken();
       setNotice("Your message leaves no room for the attachment. Shorten the message.");
       return;
     }
@@ -974,11 +975,11 @@ export function Chat() {
     speech.stop();
     sentByVoice.current = spoken !== undefined || draftByVoice.current;
     handsFreeTurn.current = spoken !== undefined;
-    draftByVoice.current = false;
+    if (spoken === undefined) draftByVoice.current = false;
     sentModel.current = to;
     pending.current = text;
     pendingAttachment.current = attachment;
-    setDraft("");
+    if (spoken === undefined) setDraft("");
     setAttachment(null);
     setReplying(true);
     setMessages((list) => [
@@ -1000,7 +1001,8 @@ export function Chat() {
       ws.send(JSON.stringify(sent ? { ...frame, attachment: sent } : frame));
     } catch {
       setMessages((list) => list.filter((m) => m.key !== "pending-user"));
-      setDraft(pending.current);
+      if (spoken) keepSpoken();
+      else setDraft(pending.current);
       setAttachment(pendingAttachment.current);
       setReplying(false);
       setNotice(
@@ -1016,15 +1018,14 @@ export function Chat() {
     sendRef.current = send;
   });
 
-  // A Hands-free message is sent as it was heard (anything Syrion would do still needs its card).
-  // If something is typed in the box, nothing is sent by itself: the words join the box instead.
+  // A Hands-free message is sent as it was heard, with no Send needed (anything Syrion would do
+  // still needs its card). Text typed in the box is left alone, and isn't sent with it.
   const sendSpoken = useCallback(
     (text: string) => {
-      if (draftRef.current.trim() || replyingRef.current) {
+      if (replyingRef.current) {
+        // Hands-free doesn't listen while Syrion replies, so this is only a late arrival.
         addTranscript(text);
-        setNotice(
-          "You had something in the message box, so nothing was sent. Check it, then press Send.",
-        );
+        setNotice("Syrion was still replying, so your words are in the message box. Press Send.");
         return;
       }
       void sendRef.current(undefined, undefined, text);

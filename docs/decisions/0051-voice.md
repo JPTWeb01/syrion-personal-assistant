@@ -111,6 +111,10 @@ The owner asked to talk to Syrion like a smart speaker, keeping Talk and Send as
   use (R0–R2) and every cloud request still needs its own approval card and the passkey, exactly
   as for typed text; nothing about the router, agents, gateway or cards changes. If the message
   box already holds text, nothing is sent: the words are added to the box with a notice.
+  Amended 2026-12-08, at the owner's request ("like talking to Siri"): a spoken message is sent by
+  itself even when the box holds text, and the typed text stays in the box, unsent. Only a message
+  that can't go (an attachment that doesn't fit, a cloud model that needs the "nothing private"
+  tick) or arrives while Syrion is still replying is added to the box instead.
   A message that can't go to the chosen model (an attachment, or a training cloud model) is put in
   the box rather than lost.
 - **The microphone.** It is open only while Hands-free is on, on the Chat page of this PC's
