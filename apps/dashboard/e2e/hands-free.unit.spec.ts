@@ -20,6 +20,12 @@ test("the wake word is found however speech-to-text wrote it", () => {
   expect(wakeWord("Cyrian what's next")).toBe("what's next");
   expect(wakeWord("Hey Syrion, open my tasks")).toBe("open my tasks");
   expect(wakeWord("  serion   ")).toBe("");
+  // What it wrote for the owner's "Syrion" through their headset, every time.
+  expect(wakeWord("See you again")).toBe("");
+  expect(wakeWord("See you again.")).toBe("");
+  expect(wakeWord("See you again, what time is it?")).toBe("what time is it?");
+  expect(wakeWord("Hey, see you again. Show my tasks.")).toBe("Show my tasks.");
+  expect(wakeWord("See you real on, what's next?")).toBe("what's next?");
 });
 
 test("ordinary words and sentences are not the wake word", () => {
@@ -34,6 +40,10 @@ test("ordinary words and sentences are not the wake word", () => {
     "Sierra Leone",
     "Hey there",
     "Hey",
+    "See you",
+    "See you tomorrow.",
+    "See you later, bye.",
+    "See you in a bit",
   ])
     expect(wakeWord(text), text).toBeNull();
 });
