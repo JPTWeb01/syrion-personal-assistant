@@ -96,11 +96,16 @@ export function rms(samples: Float32Array): number {
 /**
  * How speech-to-text writes "Syrion" (it doesn't know the name): "Syrian", "Sirion", "Siri",
  * "Siri on", "Si Rionne", "Cyrian"… Measured with this PC's base.en model. The whole of the first
- * word, or the first two or three run together, must match: s or c, a vowel, r, a vowel, then
+ * word, or the first two to four run together, must match: s or c, a vowel, r, a vowel, then
  * maybe a vowel and an n.
  */
 const WAKE =
   /^(?:s|c|sh|z)(?:y|i|e|ee|ea|ie|igh|ei|ai|eye)?r{1,2}(?:i|y|e|ee|ia|io|ie|ea|ya|yo|eo)(?:a|o|u|e)?(?:n|nn|ne|nne)?$/;
+/**
+ * Whole phrases speech-to-text wrote for "Syrion" that the pattern can't cover, heard from the
+ * owner's own headset (2026-12-08: "See you again", every time) and from Syrion's voice.
+ */
+const HEARD_AS = new Set(["seeyouagain", "seeyaagain", "cyouagain", "seeyouagin", "seeyourealon"]);
 const GREETING = new Set(["hey", "hi", "ok", "okay", "oh"]);
 
 /**
@@ -113,12 +118,12 @@ export function wakeWord(text: string): string | null {
   let first = 0;
   if (words.length > 1 && GREETING.has(letters(words[0] ?? ""))) first = 1;
   // The longest match wins, so "Siri on" is the name, not "Siri" and then "on".
-  for (let count = Math.min(3, words.length - first); count >= 1; count--) {
+  for (let count = Math.min(4, words.length - first); count >= 1; count--) {
     const joined = words
       .slice(first, first + count)
       .map(letters)
       .join("");
-    if (joined && WAKE.test(joined)) {
+    if (joined && (WAKE.test(joined) || HEARD_AS.has(joined))) {
       return words
         .slice(first + count)
         .join(" ")

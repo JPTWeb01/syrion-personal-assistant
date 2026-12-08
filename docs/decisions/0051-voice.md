@@ -123,6 +123,9 @@ The owner asked to talk to Syrion like a smart speaker, keeping Talk and Send as
 - **The wake word.** It is found in the existing `base.en` transcript, at the start only, by a
   phonetic pattern (Whisper writes "Syrion" as "Syrian", "Siri", "Si Rionne" and similar; giving
   Whisper the word as a prompt or hotword made it drop the word, so that was not used). The owner
-  accepted that "Siri" or "Syrian" at the start of a sentence can wake it. openWakeWord's models
+  accepted that "Siri" or "Syrian" at the start of a sentence can wake it. Whole phrases the pattern
+  can't cover are listed too: through the owner's headset Whisper wrote "See you again" every time
+  (2026-12-08), so a sentence starting with it wakes Syrion as well; "See you" and "See you
+  tomorrow" do not. openWakeWord's models
   (CC BY-NC-SA) and Porcupine (needs an account key) were rejected for their licences. No runtime
   change and no new dependency.
