@@ -245,18 +245,20 @@ test("speech without the wake word is never sent", async ({ page }) => {
   await expect(status(page, 'Say "Syrion", then your message.')).toBeVisible();
 });
 
-test("with something typed in the box, nothing is sent by itself", async ({ page }) => {
+test("with something typed in the box, the spoken message is still sent, and the box is kept", async ({
+  page,
+}) => {
   await signedIn(page, "Syrion, add milk to my list");
-  const sent = await answering(page, "Never.");
+  const sent = await answering(page, "Done.");
   await page.goto("/chat/");
   const box = page.getByLabel("Message", { exact: true });
   await box.fill("Draft:");
   await handsFree(page).click();
-  await expect(box).toHaveValue("Draft: add milk to my list", { timeout: 15_000 });
-  await expect(
-    page.getByText("You had something in the message box, so nothing was sent."),
-  ).toBeVisible();
-  expect(sent.filter((f) => f.type === "send")).toEqual([]);
+  await expect
+    .poll(() => sent.filter((f) => f.type === "send").map((f) => f.content), { timeout: 15_000 })
+    .toEqual(["add milk to my list"]);
+  await expect(box).toHaveValue("Draft:");
+  await expect(page.getByText("nothing was sent")).toHaveCount(0);
 });
 
 test("Settings keeps the hands-free pause in this browser", async ({ page }) => {
