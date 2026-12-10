@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
+import { cn } from "@/lib/utils";
 import { speechAnalyser } from "@/lib/voice";
 
 export type OrbState = "idle" | "listening" | "thinking" | "speaking";
@@ -16,6 +17,14 @@ const LABELS: Record<OrbState, string> = {
 const FRAME_MS = 32;
 const GOLD: [number, number, number] = [255, 179, 71];
 const CYAN: [number, number, number] = [127, 230, 255];
+const WHITE_HOT: [number, number, number] = [255, 244, 222];
+
+const CAPTIONS: Record<OrbState, string> = {
+  idle: "Standing by",
+  listening: "Listening",
+  thinking: "Thinking",
+  speaking: "Speaking",
+};
 
 type Fragment = {
   th: number;
@@ -149,6 +158,8 @@ export function VoiceOrb({ state, size = 200 }: { state: OrbState; size?: number
         for (const x of samples) sum += x * x;
         level = Math.min(1, Math.sqrt(sum / samples.length) * 7);
       }
+      // While it isn't speaking the orb breathes slowly, so it always looks alive.
+      if (!speaking && !still.matches) level = 0.1 + 0.08 * Math.sin(time * 1.3);
       pulse += (level - pulse) * Math.min(1, dt * 18);
       const want = current === "thinking" ? 3 : speaking ? 1.4 + pulse : 1;
       spin += (want - spin) * Math.min(1, dt * 3);
@@ -180,10 +191,22 @@ export function VoiceOrb({ state, size = 200 }: { state: OrbState; size?: number
       g.globalCompositeOperation = "lighter";
       g.lineCap = "round";
 
-      // The core.
+      // A soft halo behind everything.
+      const haloR = R * 1.75;
+      const halo = g.createRadialGradient(cx, cy, R * 0.4, cx, cy, haloR);
+      halo.addColorStop(0, rgba(hud, 0.1 + pulse * 0.15 + breathe * 0.08));
+      halo.addColorStop(0.6, rgba(hud, 0.03 + pulse * 0.05));
+      halo.addColorStop(1, rgba(hud, 0));
+      g.fillStyle = halo;
+      g.beginPath();
+      g.arc(cx, cy, haloR, 0, Math.PI * 2);
+      g.fill();
+
+      // The core, white-hot in the middle.
       const coreR = R * (0.55 + pulse * 0.25);
       const core = g.createRadialGradient(cx, cy, 0, cx, cy, coreR);
-      core.addColorStop(0, rgba(GOLD, 0.55 + pulse * 0.35));
+      core.addColorStop(0, rgba(WHITE_HOT, 0.5 + pulse * 0.4));
+      core.addColorStop(0.12, rgba(GOLD, 0.55 + pulse * 0.35));
       core.addColorStop(0.35, rgba(GOLD, 0.16 + pulse * 0.15));
       core.addColorStop(1, rgba(GOLD, 0));
       g.fillStyle = core;
@@ -257,6 +280,24 @@ export function VoiceOrb({ state, size = 200 }: { state: OrbState; size?: number
           }
           previous = q;
         }
+        // A spark of light travelling along the orbit.
+        const t = offset * 1.6 + ring.dash;
+        const c = Math.cos(t) * r;
+        const s = Math.sin(t) * r;
+        const spark = project(
+          c * ring.u[0] + s * ring.v[0],
+          c * ring.u[1] + s * ring.v[1],
+          c * ring.u[2] + s * ring.v[2],
+        );
+        const near = (spark[2] + 1) / 2;
+        g.fillStyle = rgba(GOLD, 0.15 * near);
+        g.beginPath();
+        g.arc(spark[0], spark[1], 6 * px, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = rgba(WHITE_HOT, 0.35 + 0.65 * near);
+        g.beginPath();
+        g.arc(spark[0], spark[1], (1.2 + near) * px, 0, Math.PI * 2);
+        g.fill();
       }
 
       // The voice's sound as a ring of bars around the core.
@@ -339,17 +380,54 @@ export function VoiceOrb({ state, size = 200 }: { state: OrbState; size?: number
     return () => cancelAnimationFrame(frame);
   }, [size]);
 
+  const listening = state === "listening";
   return (
+    // Always dark: the orb's light is drawn by adding colour, which needs a dark backdrop.
     <div
-      className="flex items-center justify-center rounded-lg bg-[radial-gradient(circle,#1a1408_0%,#0b0b0c_55%,#05080c_80%)]"
-      style={{ height: size + 16 }}
+      className={cn(
+        "relative isolate flex flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[radial-gradient(circle_at_50%_45%,#1a1408_0%,#0a0d12_55%,#04070c_85%)] pt-4 pb-3 transition-[border-color,box-shadow] duration-500",
+        listening
+          ? "border-cyan-300/40 shadow-[0_0_40px_-12px_rgb(127_230_255/0.6)]"
+          : "border-amber-300/25 shadow-[0_0_40px_-14px_rgb(255_179_71/0.55)]",
+      )}
     >
+      {/* A breathing glow and a slow scan line, behind the canvas. */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute top-1/2 left-1/2 -z-10 -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl motion-safe:animate-[holo-breathe_4s_ease-in-out_infinite]",
+          listening ? "bg-cyan-400/25" : "bg-amber-400/20",
+        )}
+        style={{ width: size * 0.9, height: size * 0.9 }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden opacity-40 motion-reduce:hidden"
+      >
+        <div className="h-1/3 w-full bg-gradient-to-b from-transparent via-amber-200/10 to-transparent motion-safe:animate-[holo-scan_6s_linear_infinite]" />
+      </div>
       <canvas
         ref={canvas}
         role="img"
         aria-label={LABELS[state]}
+        className="max-w-full"
         style={{ width: size, height: size }}
       />
+      <p
+        aria-hidden="true"
+        className={cn(
+          "mt-1 flex items-center gap-2 font-mono text-[0.6875rem] font-medium tracking-[0.25em] uppercase",
+          listening ? "text-cyan-200" : "text-amber-200",
+        )}
+      >
+        <span
+          className={cn(
+            "size-1.5 rounded-full motion-safe:animate-pulse",
+            listening ? "bg-cyan-300" : "bg-amber-300",
+          )}
+        />
+        {CAPTIONS[state]}
+      </p>
     </div>
   );
 }
