@@ -2,6 +2,7 @@
 
 import { startAuthentication } from "@simplewebauthn/browser";
 import {
+  ChevronDown,
   KeyRound,
   Paperclip,
   Plus,
@@ -253,8 +254,10 @@ function MessageView({ message, speech = null }: { message: Shown; speech?: Spee
     <li className={cn("flex", mine ? "justify-end" : "justify-start")}>
       <div
         className={cn(
-          "max-w-[85%] space-y-1.5 rounded-lg px-3 py-2 text-sm",
-          mine ? "bg-primary text-primary-foreground" : "border bg-surface",
+          "max-w-[85%] space-y-1.5 rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
+          mine
+            ? "rounded-br-md bg-primary text-primary-foreground shadow-[0_6px_24px_-10px_rgb(var(--glow)/0.9)]"
+            : "holo-panel rounded-bl-md border bg-surface/90",
         )}
       >
         <p className="sr-only">{mine ? "You said:" : "Syrion said:"}</p>
@@ -689,6 +692,7 @@ export function Chat() {
   const speech = useSpeech(setNotice);
   const [mic, setMic] = useState<MicState>("idle");
   const [showDevices, setShowDevices] = useState(false);
+  const [showHistory, setShowHistory] = useState(true);
   const draftByVoice = useRef(false);
   const sentByVoice = useRef(false);
   const speakWhenDone = useRef<string | null>(null);
@@ -698,6 +702,19 @@ export function Chat() {
   const [followUp, setFollowUp] = useState(0);
   const handsFreeTurn = useRef(false);
   const textarea = useRef<HTMLTextAreaElement | null>(null);
+  // The messages scroll in their own box, like a chat app: it follows new text while the owner
+  // is at the bottom, and stays put while they read further up.
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const stickToBottom = useRef(true);
+  const [atBottom, setAtBottom] = useState(true);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    // The owner's own new message always brings the view down to it.
+    if (messages.at(-1)?.role === "user") stickToBottom.current = true;
+    if (stickToBottom.current) el.scrollTop = el.scrollHeight;
+  }, [messages]);
 
   // What another page attached (ADR-0032) is read once, on the client: the page is only opened
   // by client navigation, and a full load has nothing pending.
@@ -1097,8 +1114,24 @@ export function Chat() {
 
   const replyModel = messages.find((m) => m.key === "streaming")?.model;
 
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stickToBottom.current = bottom;
+    setAtBottom(bottom);
+  };
+
+  const scrollToLatest = () => {
+    const el = scroller.current;
+    if (!el) return;
+    stickToBottom.current = true;
+    setAtBottom(true);
+    el.scrollTop = el.scrollHeight;
+  };
+
   return (
-    <div className={cn("grid gap-6", !remote && "lg:grid-cols-[16rem_1fr]")}>
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       {remote ? (
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">
@@ -1110,24 +1143,49 @@ export function Chat() {
           </Button>
         </div>
       ) : (
-        <section aria-labelledby="history-heading" className="space-y-3 lg:order-none">
+        <section
+          aria-labelledby="history-heading"
+          className="holo-panel rounded-xl border bg-surface/90 p-3 sm:p-4"
+        >
           <div className="flex items-center justify-between gap-2">
-            <h2 id="history-heading" className="text-base font-semibold">
-              History
-            </h2>
+            <button
+              type="button"
+              onClick={() => setShowHistory((shown) => !shown)}
+              aria-expanded={showHistory}
+              aria-controls="chat-history"
+              className="flex min-h-10 items-center gap-2 rounded-lg px-1 text-base font-semibold"
+            >
+              <ChevronDown
+                aria-hidden="true"
+                className={cn(
+                  "size-4 text-primary transition-transform duration-200",
+                  !showHistory && "-rotate-90",
+                )}
+              />
+              <span id="history-heading">History</span>
+              {conversations !== null && conversations.length > 0 && (
+                <Badge tone="accent">{conversations.length}</Badge>
+              )}
+            </button>
             <Button variant="outline" onClick={startNew} disabled={replying}>
               <Plus aria-hidden="true" />
               New chat
             </Button>
           </div>
-          <HistoryList
-            conversations={conversations}
-            current={conversationId}
-            onOpen={open}
-            onDelete={remove}
-            onDeleteAll={removeAll}
-            disabled={replying}
-          />
+          <div
+            id="chat-history"
+            hidden={!showHistory}
+            className="mt-3 max-h-64 overflow-y-auto border-t pt-3"
+          >
+            <HistoryList
+              conversations={conversations}
+              current={conversationId}
+              onOpen={open}
+              onDelete={remove}
+              onDeleteAll={removeAll}
+              disabled={replying}
+            />
+          </div>
         </section>
       )}
 
@@ -1147,34 +1205,57 @@ export function Chat() {
           />
         )}
 
-        {showOrb && <VoiceOrb state={orbState} size={180} />}
+        {showOrb && <VoiceOrb state={orbState} size={240} />}
 
-        <ol aria-label="Messages" className="min-h-48 space-y-3">
-          {messages.length === 0 && (
-            <li className="text-sm text-muted-foreground">
-              {remote
-                ? "Ask anything. Your PC answers with its default model. Messages are end-to-end encrypted through the relay."
-                : isCloud
-                  ? "Ask anything. Each message to a cloud model waits for your approval first."
-                  : "Ask anything. Replies come from the model above, on this PC. Nothing leaves it."}
-            </li>
+        <div className="relative">
+          <div
+            ref={scroller}
+            onScroll={onScroll}
+            role="region"
+            aria-label="Chat messages"
+            tabIndex={0}
+            className="max-h-[55dvh] [scrollbar-width:thin] overflow-y-auto overscroll-contain rounded-2xl border bg-surface/40 p-3 focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:outline-none sm:p-4 lg:max-h-[62dvh]"
+          >
+            <ol aria-label="Messages" className="min-h-48 space-y-4">
+              {messages.length === 0 && (
+                <li className="rounded-2xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">
+                  {remote
+                    ? "Ask anything. Your PC answers with its default model. Messages are end-to-end encrypted through the relay."
+                    : isCloud
+                      ? "Ask anything. Each message to a cloud model waits for your approval first."
+                      : "Ask anything. Replies come from the model above, on this PC. Nothing leaves it."}
+                </li>
+              )}
+              {messages.map((m) => (
+                <MessageView
+                  key={m.key}
+                  message={m}
+                  speech={
+                    canSpeak && m.role === "assistant" && m.key !== "streaming" && m.content.trim()
+                      ? {
+                          speaking: speech.speaking === m.key,
+                          onToggle: () =>
+                            speech.speaking === m.key
+                              ? speech.stop()
+                              : speech.read(m.key, m.content),
+                        }
+                      : null
+                  }
+                />
+              ))}
+            </ol>
+          </div>
+          {!atBottom && messages.length > 0 && (
+            <Button
+              variant="outline"
+              onClick={scrollToLatest}
+              className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-lg"
+            >
+              <ChevronDown aria-hidden="true" />
+              Latest
+            </Button>
           )}
-          {messages.map((m) => (
-            <MessageView
-              key={m.key}
-              message={m}
-              speech={
-                canSpeak && m.role === "assistant" && m.key !== "streaming" && m.content.trim()
-                  ? {
-                      speaking: speech.speaking === m.key,
-                      onToggle: () =>
-                        speech.speaking === m.key ? speech.stop() : speech.read(m.key, m.content),
-                    }
-                  : null
-              }
-            />
-          ))}
-        </ol>
+        </div>
 
         {card && (
           <CloudCard
@@ -1256,7 +1337,10 @@ export function Chat() {
           />
         )}
 
-        <form onSubmit={(event) => void send(event)} className="flex flex-col gap-2 sm:flex-row">
+        <form
+          onSubmit={(event) => void send(event)}
+          className="holo-panel flex flex-wrap items-center gap-2 rounded-2xl border bg-surface/90 p-2 transition-[border-color,box-shadow] focus-within:border-primary/70 focus-within:shadow-[0_0_0_3px_rgb(var(--glow)/0.15)] sm:p-3"
+        >
           <label htmlFor="chat-input" className="sr-only">
             Message
           </label>
@@ -1273,7 +1357,7 @@ export function Chat() {
             // One message must fit in one sealed envelope through the relay.
             maxLength={remote ? 8000 : 200_000}
             placeholder="Message Syrion (Enter to send, Shift+Enter for a new line)"
-            className="min-h-20 flex-1 resize-y rounded-md border bg-background px-3 py-2 text-sm"
+            className="min-h-20 w-full basis-full resize-y rounded-xl border-0 bg-transparent px-3 py-2 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:shadow-none focus-visible:outline-none"
           />
           {canListen && (
             <MicButton
@@ -1298,8 +1382,7 @@ export function Chat() {
           )}
           {(canListen || canSpeak) && (
             <Button
-              variant="outline"
-              className="sm:self-end"
+              variant="ghost"
               aria-expanded={showDevices}
               aria-controls="voice-devices"
               onClick={() => setShowDevices((open) => !open)}
@@ -1310,12 +1393,12 @@ export function Chat() {
             </Button>
           )}
           {replying && card ? null : replying ? (
-            <Button variant="danger" onClick={stop} className="sm:self-end">
+            <Button variant="danger" onClick={stop} className="ml-auto">
               <Square aria-hidden="true" />
               Stop reply
             </Button>
           ) : (
-            <Button type="submit" disabled={!draft.trim() || needsPublic} className="sm:self-end">
+            <Button type="submit" disabled={!draft.trim() || needsPublic} className="ml-auto">
               <SendHorizontal aria-hidden="true" />
               {isCloud ? "Review and send" : "Send"}
             </Button>
@@ -1325,7 +1408,7 @@ export function Chat() {
           <section
             id="voice-devices"
             aria-label="Voice devices"
-            className="rounded-md border bg-surface p-3"
+            className="holo-panel rounded-xl border bg-surface/90 p-3"
           >
             <VoiceDevices speaker={canSpeak} />
           </section>

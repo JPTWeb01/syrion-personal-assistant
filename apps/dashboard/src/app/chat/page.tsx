@@ -8,7 +8,8 @@ export const metadata: Metadata = { title: "Chat" };
 
 export default function ChatPage() {
   return (
-    <>
+    // One centred column, title included.
+    <div className="mx-auto w-full max-w-3xl">
       <PageHeader
         title="Chat"
         description="Talk to a model on this PC, or a cloud model after approving each message with your passkey. You choose the model; Syrion never switches it for you. Conversations are kept until you delete them."
@@ -16,6 +17,6 @@ export default function ChatPage() {
       <RequireSession what="your conversations">
         <Chat />
       </RequireSession>
-    </>
+    </div>
   );
 }
