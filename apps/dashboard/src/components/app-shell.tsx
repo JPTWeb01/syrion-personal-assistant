@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { StopBanner, StopButton, StopProvider } from "@/components/emergency-stop";
 import { PcStatusBanner } from "@/components/pc-status";
 import { SessionMenu, SessionProvider } from "@/components/session";
+import { SyrionLogo } from "@/components/syrion-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useMode } from "@/lib/mode";
 import { isActive, navItems } from "@/lib/nav";
@@ -120,7 +121,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={togglePin}
                 aria-pressed={pinned}
-                aria-label={pinned ? "Collapse sidebar" : "Keep sidebar open"}
                 title={pinned ? "Collapse sidebar" : "Keep sidebar open"}
                 className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
@@ -129,8 +129,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 ) : (
                   <PanelLeftOpen className="size-[1.125rem] shrink-0" aria-hidden="true" />
                 )}
-                <span aria-hidden="true" className={cn("transition-opacity duration-200", reveal)}>
-                  {pinned ? "Collapse" : "Keep open"}
+                <span className={cn("transition-opacity duration-200", reveal)}>
+                  {pinned ? "Collapse sidebar" : "Keep sidebar open"}
                 </span>
               </button>
             </div>
@@ -216,12 +216,7 @@ function Brand({ labelClassName }: { labelClassName?: string }) {
       href="/"
       className="flex items-center gap-3 rounded-lg text-base font-semibold tracking-tight whitespace-nowrap"
     >
-      <span
-        aria-hidden="true"
-        className="relative grid size-9 shrink-0 place-items-center rounded-full border border-primary/60 bg-accent text-sm font-bold text-accent-foreground shadow-[0_0_16px_-2px_rgb(var(--glow)/0.8),inset_0_0_10px_rgb(var(--glow)/0.35)]"
-      >
-        <span className="absolute inset-1 rounded-full border border-dashed border-primary/40" />S
-      </span>
+      <SyrionLogo className="size-9 drop-shadow-[0_0_10px_rgb(var(--glow)/0.55)]" />
       <span className={labelClassName}>
         Syrion
         <span className="ml-1.5 align-middle font-mono text-[0.625rem] font-medium tracking-[0.2em] text-muted-foreground uppercase">
