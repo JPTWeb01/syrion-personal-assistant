@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { StopBanner, StopButton, StopProvider } from "@/components/emergency-stop";
 import { PcStatusBanner } from "@/components/pc-status";
@@ -18,7 +18,9 @@ const PIN_KEY = "syrion-sidebar";
 
 /**
  * Responsive shell. From the lg breakpoint: a slim icon rail that opens over the page while the
- * pointer or keyboard focus is on it, and a pin button that keeps it open (the choice is stored).
+ * pointer moves on it or keyboard focus is in it, and a pin button that keeps it open (the choice
+ * is stored). A pointer that only rests where the rail is, as when a page loads under it, does not
+ * open it: an open rail would cover what the pointer then moves to, and stay open over it.
  * Below lg: a tab bar at the bottom. Both render
  * the same items, so navigation is identical on phone, tablet and desktop. On the relay's origin
  * only the pages that work there are listed.
@@ -27,6 +29,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const items = navItems(useMode());
   const [pinned, setPinned] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const hoverTimer = useRef<number | undefined>(undefined);
   // Past 12 tabs the phone bar wraps to two rows, so each stays a 24px+ touch target (WCAG 2.5.8)
   // and every tab stays on screen.
   const columns = items.length > 12 ? Math.ceil(items.length / 2) : items.length;
@@ -44,10 +48,28 @@ export function AppShell({ children }: { children: ReactNode }) {
     else window.localStorage.removeItem(PIN_KEY);
   };
 
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+
+  // Only a mouse that really moves opens the rail, after a moment's pause so passing over it
+  // on the way to the page does not.
+  const onRailPointerMove = (e: PointerEvent) => {
+    if (e.pointerType !== "mouse" || hovered || hoverTimer.current !== undefined) return;
+    if (e.movementX === 0 && e.movementY === 0) return;
+    hoverTimer.current = window.setTimeout(() => {
+      hoverTimer.current = undefined;
+      setHovered(true);
+    }, 75);
+  };
+
+  const onRailPointerLeave = () => {
+    window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = undefined;
+    setHovered(false);
+  };
+
   // Labels show when the rail is pinned open, hovered or holds focus.
-  const reveal = pinned
-    ? "opacity-100"
-    : "opacity-0 group-hover/rail:opacity-100 group-focus-within/rail:opacity-100";
+  const reveal =
+    pinned || hovered ? "opacity-100" : "opacity-0 group-focus-within/rail:opacity-100";
 
   return (
     <SessionProvider>
@@ -66,11 +88,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           </a>
 
           <aside
+            onPointerMove={onRailPointerMove}
+            onPointerLeave={onRailPointerLeave}
             className={cn(
               "group/rail fixed inset-y-0 left-0 z-40 hidden flex-col overflow-hidden border-r bg-surface/95 backdrop-blur-xl transition-[width,box-shadow] duration-200 ease-out lg:flex",
               pinned
                 ? "w-64"
-                : "w-[4.5rem] focus-within:w-64 hover:w-64 hover:shadow-[12px_0_40px_-12px_rgb(var(--glow)/0.35)] hover:delay-75",
+                : hovered
+                  ? "w-64 shadow-[12px_0_40px_-12px_rgb(var(--glow)/0.35)]"
+                  : "w-[4.5rem] focus-within:w-64",
             )}
           >
             {/* A thin line of light down the rail's edge. */}

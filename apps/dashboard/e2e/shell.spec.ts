@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const DESKTOP_MIN = 1024; // Tailwind's lg breakpoint
 
@@ -82,4 +82,43 @@ test("unknown pages show the not-found page", async ({ page }) => {
   const response = await page.goto("/does-not-exist/");
   expect(response?.status()).toBe(404);
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+});
+
+const railWidth = (page: Page) =>
+  page.locator("aside").evaluate((e) => Math.round(e.getBoundingClientRect().width));
+
+test("a pointer resting on the sidebar does not open it over the page", async ({
+  page,
+  viewport,
+}) => {
+  test.skip((viewport?.width ?? 0) < DESKTOP_MIN, "the sidebar is desktop only");
+  await page.goto("/login/");
+  // Some browsers count a resting pointer at the top-left as hovering the rail (CI's Linux
+  // runner does): force that hover with no movement, and the rail stays slim, so it cannot
+  // cover the controls the pointer moves to next.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("DOM.enable");
+  await cdp.send("CSS.enable");
+  const { root } = await cdp.send("DOM.getDocument");
+  const { nodeId } = await cdp.send("DOM.querySelector", {
+    nodeId: root.nodeId,
+    selector: "aside",
+  });
+  await cdp.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
+  await page.waitForTimeout(500);
+  expect(await railWidth(page)).toBe(72);
+});
+
+test("moving the pointer onto the sidebar opens it, and leaving closes it", async ({
+  page,
+  viewport,
+}) => {
+  test.skip((viewport?.width ?? 0) < DESKTOP_MIN, "the sidebar is desktop only");
+  await page.goto("/login/");
+  await page.mouse.move(600, 300);
+  await page.mouse.move(20, 300, { steps: 5 });
+  await expect.poll(() => railWidth(page)).toBe(256);
+  await expect(page.getByRole("button", { name: "Keep sidebar open" })).toBeVisible();
+  await page.mouse.move(700, 300, { steps: 5 });
+  await expect.poll(() => railWidth(page)).toBe(72);
 });
