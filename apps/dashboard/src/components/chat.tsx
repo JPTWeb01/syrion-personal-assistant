@@ -54,6 +54,7 @@ import {
   pendingAttachment as attachedElsewhere,
   type Attachment,
 } from "@/lib/attachment";
+import { greeting } from "@/lib/greetings";
 import { useMode } from "@/lib/mode";
 import { cn } from "@/lib/utils";
 import type { HandsFreeState } from "@/lib/hands-free";
@@ -1050,6 +1051,11 @@ export function Chat() {
     [addTranscript],
   );
 
+  // "Syrion" alone: she greets the owner aloud to suit the time of day (ADR-0053). Hands-free waits
+  // while she speaks, then listens for the message without the wake word.
+  const { read: readAloud } = speech;
+  const greet = useCallback(() => readAloud("greeting", greeting()), [readAloud]);
+
   const stop = () => socket.current?.send(JSON.stringify({ type: "stop" }));
 
   const decide = (type: "approved" | "discard") => {
@@ -1376,6 +1382,7 @@ export function Chat() {
               followUp={followUp}
               disabled={card !== null || mic !== "idle"}
               onMessage={sendSpoken}
+              onWake={canSpeak ? greet : undefined}
               onNotice={setNotice}
               onState={setHandsFree}
             />

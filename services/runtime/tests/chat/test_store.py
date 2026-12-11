@@ -237,3 +237,21 @@ def test_context_drops_the_oldest_when_full(store: ChatStore, clock: Clock) -> N
     # The big assistant message fits no longer; the context starts on a user turn.
     assert [m.content for m in messages] == ["short", "reply", "new"]
     assert used == 2
+
+
+def test_a_system_message_goes_first_and_takes_room(store: ChatStore, clock: Clock) -> None:
+    conversation = store.start("big")
+    room = (SPEC.num_ctx - REPLY_TOKENS) * 3
+    store.add_user(conversation, "a" * (room // 3))
+    store.add_assistant(
+        conversation, content="b" * (room // 3), model=INSTRUCT_4B, status="complete"
+    )
+    _, history = store.get(conversation)
+    without, used = build_context(history, "new", SPEC)
+    assert used == 2
+    messages, used = build_context(history, "new", SPEC, system="c" * (room // 2))
+    # The system message leaves too little room for the earlier pair, so only it and "new" go.
+    assert [m.role for m in messages] == ["system", "user"]
+    assert messages[0].content == "c" * (room // 2)
+    assert used == 0
+    assert len(without) == 3

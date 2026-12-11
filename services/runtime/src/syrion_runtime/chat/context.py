@@ -23,6 +23,7 @@ def build_context(
     spec: ModelSpec,
     attachment: Attachment | None = None,
     found: str = "",
+    system: str = "",
 ) -> tuple[tuple[ChatMessage, ...], int]:
     """The messages to send, newest last, and how many earlier ones fit.
 
@@ -33,9 +34,13 @@ def build_context(
     An owner's message goes with its attachment, fenced as data (ADR-0032), new or earlier.
     ``found`` is what Chat search found for the new message, already fenced (ADR-0033); it goes
     first, with the new message only. An earlier answer goes without the passages it was given.
+
+    ``system``, when given, goes before them all as the system message (ADR-0053: the local model
+    is told it is Syrion). The count returned is of earlier messages only.
     """
+    head = (ChatMessage(role="system", content=system),) if system else ()
     new_text = found + model_text(new_message, attachment)
-    budget = spec.num_ctx - REPLY_TOKENS - _tokens(new_text)
+    budget = spec.num_ctx - REPLY_TOKENS - _tokens(new_text) - sum(_tokens(m.content) for m in head)
     usable = [
         m
         for m in history
@@ -45,14 +50,14 @@ def build_context(
     for message in reversed(usable):
         text = model_text(message.content, message.attachment)
         cost = _tokens(text)
-        if cost > budget or len(kept) >= MAX_MESSAGES - 1:
+        if cost > budget or len(kept) >= MAX_MESSAGES - 1 - len(head):
             break
         budget -= cost
         kept.append(ChatMessage(role=message.role, content=text))
     kept.reverse()
     while kept and kept[0].role != "user":  # start on the owner's turn
         kept.pop(0)
-    return (*kept, ChatMessage(role="user", content=new_text)), len(kept)
+    return (*head, *kept, ChatMessage(role="user", content=new_text)), len(kept)
 
 
 def search_budget_chars(spec: ModelSpec) -> int:

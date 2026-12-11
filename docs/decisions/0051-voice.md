@@ -104,9 +104,10 @@ The owner asked to talk to Syrion like a smart speaker, keeping Talk and Send as
 - **What it does.** A **Hands-free** button next to Talk in Chat. While it is on, saying "Syrion"
   and then a message sends the message once the owner has been quiet for the pause chosen in
   Settings → Voice (1, 1.5, 2 or 3 s; 2 s by default, kept in this browser). "Syrion" alone plays
-  a short chime and listens for 8 s. After a reply (and its reading aloud), a follow-up needs no
-  wake word for 8 s. Replies to Hands-free are read aloud unless spoken replies are off. Talk is
-  unchanged: its words still go into the box to check, and it waits while Hands-free is on.
+  a short chime (since ADR-0053, a spoken greeting when replies are on) and listens for 8 s.
+  After a reply (and its reading aloud), a follow-up needs no wake word for 8 s. Replies to
+  Hands-free are read aloud unless spoken replies are off. Talk is unchanged: its words still go
+  into the box to check, and it waits while Hands-free is on.
 - **Why sending by itself is acceptable here.** A sent message can only get a reply. Every tool
   use (R0–R2) and every cloud request still needs its own approval card and the passkey, exactly
   as for typed text; nothing about the router, agents, gateway or cards changes. If the message

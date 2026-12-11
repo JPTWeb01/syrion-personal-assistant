@@ -57,6 +57,7 @@ import json
 import threading
 from collections.abc import Generator, Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Any, Literal, Protocol
 
 from fastapi import APIRouter, Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -77,6 +78,7 @@ from syrion_runtime.chat.attachments import (
 )
 from syrion_runtime.chat.cloud import CLOUD_CONTEXT_TOKENS, CloudChat, CloudProposal
 from syrion_runtime.chat.context import REPLY_TOKENS, build_context, search_budget_chars
+from syrion_runtime.chat.persona import persona
 from syrion_runtime.chat.store import ChatStore, ChatStoreError, ConversationSummary, Message
 from syrion_runtime.gateway import EmergencyStops, GatewayError
 from syrion_runtime.llm.errors import LLMError
@@ -628,8 +630,15 @@ class ChatConnection:
         if frame.conversation_id is not None:
             _, history = self._store.get(frame.conversation_id)
         retrieval = self._search(frame, spec)
+        # The local model is told it is Syrion, with the owner's local time (ADR-0053). A cloud
+        # card sends only the owner's own messages, so this stays on the PC.
         messages, context_messages = build_context(
-            history, frame.content, spec, frame.attached(), retrieval.model_text()
+            history,
+            frame.content,
+            spec,
+            frame.attached(),
+            retrieval.model_text(),
+            system=persona(datetime.now().astimezone()),
         )
         request = ChatRequest(messages=messages, model=spec.name, max_tokens=REPLY_TOKENS)
         # Raises at once for an unknown model, a long context, an emergency stop or a model that
