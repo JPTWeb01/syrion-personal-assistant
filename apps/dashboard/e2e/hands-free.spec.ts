@@ -10,6 +10,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 
+import { greetingsFor } from "../src/lib/greetings";
 import type { SystemStatus, VoiceStatus } from "../src/lib/runtime";
 
 /** A WAV: quiet, then `sound` seconds of a voice-like hum (rising and falling), then quiet. */
@@ -229,6 +230,21 @@ test("saying the wake word sends the message after a pause, and the reply is rea
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
   expect(results.violations).toEqual([]);
+});
+
+test('"Syrion" alone gets a spoken greeting, then the next words are the message', async ({
+  page,
+}) => {
+  const calls = await signedIn(page, "Syrion.");
+  const sent = await answering(page, "Never.");
+  await page.goto("/chat/");
+  await handsFree(page).click();
+  // A polite greeting for the time of day, read aloud, and nothing sent.
+  await expect.poll(() => calls.speak.length, { timeout: 15_000 }).toBe(1);
+  expect(greetingsFor(new Date().getHours())).toContain(calls.speak[0]);
+  // Then it listens for the message without the wake word.
+  await expect(status(page, /Go ahead, Syrion is listening/)).toBeVisible();
+  expect(sent.filter((f) => f.type === "send")).toEqual([]);
 });
 
 test("speech without the wake word is never sent", async ({ page }) => {

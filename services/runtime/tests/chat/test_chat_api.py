@@ -206,7 +206,11 @@ def test_a_follow_up_sends_the_history(signed_in: TestClient, ollama: FakeOllama
         frames = _until_done(ws)
     assert frames[0]["conversation_id"] == conversation
     assert frames[0]["context_messages"] == 2
-    assert [m["content"] for m in ollama.bodies[1]["messages"]] == [
+    system, *rest = ollama.bodies[1]["messages"]
+    # The local model is told it is Syrion first (ADR-0053), then the history and the new message.
+    assert system["role"] == "system"
+    assert system["content"].startswith("You are Syrion, the personal assistant")
+    assert [m["content"] for m in rest] == [
         "Capital of France?",
         "Paris.",
         "Population?",

@@ -31,6 +31,7 @@ export function HandsFreeButton({
   followUp,
   disabled,
   onMessage,
+  onWake,
   onNotice,
   onState,
 }: {
@@ -41,6 +42,8 @@ export function HandsFreeButton({
   followUp: number;
   disabled: boolean;
   onMessage: (text: string) => void;
+  /** "Syrion" alone was heard: greet the owner (ADR-0053). Without it, a chime plays. */
+  onWake?: (() => void) | undefined;
   onNotice: (message: string | null) => void;
   /** The state while on, or null when off: for the voice orb and the Talk button. */
   onState: (state: HandsFreeState | null) => void;
@@ -48,10 +51,10 @@ export function HandsFreeButton({
   const [state, setState] = useState<HandsFreeState | null>(null);
   const [pauseLeft, setPauseLeft] = useState(0);
   const listener = useRef<HandsFree | null>(null);
-  const callbacks = useRef({ onMessage, onNotice, onState });
+  const callbacks = useRef({ onMessage, onWake, onNotice, onState });
   useEffect(() => {
-    callbacks.current = { onMessage, onNotice, onState };
-  }, [onMessage, onNotice, onState]);
+    callbacks.current = { onMessage, onWake, onNotice, onState };
+  }, [onMessage, onWake, onNotice, onState]);
 
   const show = (next: HandsFreeState | null) => {
     if (next === "follow-up") setPauseLeft(FOLLOW_UP_SECONDS);
@@ -73,7 +76,7 @@ export function HandsFreeButton({
         if (listener.current === current) show(next);
       },
       onMessage: (text) => callbacks.current.onMessage(text),
-      onWake: () => chime(),
+      onWake: () => (callbacks.current.onWake ?? chime)(),
       onError: (error) => {
         if (listener.current === current) turnOff(describeVoiceError(error));
       },
