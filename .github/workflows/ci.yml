@@ -78,10 +78,18 @@ jobs:
       - name: Tests skipped
         if: needs.changes.outputs.python == 'false'
         run: echo "::notice::Only the dashboard, docs/ or Markdown changed, so the Python tests were skipped. They run on every push to main."
+      # Skipped until orjson releases a fix (3.13.0 is the newest; advisories published
+      # 2026-12-10). orjson comes only with LangGraph, through langsmith and langgraph-sdk, and
+      # LangGraph can't start without it, but nothing Syrion runs calls it: LangSmith tracing is
+      # off and no LangSmith client is created, and no remote LangGraph client is used. A test
+      # checks a brief run never calls it (tests/agents/test_tracing.py). Remove these four once a
+      # fixed orjson is in uv.lock.
       - name: Dependency audit (exact locked versions)
         run: |
           uv export --frozen --no-emit-project --all-groups --format requirements-txt -o "$RUNNER_TEMP/req.txt" -q
-          uv run pip-audit -r "$RUNNER_TEMP/req.txt" --no-deps --disable-pip --strict
+          uv run pip-audit -r "$RUNNER_TEMP/req.txt" --no-deps --disable-pip --strict \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
 
   # The runtime runs on the owner's Windows PC, and the file tools use Windows APIs (handles,
   # junctions, final paths) that the Linux job cannot exercise.
