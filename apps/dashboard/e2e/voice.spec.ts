@@ -398,7 +398,10 @@ test("Chat's Devices panel chooses the microphone Talk records from and the spea
   await page.keyboard.press("Enter");
   await messages(page).getByRole("button", { name: "Read aloud" }).click();
   await expect(page.getByRole("button", { name: "Stop speaking" })).toBeVisible();
-  expect(await sinks(page)).toEqual([await deviceId(page, "audiooutput", "Fake Audio Output 1")]);
+  // "Stop speaking" shows as soon as reading starts; the speaker is switched a moment later,
+  // before the first sound plays, so wait for it rather than reading it once.
+  const output = await deviceId(page, "audiooutput", "Fake Audio Output 1");
+  await expect.poll(() => sinks(page)).toEqual([output]);
 
   // Kept in this browser.
   await page.reload();
