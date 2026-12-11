@@ -51,15 +51,43 @@ export function encodeWav(samples: Float32Array, rate = VOICE_RATE): ArrayBuffer
   return buffer;
 }
 
-/** What a reply sounds like read aloud: the words, without Markdown or code. */
+/** One citation inside brackets: `1`, `SOURCE 1`, `Source 1` or `n: SOURCE 1`. */
+const CITE = String.raw`(?:n\s*:\s*)?(?:source\s*)?\d+`;
+const MORE = String.raw`(?:\s*[,;&]\s*(?:and\s+)?${CITE})*`;
+/** `[1]`, `[2, 5]`, `[SOURCE 4]`, `[n: SOURCE 2, SOURCE 5]`, `(SOURCE 8)`, `(source 3; source 4)`. */
+const CITATION = new RegExp(
+  String.raw`\s*(?:\[${CITE}${MORE}\]|\((?:n\s*:\s*)?source\s*\d+${MORE}\))`,
+  "gi",
+);
+/** "SOURCE 3" or "SOURCE 1, 2, and 5" written into a sentence; said as "one of your notes". */
+const SOURCE_IN_TEXT =
+  /(^|[.!?]\s+)?\b(?:SOURCE|Source)S?\s+\d+((?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:(?:SOURCE|Source)\s+)?\d+)*/g;
+/** A lead-in about the sources rather than the data: "Based on the provided sources, ". */
+const SOURCE_LEAD_IN =
+  /(^|[.!?:]\s+|\n\s*)(?:based on|according to|from|in|in the context of) (?:the |your )?(?:provided |given |retrieved )?(?:sources?|notes?|passages?)(?: provided)?,\s*/gi;
+/** "the provided sources" in the middle of a sentence; said as "your notes". */
+const PROVIDED_SOURCES = /\bthe (?:provided|given|retrieved) (?:sources|passages)\b/gi;
+
+function notesFor(before: string | undefined, more: string | undefined): string {
+  const words = more ? "your notes" : "one of your notes";
+  return before === undefined ? words : before + words[0]!.toUpperCase() + words.slice(1);
+}
+
+/**
+ * What a reply sounds like read aloud: the words, without Markdown, code or the source markers.
+ * The sources stay in the chat, under the reply; only what is said leaves them out.
+ */
 export function speechText(markdown: string): string {
   return markdown
     .replace(/```[\s\S]*?(```|$)/g, " (code block skipped) ")
     .replace(/`([^`]*)`/g, "$1")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/\[(\d+)\]/g, "") // citation markers
+    .replace(CITATION, "")
     .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
+    .replace(SOURCE_LEAD_IN, (_, before: string) => before)
+    .replace(SOURCE_IN_TEXT, (_, before?: string, more?: string) => notesFor(before, more))
+    .replace(PROVIDED_SOURCES, "your notes")
     .replace(/(\*\*|__|\*|_|~~)(?=\S)([\s\S]*?\S)\1/g, "$2")
     .replace(/https?:\/\/\S+/g, "a link")
     .replace(/\s+/g, " ")
