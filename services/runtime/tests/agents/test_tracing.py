@@ -63,3 +63,45 @@ def test_a_brief_run_creates_no_langsmith_client(monkeypatch: pytest.MonkeyPatch
     assert out == dict.fromkeys(names, section)
     assert "LANGSMITH_API_KEY" not in os.environ
     assert not langsmith_utils.tracing_is_enabled()
+
+
+def test_a_brief_run_never_calls_orjson(monkeypatch: pytest.MonkeyPatch) -> None:
+    """orjson comes with LangGraph (through langsmith and langgraph-sdk) and is skipped in the
+    dependency audit while PYSEC-2026-4403..4406 have no fixed release. That is only safe while
+    nothing Syrion runs calls it: tracing is off and no remote LangGraph client is used."""
+    import orjson
+    from langsmith._internal import _orjson
+
+    def refuse(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("orjson was called")
+
+    for module in (orjson, _orjson):
+        monkeypatch.setattr(module, "dumps", refuse)
+        monkeypatch.setattr(module, "loads", refuse)
+    section = {"state": "ok", "items": [{"title": 'a "quoted" title', "n": 1}]}
+    graph = build_graph(
+        BriefReaders(
+            lambda: section,
+            lambda: section,
+            lambda: section,
+            lambda _: section,
+            websites=lambda: section,
+            review=lambda _: section,
+            applications=lambda _: section,
+            study=lambda _: section,
+            repos=lambda _: section,
+        )
+    )
+    names = (
+        "jobs",
+        "inbox",
+        "projects",
+        "deadlines",
+        "websites",
+        "review",
+        "applications",
+        "study",
+        "repos",
+    )
+    out = run_graph(graph, dict.fromkeys(names, True))
+    assert out == dict.fromkeys(names, section)
