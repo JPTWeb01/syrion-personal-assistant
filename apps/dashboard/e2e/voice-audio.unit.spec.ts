@@ -55,8 +55,45 @@ test("a reply is read as words, without Markdown, code or links", () => {
     "> Done",
   ].join("\n");
   expect(speechText(reply)).toBe(
-    "Today Three things, see the note : Call Ana Pay rent at a link (code block skipped) Done",
+    "Today Three things, see the note: Call Ana Pay rent at a link (code block skipped) Done",
   );
+});
+
+test("a reply is read without its sources, which stay in the chat", () => {
+  const reply = [
+    "Based on the provided sources, RAG retrieves passages first [SOURCE 4].",
+    "It is listed as a gap in two job ads [SOURCE 2, SOURCE 5, SOURCE 7] and one course [2, 5].",
+    "One note (SOURCE 8) names the repository [8][3].",
+    "According to your notes, Docker runs the backend [Source 1; Source 6].",
+  ].join("\n");
+  expect(speechText(reply)).toBe(
+    "RAG retrieves passages first. It is listed as a gap in two job ads and one course. " +
+      "One note names the repository. Docker runs the backend.",
+  );
+});
+
+test("sources named inside a sentence are said as your notes", () => {
+  const reply = [
+    "As stated in SOURCE 3: MCP uses APIs.",
+    "SOURCE 4 lists JavaScript concepts and SOURCE 5 details React.",
+    "For example: SOURCE 1, 2, and 5 describe the project.",
+    "The App Router is used. [n: SOURCE 4] It is not defined in the provided sources.",
+    "Things changed. In the context of the provided sources, Docker builds the app.",
+  ].join("\n");
+  expect(speechText(reply)).toBe(
+    "As stated in one of your notes: MCP uses APIs. " +
+      "One of your notes lists JavaScript concepts and one of your notes details React. " +
+      "For example: your notes describe the project. " +
+      "The App Router is used. It is not defined in your notes. " +
+      "Things changed. Docker builds the app.",
+  );
+});
+
+test("what the sources say is still read, and other brackets are kept", () => {
+  expect(speechText("The sources do not list any Docker project.")).toBe(
+    "The sources do not list any Docker project.",
+  );
+  expect(speechText("Pay [about 20 dollars] by Friday.")).toBe("Pay [about 20 dollars] by Friday.");
 });
 
 test("long replies are split at sentence ends and capped", () => {
