@@ -1,6 +1,6 @@
 # Syrion Roadmap
 
-**Status:** Phases 0–6, 8 and 9 complete; Phase 7 in progress · **Last updated:** 2026-12-05
+**Status:** Phases 0–9 complete; Phase 10 in progress (10a–10c done) · **Last updated:** 2026-12-11
 
 Each phase ships on short-lived branches through pull requests. A phase is complete only when its
 exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
