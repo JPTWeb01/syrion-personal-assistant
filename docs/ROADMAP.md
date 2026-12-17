@@ -336,7 +336,11 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
 - [x] **10d, `syrion doctor`** ([ADR-0055](decisions/0055-syrion-doctor.md)): one read-only
   command checks Python, Git, the data folder, the database revision, the audit chain, the
   emergency stop, backups, old database copies, Ollama and its models, the dashboard and voice,
-  and prints the command that fixes each problem; `--json` for the installer; the smoke test
+  and prints the command that fixes each problem; `--json` for the installer; it is Phase 10's smoke test
+- [x] **Opening apps** ([ADR-0056](decisions/0056-open-apps.md)): "open VS Code" in Chat or
+  Hands-free opens an app the owner listed at the PC (`syrion apps add|list|remove|find`) at
+  once, with no card; only the owner's own message in a fixed form, refused from the phone and
+  during an emergency stop, every open audited
 - Windows installer and setup wizard (dependency checks, Ollama check, secure config, database
   init, desktop entry), export and import of configuration, upgrade guide
 - Final documentation

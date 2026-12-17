@@ -183,6 +183,12 @@ after installing, after an upgrade and after restoring a backup.
    note in `03_Projects` a `repo: FolderName` line in its frontmatter, then turn the switch on with a passkey in
    Settings → Chat search → Code projects, or `uv run syrion search on code` at the PC.
    `uv run syrion search status` shows how many code project files are indexed.
+9. Optional, so "open VS Code" in Chat or Hands-free opens an app (ADR-0056): find its Start
+   menu shortcut with `uv run syrion apps find code`, which prints a ready line such as
+   `uv run syrion apps add "Visual Studio Code" "C:\...\Visual Studio Code.lnk"`. Rename it
+   if you like (`uv run syrion apps add "VS Code" "C:\...\Visual Studio Code.lnk"`), or give a
+   program's `.exe` path. `uv run syrion apps list` shows the list; `remove NAME` takes one off.
+   Only listed apps open, only from the dashboard on this PC, never from the phone.
 
 ### Data directory
 

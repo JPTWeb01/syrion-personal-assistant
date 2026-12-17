@@ -79,6 +79,7 @@ from syrion_runtime.storage.database import (
     ensure_data_dir,
     upgrade_to_head,
 )
+from syrion_runtime.tools.apps import AppsStore
 from syrion_runtime.tools.career import applications_section, career_tools
 from syrion_runtime.tools.cloud import CloudLink, cloud_tools
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger
@@ -225,6 +226,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         # Dashboard chat history, kept until the owner deletes it (ADR-0020).
         app.state.chat = ChatStore(engine)
+        app.state.apps = AppsStore(engine)
         # Chat search over the sources the owner allowed, kept in a local index (ADR-0033).
         search = create_chat_search(
             engine=engine,
@@ -447,6 +449,7 @@ def _relay_client(
             retriever=state.retriever,
             activity=state.search_activity,
             remote=True,
+            apps=state.apps,
         ).run()
 
     def on_status(device: str) -> None:
