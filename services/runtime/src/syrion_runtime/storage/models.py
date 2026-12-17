@@ -375,13 +375,15 @@ class StoredMessage(Base):
 
 
 class SearchDoc(Base):
-    """One indexed note, past conversation or Job Finder item (ADR-0033). The FTS5 table
-    ``search_fts`` and its triggers are created by migrations 0012 and 0013 and are not part of
-    this metadata."""
+    """One indexed note, past conversation, Job Finder item or code project file (ADR-0033,
+    ADR-0054). The FTS5 table ``search_fts`` and its triggers are created by migrations 0012, 0013
+    and 0016 and are not part of this metadata."""
 
     __tablename__ = "search_docs"
     __table_args__ = (
-        CheckConstraint("source IN ('vault', 'chats', 'jobs')", name="ck_search_docs_source"),
+        CheckConstraint(
+            "source IN ('vault', 'chats', 'jobs', 'code')", name="ck_search_docs_source"
+        ),
         CheckConstraint(
             "classification IN ('public', 'private')", name="ck_search_docs_classification"
         ),

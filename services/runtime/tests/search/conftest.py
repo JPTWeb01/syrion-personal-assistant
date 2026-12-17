@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import Engine
 
 from syrion_runtime.chat.store import ChatStore
+from syrion_runtime.search.code import CodeSource
 from syrion_runtime.search.index import SearchIndex
 from syrion_runtime.search.indexer import Activity, Embedder, Indexer, VaultReader
 from syrion_runtime.search.jobs import JobsSource
@@ -114,7 +115,9 @@ def make_indexer(
     embeddings: FakeEmbeddings,
     clock: Clock,
 ) -> Callable[..., Indexer]:
-    def make(*, stopped: bool = False, jobs: JobsSource | None = None) -> Indexer:
+    def make(
+        *, stopped: bool = False, jobs: JobsSource | None = None, code: CodeSource | None = None
+    ) -> Indexer:
         return Indexer(
             engine=engine,
             index=SearchIndex(engine, clock=clock.ts),
@@ -125,6 +128,7 @@ def make_indexer(
             stopped=lambda: stopped,
             activity=Activity(),
             jobs=jobs,
+            code=code,
             clock=clock.ts,
         )
 

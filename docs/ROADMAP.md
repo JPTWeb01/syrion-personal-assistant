@@ -1,6 +1,6 @@
 # Syrion Roadmap
 
-**Status:** Phases 0–9 complete; Phase 10 in progress (10a–10c done) · **Last updated:** 2026-12-11
+**Status:** Phases 0–9 complete; Phase 10 in progress (10a–10c done) · **Last updated:** 2026-12-16
 
 Each phase ships on short-lived branches through pull requests. A phase is complete only when its
 exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
@@ -328,6 +328,11 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
   gets two indexes in migration 0015, search by meaning at the 20,000-passage cap (660–930 →
   31 ms) scores with numpy (ADR-0033); every migration tested down and back up on its own, and
   data written at 0014 kept through the upgrade with the audit log still verifying
+- [x] **Code projects in Chat search** ([ADR-0054](decisions/0054-code-projects-search.md)): a
+  "Code projects" switch, off by default, so Chat can answer questions about the owner's own
+  stack and projects; the repositories project notes name are read offline from their last
+  commit (overview, dependency files, docs, decision records, commit subjects), never source
+  code or the working folder; migration 0016 keeps the existing index and its embeddings
 - Windows installer and setup wizard (dependency checks, Ollama check, secure config, database
   init, desktop entry), export and import of configuration, upgrade guide
 - Final documentation

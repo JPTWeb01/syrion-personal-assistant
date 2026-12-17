@@ -1888,7 +1888,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "vault" | "chats" | "jobs";
+            source: "vault" | "chats" | "jobs" | "code";
         };
         /** CloudLimits */
         CloudLimits: {
@@ -2175,6 +2175,8 @@ export interface components {
             bytes: number;
             /** Chats */
             chats: number;
+            /** Code */
+            code: number;
             /** Embedded */
             embedded: number;
             /** Embedding Available */
@@ -2932,7 +2934,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "vault" | "chats" | "jobs" | "phone";
+            name: "vault" | "chats" | "jobs" | "code" | "phone";
             /** On */
             on: boolean;
             /** Until */

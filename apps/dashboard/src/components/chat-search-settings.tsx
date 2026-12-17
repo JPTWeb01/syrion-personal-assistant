@@ -79,8 +79,9 @@ export function ChatSearchSettings() {
     <Card className="space-y-3" aria-labelledby="chat-search-heading">
       <CardTitle id="chat-search-heading">Chat search</CardTitle>
       <CardDescription>
-        Let Chat look things up in your notes and past chats to answer you, and show where each
-        answer came from. Everything stays on this PC. Restricted notes are never searched. Each
+        Let Chat look things up in your notes, past chats and code projects to answer you, and show
+        where each answer came from. Everything stays on this PC. Restricted notes are never
+        searched, and code projects are read from their last commit, never their source code. Each
         switch lasts 90 days.
       </CardDescription>
       {status === null ? (
@@ -127,7 +128,8 @@ export function ChatSearchSettings() {
           <p>
             Index: {index.notes} {index.notes === 1 ? "note" : "notes"}, {index.chats}{" "}
             {index.chats === 1 ? "chat" : "chats"}, {index.jobs} Job Finder{" "}
-            {index.jobs === 1 ? "item" : "items"}, {index.passages} passages ({size(index.bytes)}).
+            {index.jobs === 1 ? "item" : "items"}, {index.code} code project{" "}
+            {index.code === 1 ? "file" : "files"}, {index.passages} passages ({size(index.bytes)}).
             {index.running && " Indexing now…"}
           </p>
           <p className="text-muted-foreground">

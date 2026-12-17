@@ -577,6 +577,7 @@ def search_status(settings: Settings) -> int:
     print(
         f"Index: {stats.documents.get('vault', 0)} notes, {stats.documents.get('chats', 0)} chats, "
         f"{stats.documents.get('jobs', 0)} Job Finder items, "
+        f"{stats.documents.get('code', 0)} code project files, "
         f"{stats.passages} passages ({stats.embedded} with embeddings)."
     )
     return EXIT_OK
@@ -1508,13 +1509,13 @@ def build_parser() -> argparse.ArgumentParser:
         switch = sources_commands.add_parser(state, help=f"switch a source {state}")
         switch.add_argument("name", help="vault, jobs, groq or gemini")
     search = commands.add_parser(
-        "search", help="Chat search over your notes, past chats and Job Finder"
+        "search", help="Chat search over your notes, past chats, Job Finder and code projects"
     )
     search_commands = search.add_subparsers(dest="search_command")
     search_commands.add_parser("status", help="show the switches and what the index holds")
     for state in ("on", "off"):
         switch = search_commands.add_parser(state, help=f"switch Chat search {state} for a source")
-        switch.add_argument("name", help="vault, chats, jobs or phone")
+        switch.add_argument("name", help="vault, chats, jobs, code or phone")
     search_commands.add_parser("rebuild", help="forget the index; Syrion builds it again")
     voice = commands.add_parser("voice", help="push-to-talk and spoken replies on this PC")
     voice_commands = voice.add_subparsers(dest="voice_command")

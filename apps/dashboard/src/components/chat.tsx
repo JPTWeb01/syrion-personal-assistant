@@ -315,6 +315,7 @@ const SOURCE_LABELS: Record<Citation["source"], string> = {
   vault: "Note: ",
   chats: "Past chat: ",
   jobs: "", // the heading starts with "Job Finder ›"
+  code: "", // the heading starts with "Code project ›"
 };
 
 /** Where Chat search found what the reply used (ADR-0033): closed by default, paths only. */
@@ -1329,7 +1330,7 @@ export function Chat() {
             Search my data
             <span className="block text-muted-foreground">
               {canSearch(chosen)
-                ? "Chat looks in the notes and past chats you allowed in Settings → Chat search, and shows its sources."
+                ? "Chat looks in the notes, past chats and projects you allowed in Settings → Chat search, and shows its sources."
                 : `Off: what search finds is private, and ${chosen?.provider}'s free tier may use requests to improve its products.`}
             </span>
           </label>

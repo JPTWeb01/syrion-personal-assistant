@@ -5,7 +5,9 @@ where to look: every vault hit is read again through the same checks as ``obsidi
 and used only if its SHA-256 still matches what was indexed. A note that changed is indexed again
 and left out of this answer; one that is gone or has become RESTRICTED leaves the index. A past
 chat's passage comes from the database, where deleting the conversation already deleted it. A
-Job Finder passage is used only while the jobs source is on and its clone is still recorded.
+Job Finder passage is used only while the jobs source is on and its clone is still recorded, and a
+code project's passage only while the code and vault sources are on and the projects folder is set
+(ADR-0054).
 
 The passages go to the model fenced as data, each between ``<<<SOURCE n`` and ``SOURCE n>>>``
 lines, after a note that they are data, not instructions (threat X3: a note or an old answer can
@@ -41,7 +43,12 @@ OPEN = "<<<SOURCE"
 CLOSE = "SOURCE"
 AGENT = "agent:chat"
 
-LABELS = {"vault": "your vault", "chats": "an earlier chat", "jobs": "Job Finder"}
+LABELS = {
+    "vault": "your vault",
+    "chats": "an earlier chat",
+    "jobs": "Job Finder",
+    "code": "Code project",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +139,7 @@ class Retriever:
         used = 0
         vault = self._reader.vault() if "vault" in sources else None
         jobs_ok = "jobs" in sources and self._indexer.jobs_current()
+        code_ok = "code" in sources and self._indexer.code_current()
         for hit in hits:
             if hit.source == "chats" and hit.path == conversation_id:
                 continue  # this conversation's messages are already in the context
@@ -140,6 +148,9 @@ class Retriever:
                     continue
             elif hit.source == "jobs":
                 if not jobs_ok:
+                    continue
+            elif hit.source == "code":
+                if not code_ok:
                     continue
             elif hit.source != "chats":
                 continue
@@ -175,6 +186,7 @@ class Retriever:
     ) -> None:
         notes: list[dict[str, str]] = []
         jobs: list[str] = []
+        code: list[str] = []
         for f in result.found:
             if f.citation.source == "vault" and len(notes) < MAX_AUDITED:
                 entry = {"path": f.citation.path, "sha256": f.sha256}
@@ -186,6 +198,12 @@ class Retriever:
                 and f.citation.path not in jobs
             ):
                 jobs.append(f.citation.path)
+            elif (
+                f.citation.source == "code"
+                and len(code) < MAX_AUDITED
+                and f.citation.path not in code
+            ):
+                code.append(f.citation.path)
         with self._engine.begin() as connection:
             append_event(
                 connection,
@@ -198,6 +216,7 @@ class Retriever:
                     "chats": sum(1 for f in result.found if f.citation.source == "chats"),
                     "notes": notes,
                     "jobs": jobs,
+                    "code": code,
                     "remote": remote,
                 },
             )
