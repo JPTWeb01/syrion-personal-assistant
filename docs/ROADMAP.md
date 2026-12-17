@@ -1,6 +1,6 @@
 # Syrion Roadmap
 
-**Status:** Phases 0–9 complete; Phase 10 in progress (10a–10c done) · **Last updated:** 2026-12-16
+**Status:** Phases 0–9 complete; Phase 10 in progress (10a–10d done) · **Last updated:** 2026-12-17
 
 Each phase ships on short-lived branches through pull requests. A phase is complete only when its
 exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
@@ -333,6 +333,10 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
   stack and projects; the repositories project notes name are read offline from their last
   commit (overview, dependency files, docs, decision records, commit subjects), never source
   code or the working folder; migration 0016 keeps the existing index and its embeddings
+- [x] **10d, `syrion doctor`** ([ADR-0055](decisions/0055-syrion-doctor.md)): one read-only
+  command checks Python, Git, the data folder, the database revision, the audit chain, the
+  emergency stop, backups, old database copies, Ollama and its models, the dashboard and voice,
+  and prints the command that fixes each problem; `--json` for the installer; the smoke test
 - Windows installer and setup wizard (dependency checks, Ollama check, secure config, database
   init, desktop entry), export and import of configuration, upgrade guide
 - Final documentation

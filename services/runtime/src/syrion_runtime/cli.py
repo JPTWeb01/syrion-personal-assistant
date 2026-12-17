@@ -36,6 +36,9 @@ revision and SHA-256 (ADR-0051); ``syrion voice status`` shows whether they are 
 ``syrion backup set|show|create|list|verify|restore`` keeps backups of Syrion's own data (ADR-0052):
 one a day into the folder chosen here, the newest 14 kept. Restoring needs the runtime closed and
 keeps the database it replaces beside it.
+
+``syrion doctor`` checks, read-only, everything Syrion needs on this PC and prints the command that
+fixes each problem (ADR-0055); ``--json`` gives the same for scripts such as the installer.
 """
 
 from __future__ import annotations
@@ -57,7 +60,7 @@ from urllib.parse import quote
 
 from sqlalchemy import Engine, create_engine, inspect
 
-from syrion_runtime import credentials
+from syrion_runtime import credentials, doctor
 from syrion_runtime.audit.chain import append_event, verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
 from syrion_runtime.credentials import PROVIDERS, ApiKey, KeyStoreError, Secret
@@ -1427,6 +1430,15 @@ def backup_restore(settings: Settings, name: str, *, yes: bool) -> int:
     return EXIT_OK
 
 
+def doctor_run(settings: Settings, *, as_json: bool = False) -> int:
+    checks = doctor.run_checks(settings)
+    if as_json:
+        print(json.dumps(doctor.as_json(checks), indent=2))
+    else:
+        print(doctor.report(checks))
+    return EXIT_BROKEN if any(c.state == "fail" for c in checks) else EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="syrion", description="Syrion owner tools")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1604,6 +1616,10 @@ def build_parser() -> argparse.ArgumentParser:
     backup_restore_command.add_argument(
         "--yes", action="store_true", help="do not ask to type RESTORE"
     )
+    doctor_command = commands.add_parser(
+        "doctor", help="check everything Syrion needs and how to fix what is missing"
+    )
+    doctor_command.add_argument("--json", action="store_true", help="print the checks as JSON")
     return parser
 
 
@@ -1687,6 +1703,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.backup_command == "restore":
             return backup_restore(settings, args.file, yes=args.yes)
         return backup_show(settings)
+    if args.command == "doctor":
+        return doctor_run(get_settings(), as_json=args.json)
     if args.command == "stop":
         return stop(get_settings(), args.reason)
     if args.command == "status":
