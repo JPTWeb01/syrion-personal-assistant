@@ -7,7 +7,8 @@ it and re-splits only the notes whose SHA-256 changed. A note that is gone, or h
 RESTRICTED, leaves the index. A source whose switch is off, or expired, is forgotten.
 
 Job Finder (6d-2) is read from its clone's last fetched commit, only when that commit changed
-since the last pass; a match, lesson or guide that is no longer there leaves the index.
+since the last pass; a match, lesson or guide that is no longer there leaves the index. The code
+projects (ADR-0054) are read the same way: each repository again only when its last commit changed.
 
 Embeddings come afterwards, in small batches, and only while no chat reply is running, so
 indexing never slows the owner down. Without the embedding model the passages wait, and search
@@ -24,7 +25,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from sqlalchemy import Engine, func, select
 
@@ -47,6 +48,9 @@ from syrion_runtime.tools.vault import (
     hidden_name,
     restricted_name,
 )
+
+if TYPE_CHECKING:
+    from syrion_runtime.search.code import CodeSource
 
 log = logging.getLogger(__name__)
 
@@ -296,11 +300,14 @@ class Indexer:
         stopped: Callable[[], bool],
         activity: Activity,
         jobs: JobsSource | None = None,
+        code: CodeSource | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._engine = engine
         self._jobs = jobs
         self._jobs_commit: str | None = None  # what the jobs index was last built from
+        self._code = code
+        self._code_commits: dict[str, str] = {}  # repository name -> the commit it was read at
         self.index = index
         self._permission = permission
         self._reader = reader
@@ -366,13 +373,17 @@ class Indexer:
                             self.index.clear(source)
                         if source == "jobs":
                             self._jobs_commit = None
+                        elif source == "code":
+                            self._code_commits = {}
                         continue
                     if source == "vault":
                         self._index_vault()
                     elif source == "chats":
                         self._index_chats()
-                    else:
+                    elif source == "jobs":
                         self._index_jobs()
+                    else:
+                        self._index_code()
                 self._embed()
                 self.status.last_pass = int(self._clock())
             finally:
@@ -384,6 +395,7 @@ class Indexer:
             self.index.clear()
             self.status.full = False
             self._jobs_commit = None
+            self._code_commits = {}
         self.request()
 
     def _put(self, source: str, path: str, **values: object) -> bool:
@@ -516,6 +528,56 @@ class Indexer:
         current = {d.path for d in docs}
         self.index.remove("jobs", [p for p in known if p not in current])
         self._jobs_commit = commit if complete else None
+
+    def _index_code(self) -> None:
+        code = self._code
+        repos = code.repos() if code is not None else None
+        if code is None or repos is None:
+            self.index.clear("code")
+            self._code_commits = {}
+            return
+        known = self.index.documents("code")
+        current: set[str] = set()
+        for repo in repos:
+            if not self._yield():
+                return
+            prefix = f"{repo.name}:"
+            kept = {p for p in known if p.startswith(prefix)}
+            if self._code_commits.get(repo.name) == repo.commit and kept:
+                current |= kept
+                continue
+            now = int(self._clock())
+            complete = True
+            for doc in code.documents(repo):
+                if not self._yield():
+                    return
+                current.add(doc.path)
+                info = known.get(doc.path)
+                if info is not None and info.sha256 == doc.sha256:
+                    continue
+                complete = (
+                    self._put(
+                        "code",
+                        doc.path,
+                        sha256=doc.sha256,
+                        size=sum(len(p.text) for p in doc.passages),
+                        mtime=now,
+                        classification="private",
+                        passages=doc.passages,
+                    )
+                    and complete
+                )
+            if complete:
+                self._code_commits[repo.name] = repo.commit
+            else:
+                self._code_commits.pop(repo.name, None)
+        self.index.remove("code", [p for p in known if p not in current])
+        names = {r.name for r in repos}
+        self._code_commits = {n: c for n, c in self._code_commits.items() if n in names}
+
+    def code_current(self) -> bool:
+        """The code projects may still be used: their sources are on and the folder is set."""
+        return self._code is not None and self._code.root() is not None
 
     def jobs_current(self) -> bool:
         """Job Finder may still be used: its source is on and its clone is still recorded."""

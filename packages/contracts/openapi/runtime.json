@@ -1844,7 +1844,8 @@
             "enum": [
               "vault",
               "chats",
-              "jobs"
+              "jobs",
+              "code"
             ],
             "title": "Source",
             "type": "string"
@@ -2663,6 +2664,10 @@
             "title": "Chats",
             "type": "integer"
           },
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
           "embedded": {
             "title": "Embedded",
             "type": "integer"
@@ -2722,6 +2727,7 @@
           "notes",
           "chats",
           "jobs",
+          "code",
           "passages",
           "embedded",
           "bytes",
@@ -5017,6 +5023,7 @@
               "vault",
               "chats",
               "jobs",
+              "code",
               "phone"
             ],
             "title": "Name",

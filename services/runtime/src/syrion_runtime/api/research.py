@@ -34,7 +34,7 @@ router = APIRouter(prefix="/api/research", responses=ERRORS)
 
 class ResearchSource(BaseModel):
     n: int  # the [n] the answer cites
-    source: str  # vault, chats or jobs
+    source: str  # vault, chats, jobs or code
     path: str  # the note's path, the conversation's id, or a Job Finder match
     heading: str
     excerpt: str  # the start of the passage

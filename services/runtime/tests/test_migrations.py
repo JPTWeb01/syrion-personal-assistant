@@ -81,6 +81,65 @@ def test_0013_rebuilds_the_index_for_job_finder_and_keeps_the_switches(tmp_path:
     engine.dispose()
 
 
+def _search_rows(c: object) -> tuple[list[tuple[object, ...]], ...]:
+    run = c.execute  # type: ignore[attr-defined]
+    return (
+        [tuple(r) for r in run(text("SELECT * FROM search_docs ORDER BY id"))],
+        [tuple(r) for r in run(text("SELECT * FROM search_chunks ORDER BY id"))],
+        [
+            tuple(r)
+            for r in run(text("SELECT rowid FROM search_fts WHERE search_fts MATCH 'adobo'"))
+        ],
+    )
+
+
+def test_0016_keeps_the_index_and_its_embeddings_and_allows_code(tmp_path: Path) -> None:
+    """ADR-0054: unlike 0013, the index is kept (re-embedding it takes the CPU a long while)."""
+    url = _url(tmp_path)
+    config = alembic_config(url)
+    command.upgrade(config, "0015")
+    engine = create_engine(url)
+    insert_doc = text(
+        "INSERT INTO search_docs(id, source, path, sha256, size, mtime, classification, "
+        "indexed_at) VALUES (:id, :source, :path, :s, 1, 1, 'private', 1)"
+    )
+    insert_chunk = text(
+        "INSERT INTO search_chunks(id, doc_id, position, heading, text, embedding) "
+        "VALUES (:id, :doc, 0, 'Recipes', :t, :e)"
+    )
+    with engine.begin() as c:
+        c.execute(insert_doc, {"id": 7, "source": "vault", "path": "a.md", "s": "0" * 64})
+        c.execute(insert_doc, {"id": 9, "source": "jobs", "path": "match/1", "s": "1" * 64})
+        c.execute(insert_chunk, {"id": 30, "doc": 7, "t": "adobo with vinegar", "e": b"\x01" * 8})
+        c.execute(insert_chunk, {"id": 31, "doc": 9, "t": "a job, not adobo", "e": None})
+        with pytest.raises(IntegrityError):
+            c.execute(insert_doc, {"id": 11, "source": "code", "path": "X:a", "s": "2" * 64})
+        before = _search_rows(c)
+    engine.dispose()
+    assert before[2] == [(30,), (31,)]
+
+    command.upgrade(config, "0016")
+    engine = create_engine(url)
+    with engine.begin() as c:
+        assert _search_rows(c) == before
+        c.execute(insert_doc, {"id": 11, "source": "code", "path": "X:README.md", "s": "2" * 64})
+        c.execute(insert_chunk, {"id": 32, "doc": 11, "t": "adobo app in Flask", "e": None})
+        c.execute(text("DELETE FROM search_chunks WHERE id = 31"))  # the FTS triggers still work
+        c.execute(text("DELETE FROM search_docs WHERE id = 9"))
+        assert [r[0] for r in c.execute(text("SELECT id FROM search_chunks"))] == [30, 32]
+        assert _search_rows(c)[2] == [(30,), (32,)]
+    engine.dispose()
+
+    command.downgrade(config, "0015")
+    engine = create_engine(url)
+    with engine.begin() as c:
+        docs, chunks, fts = _search_rows(c)
+        assert [d[0] for d in docs] == [7]  # the code rows go; the rest stays
+        assert chunks == [before[1][0]]
+        assert fts == [(30,)]
+    engine.dispose()
+
+
 def _revisions() -> list[str]:
     script = ScriptDirectory.from_config(alembic_config("sqlite://"))
     return [r.revision for r in reversed(list(script.walk_revisions()))]

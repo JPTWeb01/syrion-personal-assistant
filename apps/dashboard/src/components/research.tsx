@@ -85,6 +85,7 @@ const SOURCE_LABELS: Record<string, string> = {
   vault: "Note",
   chats: "Chat",
   jobs: "Job Finder",
+  code: "Code project",
 };
 
 function refusal(code: string, detail = ""): string {

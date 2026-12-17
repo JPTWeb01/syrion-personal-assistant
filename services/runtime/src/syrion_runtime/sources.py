@@ -63,7 +63,7 @@ SOURCES: dict[str, SourceInfo] = {
         SourceInfo(
             "code",
             "Code projects",
-            "Read a project's README, roadmap and recent commits to refresh its note",
+            "Read your projects' committed READMEs, docs, dependency files and recent commits",
         ),
     )
 }

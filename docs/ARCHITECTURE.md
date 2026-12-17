@@ -237,7 +237,7 @@ Gemini; Groq's official `groq` SDK; Ollama's REST API.
 | Store | Location | Contents |
 |---|---|---|
 | SQLite (runtime) | PC, runtime data dir | Conversations, tasks, approvals, audit log, model registry, usage, settings |
-| Vector index | PC, runtime data dir | Embeddings of approved vault content (Phase 6) |
+| Search index | PC, `syrion.db` | Chat search passages (FTS5) and their embeddings from the sources switched on: notes, past chats, Job Finder, code projects (ADR-0033, ADR-0054) |
 | MySQL (relay) | Hostinger | Owner credential public keys, sessions, device token hash, encrypted envelopes with TTL |
 | Obsidian vault | PC, owner-chosen path | The owner's notes; Syrion reads and writes only with approval |
 

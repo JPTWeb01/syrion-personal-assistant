@@ -124,11 +124,14 @@ uv python install 3.13
 uv sync
 uv run syrion-runtime --dev          # binds 127.0.0.1 only
 
-# Dashboard
-cd apps/dashboard
-npm ci
-npm run dev
+# Dashboard, from the repository root
+npm ci                               # installs and links both workspaces
+npm run dashboard:dev                # or dashboard:build, served by the runtime
 ```
+
+Run `npm ci` from the repository root, not inside `apps/dashboard`. The repository is an npm
+workspace: installing in the dashboard folder skips the link to `packages/contracts`, and the
+build then fails to type check with "Cannot find module '@syrion/contracts/runtime'".
 
 ### Production-like setup on the owner's PC
 
@@ -162,13 +165,17 @@ npm run dev
 7. Allow the folders file tools may read with `uv run syrion roots add PATH`, and mark folders
    inside them that must never be read with `--restricted`. The runtime data directory can't be
    a root. Run this as the owner at the PC; no dashboard page or agent can change roots.
+8. Optional, so Chat can answer questions about your own projects and stack (ADR-0054): set the
+   folder holding your repositories with `uv run syrion projects set PATH`, give each project
+   note in `03_Projects` a `repo: FolderName` line in its frontmatter, then turn the switch on with a passkey in
+   Settings → Chat search → Code projects, or `uv run syrion search on code` at the PC.
+   `uv run syrion search status` shows how many code project files are indexed.
 
 ### Data directory
 
 ```
 %ProgramData%\Syrion\                (SYRION_DATA_DIR; ACL: SYSTEM, Administrators, owner, syrion-runtime)
-├── syrion.db                         SQLite: state, approvals, audit
-├── index/                            vector index (Phase 6)
+├── syrion.db                         SQLite: state, approvals, audit, Chat search index
 ├── note-backups/                     copies of notes before Syrion edits them (ADR-0030)
 └── logs/                             redacted logs
 ```

@@ -16,8 +16,10 @@ MAX_CITATIONS = 12
 @dataclass(frozen=True, slots=True)
 class Citation:
     n: int  # the SOURCE number the model saw
-    source: str  # "vault", "chats" or "jobs"
-    path: str  # the note's path in the vault, the conversation's id, or "match/<id>" and so on
+    source: str  # "vault", "chats", "jobs" or "code"
+    # The note's path in the vault, the conversation's id, "match/<id>" and so on, or
+    # "<repo>:<path in the repository>".
+    path: str
     heading: str
 
 

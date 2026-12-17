@@ -30,7 +30,7 @@ Threats and residual risks are analysed in [THREAT_MODEL.md](THREAT_MODEL.md).
 |---|---|
 | Owner chats with a **local** model; nothing is read or sent anywhere | No |
 | Owner's message would be sent to **Groq or Gemini** | **Yes**: cloud transmission card |
-| Chat searches the notes or past chats the owner switched on in Settings → Chat search, to answer the owner's message (ADR-0033) | No per message: a standing switch, off by default, turned on with a passkey on the PC, lasting 90 days, every search audited |
+| Chat searches the notes, past chats, Job Finder or code projects the owner switched on in Settings → Chat search, to answer the owner's message (ADR-0033) | No per message: a standing switch, off by default, turned on with a passkey on the PC, lasting 90 days, every search audited |
 | An agent proposes **any** tool use: reading or searching files or notes, web access, writes, deletes, commands, installs, config changes, messages, publishing, external APIs | **Yes**: operation card |
 
 Read-only operations are not exempt. Reading a file is a tool call, and every tool call needs an
@@ -562,6 +562,12 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
 - Job Finder in Chat search (6d-2) is read from the clone's last fetched commit with the same
   reader and field cleaning as the Jobs page, never fetched by the indexer, never `profile.json`
   or `seen.json`, and used only while the `jobs` source is on. It is PRIVATE like every passage.
+- Code projects in Chat search (ADR-0054) are only the repositories project notes name, resolved
+  inside the projects folder as the note refresh resolves them, and read through offline git from
+  `HEAD`: never the working folder (so `.env` and uncommitted files are out of reach), never
+  source code, never fetched. Files over 256 KiB, and any file or commit subject that matches a
+  secret pattern, are left out. They are used only while the `code` and vault sources are on and
+  the projects folder is set, and are PRIVATE like every passage.
 - Imported ChatGPT and Claude chats (ADR-0034) are untrusted data. The importer reads only
   `conversations.json` from the export, capped at 512 MiB however the ZIP describes it, never
   images or attachments. Each message is written inside a fenced `~~~text` block longer than any
