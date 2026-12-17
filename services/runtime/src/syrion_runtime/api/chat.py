@@ -30,6 +30,11 @@ the phone switch) and gives the model what it found, fenced as data. ``started``
 passages came from, or why nothing was searched, and the answer is stored with those citations,
 never the passages' text. With passages, a cloud request is always PRIVATE.
 
+Opening apps (ADR-0056): a message that is only "open X" (or "launch X", "Syrion, start X"),
+with X an app the owner listed at the PC, opens it at once and is answered "Opening X." by Syrion
+herself, model ``syrion``, without a model or a card. It is matched before any model sees the
+message, refused from a phone and during an emergency stop, and audited.
+
 Protocol, one JSON object per text frame:
   client  {"type": "send", "content": str, "model": str | null, "conversation_id": str | null,
            "public": bool, "history": "full" | "new",      these two matter for cloud models
@@ -88,10 +93,14 @@ from syrion_runtime.llm.types import MAX_MESSAGE_CHARS, ChatRequest, Chunk, Tool
 from syrion_runtime.search.citations import Citation
 from syrion_runtime.search.indexer import Activity
 from syrion_runtime.search.retrieve import Retrieval, Retriever
+from syrion_runtime.tools import apps as app_tools
+from syrion_runtime.tools.apps import AppsStore
 from syrion_runtime.tools.cloud import CloudRefused
 
 STOP_POLL_S = 0.5
 MAX_FRAME_CHARS = MAX_MESSAGE_CHARS + TEXT_CHARS + 8192
+# Replies Syrion gives herself, with no model: "Opening VS Code." (ADR-0056).
+APP_MODEL = "syrion"
 ConversationId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 
 
@@ -355,8 +364,10 @@ class ChatConnection:
         retriever: Retriever | None = None,
         activity: Activity | None = None,
         remote: bool = False,
+        apps: AppsStore | None = None,
     ) -> None:
         self._ws = websocket
+        self._apps = apps
         self._retriever = retriever
         self._activity = activity or Activity()
         self._remote = remote
@@ -473,6 +484,18 @@ class ChatConnection:
         except AttachmentError as error:
             await self._send({"type": "refused", "code": error.code, "detail": ""})
             return True
+        if self._apps is not None and frame.attachment is None:
+            request = app_tools.parse_open(frame.content)
+            said = None if request is None else await asyncio.to_thread(self._open_app, request)
+            if said is not None:
+                return await self._start(
+                    frame,
+                    iter([Chunk(content=said, done=True)]),
+                    frame.conversation_id,
+                    APP_MODEL,
+                    0,
+                    Retrieval(note="skipped"),
+                )
         if self._is_cloud(frame.model):
             return await self._propose(frame)
         try:
@@ -484,6 +507,13 @@ class ChatConnection:
             await self._send({"type": "refused", "code": error.code, "detail": ""})
             return True
         return await self._start(frame, *prepared)
+
+    def _open_app(self, request: app_tools.OpenRequest) -> str | None:
+        """Open a listed app, in a thread; what Syrion says, or None for the model to answer."""
+        if self._apps is None:
+            return None
+        stopped = self._stops.status() is not None
+        return app_tools.reply(self._apps, request, remote=self._remote, stopped=stopped)
 
     def _is_cloud(self, model: str | None) -> bool:
         try:
@@ -780,6 +810,7 @@ async def chat_socket(websocket: WebSocket) -> None:
         token=token,
         retriever=getattr(app.state, "retriever", None),
         activity=getattr(app.state, "search_activity", None),
+        apps=getattr(app.state, "apps", None),
     )
     await connection.run()
 

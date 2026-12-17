@@ -39,6 +39,10 @@ keeps the database it replaces beside it.
 
 ``syrion doctor`` checks, read-only, everything Syrion needs on this PC and prints the command that
 fixes each problem (ADR-0055); ``--json`` gives the same for scripts such as the installer.
+
+``syrion apps add|list|remove|find`` keeps the apps Chat and Hands-free may open by name, with no
+card: "open VS Code" (ADR-0056). The list is changed only here, at the PC, and every change is
+audited.
 """
 
 from __future__ import annotations
@@ -80,6 +84,7 @@ from syrion_runtime.sources import SourceError, Sources
 from syrion_runtime.storage import backup as backups
 from syrion_runtime.storage.backup import BackupError, BackupService, protected_dirs
 from syrion_runtime.storage.database import create_db_engine, ensure_data_dir, upgrade_to_head
+from syrion_runtime.tools.apps import AppRefused, AppsStore, find_shortcuts
 from syrion_runtime.tools.chat_import import (
     SPEAKERS,
     ImportRefused,
@@ -389,6 +394,59 @@ def projects_clear(settings: Settings) -> int:
         print("No projects folder was set.")
         return EXIT_OK
     print("Projects folder cleared. Refreshing a project note refuses until it is set again.")
+    return EXIT_OK
+
+
+@contextmanager
+def _apps(settings: Settings) -> Iterator[AppsStore]:
+    with _engine(settings) as engine:
+        yield AppsStore(engine)
+
+
+def apps_add(settings: Settings, name: str, path: str) -> int:
+    """At the PC: an app Chat may open by name with no card (ADR-0056)."""
+    with _apps(settings) as store:
+        try:
+            app = store.add(name, path)
+        except AppRefused as error:
+            print(f"App not added ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    print(f"Added {app.name}: {app.path}")
+    print(f'Say or type "open {app.name}" in Chat and it opens at once, with no card.')
+    return EXIT_OK
+
+
+def apps_list(settings: Settings) -> int:
+    with _apps(settings) as store:
+        listed = store.apps()
+    if not listed:
+        print("No apps yet. Add one with `syrion apps add NAME PATH`; `syrion apps find TEXT`")
+        print("finds Start menu shortcuts to use as PATH.")
+        return EXIT_OK
+    width = max(len(a.name) for a in listed)
+    for app in listed:
+        missing = "" if Path(app.path).is_file() else "  (not found)"
+        print(f"{app.name:<{width}}  {app.path}{missing}")
+    return EXIT_OK
+
+
+def apps_remove(settings: Settings, name: str) -> int:
+    with _apps(settings) as store:
+        removed = store.remove(name)
+    if removed is None:
+        print(f"{name} is not on the list.", file=sys.stderr)
+        return EXIT_BROKEN
+    print(f"Removed {removed.name}. Chat can no longer open it.")
+    return EXIT_OK
+
+
+def apps_find(text: str) -> int:
+    found = find_shortcuts(text)
+    if not found:
+        print(f"No Start menu shortcut matches {text!r}. Give the program's .exe path instead.")
+        return EXIT_OK
+    for shortcut in found:
+        print(f'syrion apps add "{shortcut.stem}" "{shortcut}"')
     return EXIT_OK
 
 
@@ -1620,6 +1678,16 @@ def build_parser() -> argparse.ArgumentParser:
         "doctor", help="check everything Syrion needs and how to fix what is missing"
     )
     doctor_command.add_argument("--json", action="store_true", help="print the checks as JSON")
+    apps = commands.add_parser("apps", help="apps Chat may open by name")
+    apps_commands = apps.add_subparsers(dest="apps_command", required=True)
+    apps_add_command = apps_commands.add_parser("add", help="let Chat open an app by name")
+    apps_add_command.add_argument("name", help='what you will call it, for example "VS Code"')
+    apps_add_command.add_argument("path", help="the program (.exe) or its shortcut (.lnk)")
+    apps_commands.add_parser("list", help="the apps Chat may open")
+    apps_remove_command = apps_commands.add_parser("remove", help="take an app off the list")
+    apps_remove_command.add_argument("name")
+    apps_find_command = apps_commands.add_parser("find", help="find Start menu shortcuts")
+    apps_find_command.add_argument("text", help="part of the app's name")
     return parser
 
 
@@ -1705,6 +1773,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return backup_show(settings)
     if args.command == "doctor":
         return doctor_run(get_settings(), as_json=args.json)
+    if args.command == "apps":
+        if args.apps_command == "find":
+            return apps_find(args.text)
+        settings = get_settings()
+        if args.apps_command == "add":
+            return apps_add(settings, args.name, args.path)
+        if args.apps_command == "remove":
+            return apps_remove(settings, args.name)
+        return apps_list(settings)
     if args.command == "stop":
         return stop(get_settings(), args.reason)
     if args.command == "status":
