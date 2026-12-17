@@ -133,6 +133,19 @@ Run `npm ci` from the repository root, not inside `apps/dashboard`. The reposito
 workspace: installing in the dashboard folder skips the link to `packages/contracts`, and the
 build then fails to type check with "Cannot find module '@syrion/contracts/runtime'".
 
+### Checking the install
+
+```powershell
+cd services/runtime
+uv run syrion doctor                 # add --json for scripts
+```
+
+`syrion doctor` (ADR-0055) checks, read-only, everything Syrion needs: Python 3.13, Git, the data
+folder, the database and its revision, the audit chain, the emergency stop, backups, old
+pre-migration database copies, Ollama and its models, the dashboard build and voice. Each `FAIL`
+or `WARN` line is followed by the command that fixes it. It exits 1 if anything fails. Run it
+after installing, after an upgrade and after restoring a backup.
+
 ### Production-like setup on the owner's PC
 
 1. Add the folders file tools may read with `uv run syrion roots add PATH` (step 7), then run
