@@ -191,6 +191,11 @@ after installing, after an upgrade and after restoring a backup.
    "Open websites in". Remove takes one off. At the PC the same works with
    `uv run syrion apps add|add-site|add-file|list|remove|find|browser`. Only listed entries open, only
    from the dashboard on this PC, never from the phone.
+10. Optional, so saying "Syrion" near the PC opens Chat in its own window with Hands-free on
+   (ADR-0058): set up voice first (`uv run syrion voice setup`), then turn on Settings → Wake by
+   voice with a passkey, or run `uv run syrion voice wake on` at the PC. While it is on the
+   runtime keeps Windows' default microphone open. `uv run syrion voice wake status` shows it;
+   `uv run syrion voice wake off` or the Turn off button stops it.
 
 ### Data directory
 

@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     # Whether a backup is made each day into the folder from `syrion backup set` (ADR-0052); tests
     # turn it off.
     backup_timer: bool = True
+    # Whether the wake word listener may run when its switch is on (ADR-0058); tests turn it off.
+    wake_listener: bool = True
 
     @field_validator("host")
     @classmethod

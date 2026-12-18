@@ -535,6 +535,15 @@ are refused under the emergency stop, run one request at a time and are not offe
 relay. Voice models come only from `syrion voice setup`, pinned by commit and SHA-256, and are
 checked again on load.
 
+Wake by voice (ADR-0058): off by default. Turning it on needs a passkey (or `syrion voice wake on`
+at the PC); turning it off doesn't; both are audited. While on, the runtime itself keeps Windows'
+default microphone open, checks at most the first 3 s of each stretch of speech in memory for the
+name and keeps nothing. A wake only opens the local Chat page (`http://localhost:<port>/chat/`) or
+wakes an open one: no message is sent, and whatever follows goes through Hands-free and its cards.
+It is quiet while Chat's Hands-free listens, during an emergency stop, while the voice model is
+busy and for 8 s after a wake. The routes need the session, turning on needs the runtime's Origin,
+and none is relayed.
+
 The local dashboard's pages are a static Next.js export that inlines a few bootstrap scripts. The
 runtime allows exactly those by SHA-256 hash, computed per HTML file, and nothing else inline:
 `script-src 'self' 'sha256-…'`, `style-src 'self'`, `connect-src 'self'`, `default-src 'none'`,

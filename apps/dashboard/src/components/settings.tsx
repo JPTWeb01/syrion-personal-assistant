@@ -11,6 +11,7 @@ import { ThisPhone } from "@/components/this-phone";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { VoiceSettings } from "@/components/voice-settings";
+import { WakeSettings } from "@/components/wake-settings";
 import { useMode } from "@/lib/mode";
 
 const SECTIONS = [
@@ -46,6 +47,9 @@ export function Settings() {
       </RequireSession>
       <RequireSession what="Voice">
         <VoiceSettings />
+      </RequireSession>
+      <RequireSession what="Wake by voice">
+        <WakeSettings />
       </RequireSession>
       <RequireSession what="the morning brief">
         <BriefSettings />

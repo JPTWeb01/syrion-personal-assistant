@@ -53,6 +53,7 @@ def settings(tmp_path: Path) -> Settings:
         search_worker=False,
         website_timer=False,
         backup_timer=False,
+        wake_listener=False,
     )
 
 
