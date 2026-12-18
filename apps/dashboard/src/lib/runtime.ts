@@ -49,6 +49,11 @@ export type AgentTask = Schemas["TaskResponse"];
 export type Website = Schemas["WebsiteResponse"];
 export type WebsiteCheck = Schemas["WebsiteCheckResponse"];
 export type WebsiteEvery = Website["every"];
+export type AppsStatus = Schemas["AppsResponse"];
+export type ListedApp = Schemas["AppResponse"];
+export type AppKind = ListedApp["kind"];
+export type AppBrowser = AppsStatus["browser"];
+export type AppShortcut = Schemas["ShortcutResponse"];
 export type CareerStatus = Schemas["CareerStatusResponse"];
 export type Application = Schemas["ApplicationResponse"];
 export type ApplicationStatus = CareerStatus["statuses"][number];
@@ -222,6 +227,18 @@ const localApi = {
     request<Website>("POST", `/api/websites/${encodeURIComponent(id)}/check`),
   removeWebsite: (id: string) =>
     request<void>("POST", `/api/websites/${encodeURIComponent(id)}/remove`),
+  apps: () => request<AppsStatus>("GET", "/api/apps"),
+  appShortcuts: () => request<Schemas["ShortcutsResponse"]>("GET", "/api/apps/shortcuts"),
+  addAppOptions: (name: string, kind: AppKind, target: string) =>
+    request<Schemas["AddAppOptionsResponse"]>("POST", "/api/apps/add/options", {
+      name,
+      kind,
+      target,
+    }),
+  addApp: (name: string, kind: AppKind, target: string, credential: unknown) =>
+    request<ListedApp>("POST", "/api/apps/add", { name, kind, target, credential }),
+  removeApp: (name: string) => request<void>("POST", "/api/apps/remove", { name }),
+  setAppBrowser: (browser: AppBrowser) => request<void>("POST", "/api/apps/browser", { browser }),
 };
 
 type Api = typeof localApi;
@@ -443,6 +460,25 @@ const WEBSITE_MESSAGES: Record<string, string> = {
   stopped: "The emergency stop is on. Resume first.",
 };
 
+/** Refusals from Macro settings (ADR-0057). */
+const APPS_MESSAGES: Record<string, string> = {
+  bad_name: "Give it a short name of letters, numbers and spaces, like VS Code.",
+  not_absolute: "Paste the program's full path, starting with a drive like C:\\.",
+  not_a_program: "Only .exe programs and .lnk shortcuts can be added.",
+  not_found: "Nothing is at that path on this PC.",
+  not_a_document:
+    "Only documents, pictures, music and videos can be added, never a file that can run code.",
+  network_path: "Only files and folders on this PC can be added, not on a network share.",
+  bad_url: "That isn't a web address. Type something like youtube.com.",
+  not_web: "Only http:// and https:// websites can be added.",
+  too_many: "The list is full (50). Remove one first.",
+  no_browser: "That browser isn't installed on this PC.",
+  not_listed: "That one is no longer on the list. Reload the page.",
+  no_challenge: "The passkey prompt expired. Press Add again.",
+  verification_failed: "The passkey signature didn't match. Nothing was added.",
+  stopped: "The emergency stop is on. Resume first.",
+};
+
 /** Refusals from the emergency stop endpoints. */
 const STOP_MESSAGES: Record<string, string> = {
   verification_failed: "The passkey signature didn't match this stop. Syrion is still stopped.",
@@ -454,9 +490,20 @@ const STOP_MESSAGES: Record<string, string> = {
 export function describeError(
   error: unknown,
   context:
-    "approval" | "stop" | "pairing" | "source" | "search" | "brief" | "website" | null = null,
+    | "approval"
+    | "stop"
+    | "pairing"
+    | "source"
+    | "search"
+    | "brief"
+    | "website"
+    | "apps"
+    | null = null,
 ): string {
   if (error instanceof ApiError) {
+    // A route this runtime doesn't have yet answers 404 not_found: it is older than the dashboard.
+    if (context === "apps" && error.status === 404 && error.code === "not_found")
+      return "This PC's Syrion is older than the dashboard. Restart Syrion, then try again.";
     const message =
       (context === "approval" && APPROVAL_MESSAGES[error.code]) ||
       (context === "stop" && STOP_MESSAGES[error.code]) ||
@@ -465,6 +512,7 @@ export function describeError(
       (context === "search" && SEARCH_MESSAGES[error.code]) ||
       (context === "brief" && BRIEF_MESSAGES[error.code]) ||
       (context === "website" && WEBSITE_MESSAGES[error.code]) ||
+      (context === "apps" && APPS_MESSAGES[error.code]) ||
       MESSAGES[error.code];
     return message ?? `The runtime refused (${error.code}).`;
   }

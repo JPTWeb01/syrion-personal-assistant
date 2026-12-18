@@ -14,6 +14,7 @@ import {
   Search,
   Settings,
   TrendingUp,
+  Zap,
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
@@ -34,6 +35,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/agents/", label: "Agents", icon: Bot },
   { href: "/developer/", label: "Developer", icon: Code },
   { href: "/websites/", label: "Websites", icon: Globe },
+  { href: "/macros/", label: "Macro settings", icon: Zap },
   { href: "/approvals/", label: "Approvals", icon: ShieldCheck, remote: true },
   { href: "/usage/", label: "Usage", icon: ChartColumn },
   { href: "/audit/", label: "Audit", icon: ScrollText },

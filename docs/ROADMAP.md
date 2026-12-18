@@ -341,6 +341,10 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
   Hands-free opens an app the owner listed at the PC (`syrion apps add|list|remove|find`) at
   once, with no card; only the owner's own message in a fixed form, refused from the phone and
   during an emergency stop, every open audited
+- [x] **Macro settings** ([ADR-0057](decisions/0057-apps-settings.md)): add apps from the Start
+  menu or a pasted path, websites ("open YouTube"), documents and folders ("open budget"),
+  from the dashboard with a passkey;
+  choose the browser websites open in; a changed shortcut isn't opened
 - Windows installer and setup wizard (dependency checks, Ollama check, secure config, database
   init, desktop entry), export and import of configuration, upgrade guide
 - Final documentation
