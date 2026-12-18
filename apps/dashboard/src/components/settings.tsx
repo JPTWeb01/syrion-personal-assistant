@@ -31,9 +31,18 @@ const SECTIONS = [
 export function Settings() {
   const mode = useMode();
   if (mode === null) return null;
-  // On a phone only its own pairing is here, and it is shown signed in or not, so a revoked phone
-  // can always be forgotten. Passkeys and paired phones are managed on the PC.
-  if (mode === "remote") return <ThisPhone />;
+  // On a phone only its own pairing and its voice choices are here (ADR-0059). The pairing is shown
+  // signed in or not, so a revoked phone can always be forgotten. Passkeys and paired phones are
+  // managed on the PC.
+  if (mode === "remote")
+    return (
+      <div className="space-y-6">
+        <ThisPhone />
+        <RequireSession what="Voice">
+          <VoiceSettings />
+        </RequireSession>
+      </div>
+    );
   return (
     <div className="space-y-6">
       <RequireSession what="your passkeys">

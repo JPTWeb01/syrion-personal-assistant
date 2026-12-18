@@ -156,6 +156,9 @@ def test_pages_may_use_the_microphone_but_no_other_device(signed_in: TestClient)
 
 
 def test_no_voice_route_through_the_relay(tmp_path: Path) -> None:
+    # A phone has its own sealed voice requests (ADR-0059), never the PC's HTTP routes.
     from syrion_runtime.relay_client import dispatch
 
-    assert "voice" not in Path(dispatch.__file__).read_text(encoding="utf-8").lower()
+    assert "/api/voice" not in Path(dispatch.__file__).read_text(encoding="utf-8")
+    voice = {name for name in dispatch.Dispatcher._HANDLERS if "voice" in name}
+    assert voice == {"voice.status", "voice.hear", "voice.speak", "voice.part"}

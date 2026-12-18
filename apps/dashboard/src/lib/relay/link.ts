@@ -46,6 +46,8 @@ export const ONLINE_WITHIN = 90;
 /** The PC drops anything sealed more than 5 minutes before it reads it. */
 export const REQUEST_TIMEOUT_MS = 60_000;
 const POLL_VISIBLE_MS = 2_000;
+/** While an answer is awaited, such as a spoken piece (ADR-0059), the outbox is read more often. */
+const POLL_WAITING_MS = 1_000;
 const POLL_HIDDEN_MS = 15_000;
 const STATUS_EVERY_MS = 10_000;
 
@@ -134,7 +136,9 @@ export class RelayLink {
       await this.pollOutbox();
       if (this.view.ended) break;
       const visible = typeof document === "undefined" || document.visibilityState === "visible";
-      await this.sleep(visible || this.pending.size > 0 ? POLL_VISIBLE_MS : POLL_HIDDEN_MS);
+      await this.sleep(
+        this.pending.size > 0 ? POLL_WAITING_MS : visible ? POLL_VISIBLE_MS : POLL_HIDDEN_MS,
+      );
     }
   }
 

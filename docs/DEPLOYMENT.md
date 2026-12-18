@@ -196,6 +196,10 @@ after installing, after an upgrade and after restoring a backup.
    voice with a passkey, or run `uv run syrion voice wake on` at the PC. While it is on the
    runtime keeps Windows' default microphone open. `uv run syrion voice wake status` shows it;
    `uv run syrion voice wake off` or the Turn off button stops it.
+11. Voice on the paired phone (ADR-0059) needs voice set up on the PC (step above) and the relay
+   site deployed again after updating (Actions → Deploy relay → Run workflow on `main`), so the
+   phone gets the new page. Restart Syrion on the PC too. The phone's Talk, Read aloud and
+   Hands-free then use its own microphone and speaker; Settings on the phone has the Voice choices.
 
 ### Data directory
 

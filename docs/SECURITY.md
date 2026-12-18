@@ -531,8 +531,8 @@ word; tools and cloud requests still need their approval cards). Recordings are
 16 kHz mono 16-bit WAV of 0.3–60 s, `audio/wav` only, with the size checked from the header and
 again while the body streams; they are read in memory by the standard library and never written,
 decoded by FFmpeg, logged or stored. The voice routes need the session and the runtime's Origin,
-are refused under the emergency stop, run one request at a time and are not offered through the
-relay. Voice models come only from `syrion voice setup`, pinned by commit and SHA-256, and are
+are refused under the emergency stop and run one request at a time. The relay doesn't forward them;
+a paired phone has its own sealed requests instead (below). Voice models come only from `syrion voice setup`, pinned by commit and SHA-256, and are
 checked again on load.
 
 Wake by voice (ADR-0058): off by default. Turning it on needs a passkey (or `syrion voice wake on`
@@ -543,6 +543,15 @@ wakes an open one: no message is sent, and whatever follows goes through Hands-f
 It is quiet while Chat's Hands-free listens, during an emergency stop, while the voice model is
 busy and for 8 s after a wake. The routes need the session, turning on needs the runtime's Origin,
 and none is relayed.
+
+Voice on a paired phone (ADR-0059): the sealed requests `voice.status`, `voice.hear`,
+`voice.speak` and `voice.part` use the same `VoiceService`, so the emergency stop, one request at a
+time and the length limits apply. A phone's recording arrives as G.711 mu-law in base64url parts of
+at most 22 KiB, at most 60 s in all; the PC turns it into samples with a 256-entry table, so no
+audio decoder runs on what a device sends. Spoken replies are encoded on the PC from Piper's own
+audio (PyAV: Opus or AAC). Unfinished recordings and unsent reply parts are kept in memory, one of
+each per phone, for at most 60 s. Nothing is written to disk or logged but lengths and timing. The
+relay sees only the number and size of messages.
 
 The local dashboard's pages are a static Next.js export that inlines a few bootstrap scripts. The
 runtime allows exactly those by SHA-256 hash, computed per HTML file, and nothing else inline:
@@ -742,7 +751,7 @@ Where each test is proved at the end of Phase 2 (paths under `services/runtime/t
 | S-09 | `gateway/test_stop.py` (`test_s09_*`, including a restart), `auth/test_stop_api.py` |
 | S-10 | Phase 2 part: file text that looks like an operation or approval creates and approves nothing (`tools/test_file_tools.py`, `test_s10_*`). Completed with agents and RAG in Phase 6 |
 | S-11 | Logs: `test_redaction.py`. Dashboard bundle: the CI step "No API keys in the bundle (S-11)". Repository: Gitleaks. Relay storage: Phase 5 |
-| S-12 | Phase 5. The relay side (5a): unknown devices, reused sequence numbers, malformed envelopes and clock skew are refused (`services/relay/tests/QueueTest.php`, `ContractTest.php`). The runtime side (5b), with a simulated phone: forged, altered, replayed, reordered, moved, stale and unknown-device envelopes and forged pairing requests are refused (`tests/relay/test_client.py`, `test_pairing.py`, `tests/test_relay_crypto.py`). The browser side (5c): the dashboard reproduces every value in the shared vectors (`e2e/relay-crypto.unit.spec.ts`), and pairing, sign-in, chat, approvals, stop, a revoked phone and an offline PC are tested at phone size against a fake relay (`e2e/remote.spec.ts`) |
+| S-12 | Phase 5. The relay side (5a): unknown devices, reused sequence numbers, malformed envelopes and clock skew are refused (`services/relay/tests/QueueTest.php`, `ContractTest.php`). The runtime side (5b), with a simulated phone: forged, altered, replayed, reordered, moved, stale and unknown-device envelopes and forged pairing requests are refused (`tests/relay/test_client.py`, `test_pairing.py`, `tests/test_relay_crypto.py`). The browser side (5c): the dashboard reproduces every value in the shared vectors (`e2e/relay-crypto.unit.spec.ts`), and pairing, sign-in, chat, approvals, stop, a revoked phone, an offline PC and voice (ADR-0059) are tested at phone size against a fake relay (`e2e/remote.spec.ts`); the phone's voice requests and their limits (`tests/relay/test_voice.py`) |
 | S-13 | `gateway/test_security.py`, `tools/test_file_tools.py` (`test_s08_s13_*`); for every Phase 7 agent, `agents/test_registry.py::test_s08_s13_an_approval_is_only_its_own_agents` |
 | S-14 | `tools/test_file_tools.py` (`test_s14_*`), `tools/test_paths.py`; secrets in a cloud payload: `gateway/test_cloud.py` |
 | S-15 | `test_local_only.py` |
