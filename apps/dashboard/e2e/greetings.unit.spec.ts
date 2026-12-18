@@ -4,7 +4,13 @@
  */
 import { expect, test } from "@playwright/test";
 
-import { greeting, greetingsFor, partOfDay } from "../src/lib/greetings";
+import {
+  ACKNOWLEDGEMENTS,
+  greeting,
+  greetingsFor,
+  partOfDay,
+  wakeReplies,
+} from "../src/lib/greetings";
 
 const at = (hour: number) => new Date(2026, 11, 11, hour, 15);
 
@@ -48,4 +54,20 @@ test("the same greeting is never said twice in a row", () => {
     expect(next).not.toBe(last);
     last = next;
   }
+});
+
+test("she greets once each time Chat opens, then answers in a word or two", () => {
+  const reply = wakeReplies();
+  expect(greetingsFor(8)).toContain(reply(at(8)));
+  let last = reply(at(8), () => 0);
+  expect(ACKNOWLEDGEMENTS).toContain(last);
+  for (let i = 0; i < 20; i++) {
+    const next = reply(at(8), () => 0);
+    expect(ACKNOWLEDGEMENTS).toContain(next);
+    expect(next).not.toBe(last);
+    last = next;
+  }
+  for (const ack of ACKNOWLEDGEMENTS) expect(ack.split(" ").length).toBeLessThanOrEqual(3);
+  // Opening Chat again greets again.
+  expect(greetingsFor(8)).toContain(wakeReplies()(at(8)));
 });

@@ -60,3 +60,34 @@ export function greeting(now: Date = new Date(), random: () => number = Math.ran
   last = picked;
   return picked;
 }
+
+/**
+ * Said instead of a greeting once she has greeted the owner since Chat opened: a word or two, so
+ * the owner can go on at once.
+ */
+export const ACKNOWLEDGEMENTS: readonly string[] = [
+  "Yes?",
+  "Go ahead.",
+  "I'm listening.",
+  "Yes, go on.",
+  "Listening.",
+];
+
+/**
+ * What she says each time "Syrion" is said alone, for one opening of Chat: the greeting the first
+ * time, then a short acknowledgement, never the same one twice in a row.
+ */
+export function wakeReplies(): (now?: Date, random?: () => number) => string {
+  let greeted = false;
+  let lastAck: string | null = null;
+  return (now = new Date(), random = Math.random) => {
+    if (!greeted) {
+      greeted = true;
+      return greeting(now, random);
+    }
+    const choices = ACKNOWLEDGEMENTS.filter((a) => a !== lastAck);
+    const picked = choices[Math.min(choices.length - 1, Math.floor(random() * choices.length))]!;
+    lastAck = picked;
+    return picked;
+  };
+}
