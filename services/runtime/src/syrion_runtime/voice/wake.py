@@ -76,6 +76,12 @@ ABOVE_NOISE = 3.0
 KEEP_SPEAKING = 0.6
 START_BLOCKS = 2
 LONGEST_SPEECH = 20.0
+# The browser boosts the microphone (automatic gain control); the runtime reads it raw, where a
+# webcam's microphone puts ordinary speech at 0.01-0.03 and a quiet room near 0.0001. So the wake
+# listener's floor is lower, and quiet speech is raised before it is turned into text.
+WAKE_MIN_SPEECH = 0.003
+LOUDEST_GAIN = 20.0
+TARGET_PEAK = 0.5
 
 
 class SpeechGate:
@@ -85,8 +91,9 @@ class SpeechGate:
     same cases.
     """
 
-    def __init__(self, block_seconds: float) -> None:
+    def __init__(self, block_seconds: float, min_speech: float = MIN_SPEECH) -> None:
         self.block_seconds = block_seconds
+        self.min_speech = min_speech
         self.noise = 0.003
         self._loud = 0
         self.speaking = False
@@ -95,7 +102,7 @@ class SpeechGate:
 
     def push(self, level: float) -> tuple[bool, bool]:
         """(speech is going on, speech started with this block)."""
-        threshold = max(MIN_SPEECH, self.noise * ABOVE_NOISE)
+        threshold = max(self.min_speech, self.noise * ABOVE_NOISE)
         is_loud = level >= (threshold * KEEP_SPEAKING if self.speaking else threshold)
         if level < self.noise:
             self.noise = max(0.001, self.noise * 0.9 + level * 0.1)
@@ -128,6 +135,15 @@ class SpeechGate:
         self.speaking = False
         self.quiet = 0.0
         self._spoken = 0.0
+
+
+def louder(samples: Samples) -> Samples:
+    """Quiet speech raised so its peak is ``TARGET_PEAK``, by at most ``LOUDEST_GAIN`` times."""
+    peak = float(np.max(np.abs(samples))) if len(samples) else 0.0
+    if peak <= 0.0 or peak >= TARGET_PEAK:
+        return samples
+    gain = min(TARGET_PEAK / peak, LOUDEST_GAIN)
+    return (samples * gain).astype(np.float32)
 
 
 def rms(samples: Samples) -> float:
@@ -376,7 +392,7 @@ class WakeListener:
         self._rest_until = -math.inf
         self._on = self._read()
         self.error: str | None = None
-        self._gate = SpeechGate(BLOCK_SECONDS)
+        self._gate = SpeechGate(BLOCK_SECONDS, WAKE_MIN_SPEECH)
         self._recent: list[Samples] = []
         self._speech: list[Samples] | None = None
         self._quit = threading.Event()
@@ -495,7 +511,7 @@ class WakeListener:
 
     def _check(self, samples: Samples) -> None:
         try:
-            text = self._voice.transcribe(samples).text
+            text = self._voice.transcribe(louder(samples)).text
         except VoiceError as error:
             logger.info("wake: speech not checked (%s)", error.code)
             return

@@ -49,3 +49,11 @@ listening while no page is open, and that is the runtime.
 - The runtime uses Windows' default microphone, not the one chosen in Chat's Devices, which the
   browser keeps to itself.
 - The runtime must be running; Phase 10's installer starts it at sign-in.
+
+## Amendment (2026-12-18): quiet microphones
+The browser boosts the microphone (automatic gain control); the runtime reads it raw. On the
+owner's webcam microphone a still room measured about 0.0001 and "Syrion" 0.009-0.025, so the
+dashboard's speech floor of 0.015 let most wakes pass unheard. The wake listener now treats sound
+above 0.003 (or three times the room's noise) as speech, and raises quiet speech to a peak of 0.5,
+by at most 20 times, before it is turned into text. Nothing else changes: still only the first
+3 s, in memory, only for the name. A louder room only means more speech is checked and dropped.

@@ -21,6 +21,7 @@ from syrion_runtime.voice.wake import (
     SpeechGate,
     WakeListener,
     WakeRefused,
+    louder,
     on_challenge,
     rms,
     wake_word,
@@ -40,6 +41,7 @@ class FakeVoice:
     def __init__(self, text: str = "Syrion") -> None:
         self.text = text
         self.heard: list[float] = []
+        self.peaks: list[float] = []
         self.listen = True
         self.error: str | None = None
 
@@ -50,6 +52,7 @@ class FakeVoice:
         if self.error is not None:
             raise VoiceError(self.error)
         self.heard.append(len(samples) / 16_000)
+        self.peaks.append(float(np.max(np.abs(samples))))
         return Transcript(text=self.text, seconds=len(samples) / 16_000)
 
 
@@ -363,3 +366,40 @@ def test_the_cli_turns_it_on_and_off(
         assert not _listener(engine, FakeVoice(), []).on
     finally:
         get_settings.cache_clear()
+
+
+def test_a_webcam_microphone_s_quiet_speech_wakes_her(engine: Engine) -> None:
+    # Measured on the owner's webcam microphone: a still room near 0.0001, "Syrion" at 0.01-0.025.
+    voice, opened = FakeVoice(), []
+    listener = _listener(engine, voice, opened)
+    listener.turn_on()
+    room = np.full(BLOCK, 0.0001, dtype=np.float32)
+    speech = (np.sin(np.arange(BLOCK) / 3) * 0.013).astype(np.float32)  # rms about 0.009
+    for block in [room] * 20 + [speech] * 6 + [room] * 8:
+        listener.hear(block)
+    assert opened == [1]
+    # It was raised before being turned into text.
+    assert voice.peaks
+    assert voice.peaks[0] == pytest.approx(0.26, abs=0.01)
+
+
+def test_the_room_alone_wakes_nothing(engine: Engine) -> None:
+    voice, opened = FakeVoice(), []
+    listener = _listener(engine, voice, opened)
+    listener.turn_on()
+    rng = np.random.default_rng(0)
+    for _ in range(100):
+        listener.hear((rng.standard_normal(BLOCK) * 0.0008).astype(np.float32))
+    assert voice.heard == []
+    assert opened == []
+
+
+def test_quiet_speech_is_raised_and_loud_speech_left_alone() -> None:
+    quiet = np.array([0.0, 0.05, -0.1], dtype=np.float32)
+    assert float(np.max(np.abs(louder(quiet)))) == pytest.approx(0.5)
+    faint = np.array([0.0, 0.001], dtype=np.float32)
+    assert float(np.max(np.abs(louder(faint)))) == pytest.approx(0.02)  # at most 20 times
+    loud = np.array([0.0, 0.8], dtype=np.float32)
+    assert louder(loud) is loud
+    silent = np.zeros(4, dtype=np.float32)
+    assert louder(silent) is silent
