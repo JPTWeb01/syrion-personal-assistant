@@ -14,6 +14,7 @@ const PAGES = [
   { path: "/agents/", heading: "Agents" },
   { path: "/developer/", heading: "Developer" },
   { path: "/websites/", heading: "Websites" },
+  { path: "/macros/", heading: "Macro settings" },
   { path: "/approvals/", heading: "Approvals" },
   { path: "/usage/", heading: "Usage" },
   { path: "/audit/", heading: "Audit log" },

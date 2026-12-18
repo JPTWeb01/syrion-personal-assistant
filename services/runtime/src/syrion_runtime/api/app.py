@@ -18,6 +18,7 @@ from syrion_runtime.agents.registry import AgentRegistry
 from syrion_runtime.agents.tracing import force_tracing_off
 from syrion_runtime.api import agents as agents_api
 from syrion_runtime.api import approvals as approvals_api
+from syrion_runtime.api import apps as apps_api
 from syrion_runtime.api import auth as auth_api
 from syrion_runtime.api import backup as backup_api
 from syrion_runtime.api import brief as brief_api
@@ -226,7 +227,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         # Dashboard chat history, kept until the owner deletes it (ADR-0020).
         app.state.chat = ChatStore(engine)
-        app.state.apps = AppsStore(engine)
+        # Apps and websites the owner listed, opened from their own "open X" (ADR-0056/0057).
+        app.state.apps = AppsStore(engine, stopped=lambda: app.state.stops.status() is not None)
         # Chat search over the sources the owner allowed, kept in a local index (ADR-0033).
         search = create_chat_search(
             engine=engine,
@@ -414,6 +416,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     learning_api.install(app)
     voice_api.install(app)
     backup_api.install(app)
+    apps_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

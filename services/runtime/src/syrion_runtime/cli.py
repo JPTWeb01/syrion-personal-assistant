@@ -40,8 +40,10 @@ keeps the database it replaces beside it.
 ``syrion doctor`` checks, read-only, everything Syrion needs on this PC and prints the command that
 fixes each problem (ADR-0055); ``--json`` gives the same for scripts such as the installer.
 
-``syrion apps add|list|remove|find`` keeps the apps Chat and Hands-free may open by name, with no
-card: "open VS Code" (ADR-0056). The list is changed only here, at the PC, and every change is
+``syrion apps add|add-site|add-file|list|remove|find|browser`` keeps the apps, websites,
+documents and folders Chat and Hands-free may open by name, with no card: "open VS Code", "open
+YouTube", "open budget" (ADR-0056, ADR-0057).
+The list is changed here, at the PC, or in Macro settings with a passkey; every change is
 audited.
 """
 
@@ -416,17 +418,59 @@ def apps_add(settings: Settings, name: str, path: str) -> int:
     return EXIT_OK
 
 
+def apps_add_site(settings: Settings, name: str, url: str) -> int:
+    """At the PC: a website Chat may open by name with no card (ADR-0057)."""
+    with _apps(settings) as store:
+        try:
+            app = store.add(name, url, kind="site")
+        except AppRefused as error:
+            print(f"Website not added ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    print(f"Added {app.name}: {app.target}")
+    print(f'Say or type "open {app.name}" in Chat and it opens at once, with no card.')
+    return EXIT_OK
+
+
+def apps_add_file(settings: Settings, name: str, path: str) -> int:
+    """At the PC: a document or folder Chat may open by name with no card (ADR-0057)."""
+    with _apps(settings) as store:
+        try:
+            app = store.add(name, path, kind="file")
+        except AppRefused as error:
+            print(f"Not added ({error.code}): {error.detail}", file=sys.stderr)
+            return EXIT_BROKEN
+    print(f"Added {app.name} ({app.kind}): {app.target}")
+    print(f'Say or type "open {app.name}" in Chat and it opens at once, with no card.')
+    return EXIT_OK
+
+
+def apps_browser(settings: Settings, browser: str | None) -> int:
+    """Show or choose the browser websites open in (ADR-0057)."""
+    with _apps(settings) as store:
+        installed = store.browsers()
+        if browser is not None:
+            try:
+                store.set_browser(browser)
+            except AppRefused as error:
+                print(f"Browser not changed ({error.code}): {error.detail}", file=sys.stderr)
+                return EXIT_BROKEN
+        chosen = store.browser()
+    print(f"Websites open in: {chosen}")
+    print("Installed: " + ", ".join(["default", *sorted(installed)]))
+    return EXIT_OK
+
+
 def apps_list(settings: Settings) -> int:
     with _apps(settings) as store:
-        listed = store.apps()
+        listed = [(app, store.is_present(app)) for app in store.apps()]
     if not listed:
-        print("No apps yet. Add one with `syrion apps add NAME PATH`; `syrion apps find TEXT`")
-        print("finds Start menu shortcuts to use as PATH.")
+        print("No apps yet. Add them in Macro settings, or with `syrion apps add NAME PATH`")
+        print("(`syrion apps find TEXT` finds Start menu shortcuts) and `syrion apps add-site`.")
         return EXIT_OK
-    width = max(len(a.name) for a in listed)
-    for app in listed:
-        missing = "" if Path(app.path).is_file() else "  (not found)"
-        print(f"{app.name:<{width}}  {app.path}{missing}")
+    width = max(len(app.name) for app, _ in listed)
+    for app, present in listed:
+        missing = "" if present else "  (not found)"
+        print(f"{app.name:<{width}}  {app.kind:<6}  {app.target}{missing}")
     return EXIT_OK
 
 
@@ -1686,6 +1730,20 @@ def build_parser() -> argparse.ArgumentParser:
     apps_commands.add_parser("list", help="the apps Chat may open")
     apps_remove_command = apps_commands.add_parser("remove", help="take an app off the list")
     apps_remove_command.add_argument("name")
+    apps_site_command = apps_commands.add_parser("add-site", help="let Chat open a website by name")
+    apps_site_command.add_argument("name", help='what you will call it, for example "YouTube"')
+    apps_site_command.add_argument("url", help="its address, for example youtube.com")
+    apps_file_command = apps_commands.add_parser(
+        "add-file", help="let Chat open a document or folder by name"
+    )
+    apps_file_command.add_argument("name", help='what you will call it, for example "Budget"')
+    apps_file_command.add_argument("path", help="the document or folder's full path")
+    apps_browser_command = apps_commands.add_parser(
+        "browser", help="show or choose the browser websites open in"
+    )
+    apps_browser_command.add_argument(
+        "browser", nargs="?", choices=["default", "chrome", "edge", "firefox"]
+    )
     apps_find_command = apps_commands.add_parser("find", help="find Start menu shortcuts")
     apps_find_command.add_argument("text", help="part of the app's name")
     return parser
@@ -1781,6 +1839,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return apps_add(settings, args.name, args.path)
         if args.apps_command == "remove":
             return apps_remove(settings, args.name)
+        if args.apps_command == "add-file":
+            return apps_add_file(settings, args.name, args.path)
+        if args.apps_command == "add-site":
+            return apps_add_site(settings, args.name, args.url)
+        if args.apps_command == "browser":
+            return apps_browser(settings, args.browser)
         return apps_list(settings)
     if args.command == "stop":
         return stop(get_settings(), args.reason)

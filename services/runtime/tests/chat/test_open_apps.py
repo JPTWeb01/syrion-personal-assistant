@@ -28,8 +28,8 @@ class Launcher:
     def __init__(self) -> None:
         self.opened: list[str] = []
 
-    def __call__(self, path: str) -> None:
-        self.opened.append(path)
+    def __call__(self, _program: str | None, target: str) -> None:
+        self.opened.append(target)
 
 
 @pytest.fixture

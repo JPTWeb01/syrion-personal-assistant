@@ -19,9 +19,11 @@ Threats and residual risks are analysed in [THREAT_MODEL.md](THREAT_MODEL.md).
    time-limited, atomically consumed and audited. No standing, blanket or permanent permissions,
    with one narrow exception: Chat search (ADR-0033) may read the sources the owner switched on,
    for 90 days at a time, to answer the owner's own messages. It can't write, send or run anything.
-   A second: Chat opens an app the owner listed at the PC with `syrion apps add` when the owner's
-   own message is "open" and its name (ADR-0056). It launches only that program, with no
-   arguments, never from the phone or during an emergency stop, and every open is audited.
+   A second: Chat opens an app, website, document or folder the owner listed at the PC (with
+   `syrion apps` or in Macro settings with a passkey) when the owner's own message is "open"
+   and its name (ADR-0056, ADR-0057). It launches only that program, that address in the chosen
+   browser, or that document (never a type that runs code) or folder, with no other arguments,
+   never from the phone or during an emergency stop, and every open is audited.
 4. **Authorization happens on the PC.** The Hostinger relay is an untrusted courier.
 5. **Defense in depth.** OS permissions, path policy, schema validation, gateway checks and audit
    each work on their own.
@@ -34,7 +36,7 @@ Threats and residual risks are analysed in [THREAT_MODEL.md](THREAT_MODEL.md).
 | Owner chats with a **local** model; nothing is read or sent anywhere | No |
 | Owner's message would be sent to **Groq or Gemini** | **Yes**: cloud transmission card |
 | Chat searches the notes, past chats, Job Finder or code projects the owner switched on in Settings → Chat search, to answer the owner's message (ADR-0033) | No per message: a standing switch, off by default, turned on with a passkey on the PC, lasting 90 days, every search audited |
-| Owner's own message is "open" and the name of an app they listed at the PC with `syrion apps add` (ADR-0056) | No: the list is the approval; at the PC only, not during an emergency stop, every open audited |
+| Owner's own message is "open" and the name of an app, website, document or folder they listed at the PC with `syrion apps` or in Macro settings with a passkey (ADR-0056, ADR-0057) | No: the list is the approval; at the PC only, not during an emergency stop, every open audited |
 | An agent proposes **any** tool use: reading or searching files or notes, web access, writes, deletes, commands, installs, config changes, messages, publishing, external APIs | **Yes**: operation card |
 
 Read-only operations are not exempt. Reading a file is a tool call, and every tool call needs an
@@ -169,7 +171,14 @@ LangSmith tracing forced off and its keys removed from the process.
 - Parameters are validated before a card is shown and again before execution.
 - **Opening apps (ADR-0056)** is not a tool a model can call. The runtime matches the owner's own
   message against a fixed pattern before any model sees it, and launches only a path from the
-  owner's list with `os.startfile`, no shell and no arguments.
+  owner's list with `os.startfile`, no shell and no arguments. A listed website opens with
+  `os.startfile(url)` or `[browser.exe, url]` for the chosen browser; the address is http(s)
+  only and re-checked first. A `.lnk` that changed since it was added is refused (ADR-0057).
+  A listed document or folder opens with `os.startfile`; only an allowlist of document
+  extensions is accepted (never `.exe`, `.bat`, `.ps1`, `.vbs`, `.js`, `.hta`, `.msi`, `.reg`,
+  macro-enabled Office files, `.html` or `.svg`), checked on the given and resolved path, and
+  network paths and alternate data streams are refused.
+  Adding from Macro settings needs a passkey assertion over the exact name, kind and target.
 - **Paths (ADR-0014):** a target must already be a canonical absolute path inside a PRIVATE root
   the owner added with `syrion roots add`. Refused without touching the disk: `..` and `.`
   segments, relative paths, UNC and `\\?\` / `\\.\` prefixes, alternate data streams, device
