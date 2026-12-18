@@ -41,3 +41,9 @@ Until now Chat sent the model no system message, so it answered as a generic mod
 - Cloud replies may still sound generic until decision 3 is revisited.
 - A system message is now the first of the messages a local model gets; tests check its place
   and that it leaves room for the history (`tests/chat/test_persona.py`, `test_store.py`).
+
+## Amendment (2026-12-18): greet once, then a word or two
+Greeting at every "Syrion" made the owner wait through a full sentence each time. She now greets
+once each time Chat opens; after that "Syrion" alone gets a short acknowledgement ("Yes?", "Go
+ahead.", "I'm listening.", "Yes, go on.", "Listening."), never the same one twice in a row.
+Opening Chat again, by hand or by the wake word (ADR-0058), greets again.
