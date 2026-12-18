@@ -38,6 +38,7 @@ from syrion_runtime.api import system as system_api
 from syrion_runtime.api import tasks as tasks_api
 from syrion_runtime.api import usage as usage_api
 from syrion_runtime.api import voice as voice_api
+from syrion_runtime.api import wake as wake_api
 from syrion_runtime.api import websites as websites_api
 from syrion_runtime.api.chat import ChatConnection
 from syrion_runtime.api.dashboard import DashboardFiles, SecurityHeadersMiddleware
@@ -80,7 +81,7 @@ from syrion_runtime.storage.database import (
     ensure_data_dir,
     upgrade_to_head,
 )
-from syrion_runtime.tools.apps import AppsStore
+from syrion_runtime.tools.apps import AppsStore, installed_browsers
 from syrion_runtime.tools.career import applications_section, career_tools
 from syrion_runtime.tools.cloud import CloudLink, cloud_tools
 from syrion_runtime.tools.cloud_usage import CloudUsageLedger
@@ -100,6 +101,7 @@ from syrion_runtime.tools.study_progress import progress_tools
 from syrion_runtime.tools.tasks import task_tools
 from syrion_runtime.tools.vault import VaultStore
 from syrion_runtime.voice import VoiceService
+from syrion_runtime.voice.wake import WakeListener, open_app_window
 from syrion_runtime.websites.service import WebsiteService
 
 logger = logging.getLogger(__name__)
@@ -300,6 +302,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Push-to-talk and spoken replies on this PC; the models are fetched by `syrion voice setup`
         # and load on first use (ADR-0051).
         app.state.voice = VoiceService(settings.data_dir, settings.voice_model, stopped=stopped)
+        # "Syrion" near the PC opens Chat, when the owner turned it on with a passkey (ADR-0058).
+        app.state.wake = WakeListener(
+            engine,
+            app.state.voice,
+            open_chat=lambda: open_app_window(
+                f"http://localhost:{settings.port}/chat/?wake=1",
+                installed_browsers(),
+                app.state.apps.browser(),
+            ),
+            stopped=stopped,
+            busy=search.activity.busy,
+        )
+        if settings.wake_listener:
+            app.state.wake.start()
         app.state.pairing = None
         app.state.relay_client = None
         app.state.site_monitor = None
@@ -355,6 +371,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if fetcher is not None:
                 fetcher.close()
             search.indexer.close()
+            app.state.wake.close()
             app.state.local_ai.close()
             engine.dispose()
 
@@ -417,6 +434,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     voice_api.install(app)
     backup_api.install(app)
     apps_api.install(app)
+    wake_api.install(app)
     dashboard = settings.dashboard_path
     if dashboard is not None:
         # Mounted last, so every /api route above wins.

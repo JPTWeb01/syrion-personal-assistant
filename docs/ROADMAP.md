@@ -345,6 +345,10 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
   menu or a pasted path, websites ("open YouTube"), documents and folders ("open budget"),
   from the dashboard with a passkey;
   choose the browser websites open in; a changed shortcut isn't opened
+- [x] **Wake by voice** ([ADR-0058](decisions/0058-wake-word.md)): with the switch on (passkey in
+  Settings, or `syrion voice wake on`), saying "Syrion" near the PC opens Chat in its own window
+  with Hands-free on, or wakes Chat if it is already open; off by default, quiet while Hands-free
+  listens and during an emergency stop, speech checked in memory and never kept
 - Windows installer and setup wizard (dependency checks, Ollama check, secure config, database
   init, desktop entry), export and import of configuration, upgrade guide
 - Final documentation

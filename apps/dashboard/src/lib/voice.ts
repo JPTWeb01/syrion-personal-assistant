@@ -131,6 +131,8 @@ export const VOICE_MESSAGES: Record<string, string> = {
 export function describeVoiceError(error: unknown): string {
   if (error instanceof ApiError)
     return VOICE_MESSAGES[error.code] ?? `The runtime refused (${error.code}).`;
+  if (error instanceof Error && error.name === "NeedsClick")
+    return "Click Hands-free to start listening. The browser waits for a click before a page it opened by itself may use sound.";
   if (error instanceof DOMException) {
     if (error.name === "NotAllowedError" || error.name === "SecurityError")
       return "The browser blocked the microphone. Allow it for this site (the icon at the left of the address bar), then try again.";

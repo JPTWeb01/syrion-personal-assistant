@@ -105,8 +105,9 @@ from syrion_runtime.tools.paths import FileRefused, PathPolicy
 from syrion_runtime.tools.project_repo import ProjectRefused, ProjectsStore
 from syrion_runtime.tools.roots import Classification, RootError, RootStore
 from syrion_runtime.tools.vault import VaultError, VaultStore
-from syrion_runtime.voice import PIPER_VOICE, WHISPER_MODELS
+from syrion_runtime.voice import PIPER_VOICE, WHISPER_MODELS, VoiceService
 from syrion_runtime.voice import models as voice_models
+from syrion_runtime.voice.wake import WakeListener
 
 EXIT_OK = 0
 EXIT_BROKEN = 1
@@ -666,6 +667,25 @@ def voice_status(settings: Settings) -> int:
     )
     print(f"spoken replies ({PIPER_VOICE.id}): {state}")
     return 0
+
+
+def voice_wake(settings: Settings, switch: str) -> int:
+    """Wake Syrion by voice (ADR-0058), at the PC: on, off or status."""
+    voice = VoiceService(settings.data_dir, settings.voice_model)
+    with _engine(settings) as engine:
+        listener = WakeListener(engine, voice, open_chat=lambda: None)
+        if switch == "on":
+            listener.turn_on()
+        elif switch == "off":
+            listener.turn_off()
+        on = listener.on
+    if not on:
+        print("Wake by voice is off.")
+    elif not voice.can_listen():
+        print("Wake by voice is on, but speech-to-text isn't installed: run `syrion voice setup`.")
+    else:
+        print('Wake by voice is on: while the runtime runs, "Syrion" near the PC opens Chat.')
+    return EXIT_OK
 
 
 def search_status(settings: Settings) -> int:
@@ -1640,6 +1660,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--model", choices=sorted(WHISPER_MODELS), default=None, help="default: base.en"
     )
     voice_commands.add_parser("status", help="show whether the voice models are installed")
+    wake_command = voice_commands.add_parser(
+        "wake", help='"Syrion" near the PC opens Chat (off by default; ADR-0058)'
+    )
+    wake_command.add_argument("switch", choices=("on", "off", "status"))
     stop_command = commands.add_parser(
         "stop", help="emergency stop: cancel pending work and refuse new operations"
     )
@@ -1815,6 +1839,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         settings = get_settings()
         if args.voice_command == "setup":
             return voice_setup(settings, args.model)
+        if args.voice_command == "wake":
+            return voice_wake(settings, args.switch)
         return voice_status(settings)
     if args.command == "backup":
         settings = get_settings()

@@ -56,6 +56,14 @@ export type HandsFreeEvents = {
 /** Codes from the runtime that are only a moment's trouble: the bit of speech is skipped. */
 const PASSING = new Set(["busy", "audio_too_short"]);
 
+/** The browser lets the page use sound only after a click (no click opened this window). */
+export class NeedsClick extends Error {
+  constructor() {
+    super("needs_click");
+    this.name = "NeedsClick";
+  }
+}
+
 export class HandsFree {
   private stream: MediaStream | null = null;
   private context: AudioContext | null = null;
@@ -92,6 +100,15 @@ export class HandsFree {
     const context = new AudioContext();
     this.context = context;
     try {
+      // Opened by the wake word rather than a click, the browser may hold sound back until the
+      // owner clicks: then say so, rather than listen to nothing.
+      if (context.state === "suspended") {
+        await Promise.race([
+          context.resume(),
+          new Promise((resolve) => window.setTimeout(resolve, 1000)),
+        ]);
+        if ((context.state as AudioContextState) !== "running") throw new NeedsClick();
+      }
       await context.audioWorklet.addModule("/voice-capture.js");
       if (this.stopped) return;
       this.rate = context.sampleRate;

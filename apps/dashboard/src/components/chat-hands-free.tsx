@@ -29,6 +29,7 @@ export function HandsFreeButton({
   pauseSeconds,
   paused,
   followUp,
+  wake = 0,
   disabled,
   onMessage,
   onWake,
@@ -40,6 +41,11 @@ export function HandsFreeButton({
   paused: boolean;
   /** Changes each time a reply to a hands-free message has finished: listen for a follow-up. */
   followUp: number;
+  /**
+   * Changes each time "Syrion" was heard by the runtime's wake listener (ADR-0058): turn on if
+   * off, then greet and listen for the message, as if this page had heard the name itself.
+   */
+  wake?: number;
   disabled: boolean;
   onMessage: (text: string) => void;
   /** "Syrion" alone was heard: greet the owner (ADR-0053). Without it, a chime plays. */
@@ -90,6 +96,24 @@ export function HandsFreeButton({
       if (listener.current === current) turnOff(describeVoiceError(error));
     }
   };
+
+  const start = useRef(turnOn);
+  useEffect(() => {
+    start.current = turnOn;
+  });
+
+  useEffect(() => {
+    if (wake === 0) return;
+    const woken = () => {
+      (callbacks.current.onWake ?? chime)();
+      listener.current?.followUp(FOLLOW_UP_SECONDS);
+    };
+    if (listener.current) woken();
+    else
+      void start.current().then(() => {
+        if (listener.current) woken();
+      });
+  }, [wake]);
 
   useEffect(() => {
     listener.current?.setPause(pauseSeconds);

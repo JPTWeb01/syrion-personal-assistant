@@ -55,6 +55,7 @@ import {
   type Attachment,
 } from "@/lib/attachment";
 import { greeting } from "@/lib/greetings";
+import { useWake } from "@/lib/wake";
 import { useMode } from "@/lib/mode";
 import { cn } from "@/lib/utils";
 import type { HandsFreeState } from "@/lib/hands-free";
@@ -702,6 +703,8 @@ export function Chat() {
   // answers a message it sent (read aloud, then a follow-up needs no wake word).
   const [handsFree, setHandsFree] = useState<HandsFreeState | null>(null);
   const [followUp, setFollowUp] = useState(0);
+  // "Syrion" heard by the runtime with Chat closed or in the background (ADR-0058).
+  const wake = useWake(!remote && voiceChoices.mic && voice?.listen === true, handsFree !== null);
   const handsFreeTurn = useRef(false);
   const textarea = useRef<HTMLTextAreaElement | null>(null);
   // The messages scroll in their own box, like a chat app: it follows new text while the owner
@@ -1381,6 +1384,7 @@ export function Chat() {
               pauseSeconds={voiceChoices.pause}
               paused={replying || card !== null || speech.speaking !== null || mic !== "idle"}
               followUp={followUp}
+              wake={wake}
               disabled={card !== null || mic !== "idle"}
               onMessage={sendSpoken}
               onWake={canSpeak ? greet : undefined}

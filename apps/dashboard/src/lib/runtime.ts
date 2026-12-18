@@ -76,6 +76,7 @@ export type StudyNoteProgress = Schemas["StudyNoteProgress"];
 export type StudyStep = Schemas["StudyStep"];
 export type Quiz = Schemas["QuizOut"];
 export type VoiceStatus = Schemas["VoiceStatusResponse"];
+export type WakeStatus = Schemas["WakeStatusResponse"];
 
 /**
  * Base URL of the local runtime. Empty means same origin: the runtime serves the built dashboard at
@@ -185,6 +186,17 @@ const localApi = {
   insights: () => request<InsightsStatus>("GET", "/api/insights"),
   learning: () => request<LearningStatus>("GET", "/api/learning"),
   voiceStatus: () => request<VoiceStatus>("GET", "/api/voice"),
+  wakeStatus: () => request<WakeStatus>("GET", "/api/voice/wake"),
+  wakeOnOptions: () =>
+    request<Schemas["WakeOptionsResponse"]>("POST", "/api/voice/wake/on/options", {}),
+  wakeOn: (credential: unknown) =>
+    request<WakeStatus>("POST", "/api/voice/wake/on", { credential }),
+  wakeOff: () => request<void>("POST", "/api/voice/wake/off", {}),
+  pollWake: (handsFree: boolean) =>
+    request<Schemas["WakePollResponse"]>(
+      "GET",
+      `/api/voice/wake/poll?hands_free=${handsFree ? "true" : "false"}`,
+    ),
   backupStatus: () => request<BackupStatus>("GET", "/api/backup"),
   sources: () => request<Source[]>("GET", "/api/sources"),
   disableSource: (name: string) =>
@@ -486,6 +498,13 @@ const STOP_MESSAGES: Record<string, string> = {
   stale_stop: "Syrion was stopped again since you started. Try resuming again.",
 };
 
+/** Refusals from the wake word switch (ADR-0058). */
+const WAKE_MESSAGES: Record<string, string> = {
+  no_challenge: "The passkey prompt expired. Press Turn on again.",
+  verification_failed: "The passkey signature didn't match. Wake by voice is still off.",
+  stopped: "The emergency stop is on. Resume first.",
+};
+
 /** A sentence for the person, never the raw error. */
 export function describeError(
   error: unknown,
@@ -498,11 +517,16 @@ export function describeError(
     | "brief"
     | "website"
     | "apps"
+    | "wake"
     | null = null,
 ): string {
   if (error instanceof ApiError) {
     // A route this runtime doesn't have yet answers 404 not_found: it is older than the dashboard.
-    if (context === "apps" && error.status === 404 && error.code === "not_found")
+    if (
+      (context === "apps" || context === "wake") &&
+      error.status === 404 &&
+      error.code === "not_found"
+    )
       return "This PC's Syrion is older than the dashboard. Restart Syrion, then try again.";
     const message =
       (context === "approval" && APPROVAL_MESSAGES[error.code]) ||
@@ -513,6 +537,7 @@ export function describeError(
       (context === "brief" && BRIEF_MESSAGES[error.code]) ||
       (context === "website" && WEBSITE_MESSAGES[error.code]) ||
       (context === "apps" && APPS_MESSAGES[error.code]) ||
+      (context === "wake" && WAKE_MESSAGES[error.code]) ||
       MESSAGES[error.code];
     return message ?? `The runtime refused (${error.code}).`;
   }
