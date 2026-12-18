@@ -1,6 +1,6 @@
 # Syrion Roadmap
 
-**Status:** Phases 0–9 complete; Phase 10 in progress (10a–10d done) · **Last updated:** 2026-12-17
+**Status:** Phases 0–9 complete; Phase 10 in progress (10a–10e done) · **Last updated:** 2026-12-18
 
 Each phase ships on short-lived branches through pull requests. A phase is complete only when its
 exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
@@ -352,8 +352,14 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
 - [x] **Voice on the phone** ([ADR-0059](decisions/0059-remote-voice.md)): Talk, Read aloud and
   Hands-free on a paired phone, with its own microphone and speaker and the PC's speech models,
   end-to-end encrypted through the relay
-- Windows installer and setup wizard (dependency checks, Ollama check, secure config, database
-  init, desktop entry), export and import of configuration, upgrade guide
+- [x] **10e, setup wizard and start at sign-in** ([ADR-0060](decisions/0060-setup-and-start-at-sign-in.md)):
+  `syrion setup` checks Python and Git, restores a backup or makes the database, builds the
+  dashboard, pulls Ollama's models, offers voice and a backup folder, turns on start at sign-in
+  and ends with `syrion doctor`; it can run again at any time, `--yes` for the installer.
+  Syrion and its tray start at sign-in with no window, Start > Syrion opens Chat, and
+  `syrion runtime start|quit|restart` runs and closes it
+- Windows installer script (tools, code, `syrion setup --yes`), export and import of
+  configuration, `syrion update` and the upgrade guide
 - Final documentation
 
 **Exit:** a fresh install on a second Windows PC restores from backup and passes the smoke tests.

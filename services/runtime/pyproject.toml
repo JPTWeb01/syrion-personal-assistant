@@ -52,6 +52,8 @@ syrion = "syrion_runtime.cli:main"
 [project.gui-scripts]
 # The tray with no console window, for a Startup shortcut (Windows).
 syrion-tray = "syrion_runtime.cli:tray_main"
+# The runtime with no console window, for start at sign-in (ADR-0060).
+syrion-background = "syrion_runtime.__main__:background_main"
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -77,6 +79,7 @@ select = [
 "tests/**" = ["S101"]
 "migrations/**" = ["N999"]
 "src/syrion_runtime/cli.py" = ["T201"]  # a command-line tool reports by printing
+"src/syrion_runtime/wizard.py" = ["T201"]  # so does `syrion setup`
 
 [tool.mypy]
 python_version = "3.13"
