@@ -349,6 +349,9 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
   Settings, or `syrion voice wake on`), saying "Syrion" near the PC opens Chat in its own window
   with Hands-free on, or wakes Chat if it is already open; off by default, quiet while Hands-free
   listens and during an emergency stop, speech checked in memory and never kept
+- [x] **Voice on the phone** ([ADR-0059](decisions/0059-remote-voice.md)): Talk, Read aloud and
+  Hands-free on a paired phone, with its own microphone and speaker and the PC's speech models,
+  end-to-end encrypted through the relay
 - Windows installer and setup wizard (dependency checks, Ollama check, secure config, database
   init, desktop entry), export and import of configuration, upgrade guide
 - Final documentation

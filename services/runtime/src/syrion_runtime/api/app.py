@@ -68,6 +68,7 @@ from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor
 from syrion_runtime.relay_client.jobs import RemoteJobs
 from syrion_runtime.relay_client.pairing import PairingService
 from syrion_runtime.relay_client.policy import RelayPolicy
+from syrion_runtime.relay_client.voice import RemoteVoice
 from syrion_runtime.research_agent import ResearchAgent
 from syrion_runtime.search.indexer import VaultReader
 from syrion_runtime.search.jobs import JobsSource
@@ -486,6 +487,7 @@ def _relay_client(
         on_status=on_status,
         jobs=RemoteJobs(state.jobs_agent, state.jobfinder, state.sources),
         brief=state.brief,
+        voice=RemoteVoice(state.voice),
     )
 
     client = RelayClient(

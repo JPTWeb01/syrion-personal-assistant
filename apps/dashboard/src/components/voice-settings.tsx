@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { VoiceDevices } from "@/components/voice-devices";
+import { useMode } from "@/lib/mode";
 import { api, describeError, type VoiceStatus } from "@/lib/runtime";
 import {
   Reader,
@@ -39,6 +40,7 @@ const SAMPLE = "Hello. This is how Syrion sounds when it reads a reply aloud.";
  * approval, and spoken replies only read what is on screen.
  */
 export function VoiceSettings() {
+  const remote = useMode() === "remote";
   const choices = useVoiceChoices();
   const [status, setStatus] = useState<VoiceStatus | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -77,10 +79,13 @@ export function VoiceSettings() {
     <Card className="space-y-4" aria-labelledby="voice-heading">
       <CardTitle id="voice-heading">Voice</CardTitle>
       <CardDescription>
-        Talk to Chat with your microphone and hear replies read aloud. Speech is turned into text on
-        this PC and no recording is kept. With Talk you see the words before they are sent; with
-        Hands-free they are sent after you pause, and anything Syrion would do still needs your
-        approval.
+        Talk to Chat with your microphone and hear replies read aloud.{" "}
+        {remote
+          ? "This phone's microphone and speaker, your PC's voice: speech travels end-to-end encrypted through the relay, is turned into text on your PC, and no recording is kept."
+          : "Speech is turned into text on this PC and no recording is kept."}{" "}
+        With Talk you see the words before they are sent; with Hands-free they are sent after you
+        pause, and anything Syrion would do still needs your approval. These choices are kept in
+        this browser.
       </CardDescription>
 
       {status === null ? (
@@ -101,7 +106,10 @@ export function VoiceSettings() {
           </p>
           {notSetUp && (
             <div className="space-y-1 text-muted-foreground">
-              <p>To set up voice on this PC (a one-time download of about 260 MB):</p>
+              <p>
+                To set up voice on {remote ? "your PC" : "this PC"} (a one-time download of about
+                260 MB):
+              </p>
               <ol className="list-decimal space-y-1 pl-5">
                 <li>
                   Open a terminal in the <code>services\runtime</code> folder.
@@ -110,7 +118,9 @@ export function VoiceSettings() {
                   Run <code>uv run syrion voice setup</code> and wait for &quot;Voice is
                   ready.&quot;
                 </li>
-                <li>Restart Syrion, then reload this page.</li>
+                <li>
+                  {remote ? "Restart Syrion on your PC" : "Restart Syrion"}, then reload this page.
+                </li>
               </ol>
             </div>
           )}

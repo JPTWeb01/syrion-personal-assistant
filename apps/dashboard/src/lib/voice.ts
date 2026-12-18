@@ -3,7 +3,8 @@
 /**
  * Voice in the browser (ADR-0051): the owner's two Settings choices, push-to-talk recording, and
  * reading replies aloud. Recording runs only between the owner's press and Stop (or the time limit);
- * the microphone is released as soon as it ends. Only this PC's dashboard has voice.
+ * the microphone is released as soon as it ends. On a paired phone the same voice uses the phone's
+ * microphone and speaker and the PC's speech models, through the relay (ADR-0059).
  */
 
 import { useEffect, useState } from "react";
@@ -12,6 +13,12 @@ import { ApiError } from "@/lib/errors";
 import { currentMode } from "@/lib/mode";
 import { RUNTIME_URL } from "@/lib/runtime";
 import { downsample, encodeWav, speechChunks, speechText } from "@/lib/voice-audio";
+import {
+  REMOTE_PIECE_CHARS,
+  opusDidNotPlay,
+  remoteSpeak,
+  remoteTranscribe,
+} from "@/lib/voice-remote";
 import {
   missingMicMessage,
   missingSpeakerMessage,
@@ -84,12 +91,8 @@ async function refusal(response: Response): Promise<ApiError> {
   return new ApiError(response.status, code);
 }
 
-function localOnly() {
-  if (currentMode() !== "local") throw new ApiError(501, "pc_only");
-}
-
 export async function transcribe(wav: ArrayBuffer): Promise<{ text: string; seconds: number }> {
-  localOnly();
+  if (currentMode() === "remote") return remoteTranscribe(wav);
   const response = await fetch(`${RUNTIME_URL}/api/voice/transcribe`, {
     method: "POST",
     cache: "no-store",
@@ -102,7 +105,7 @@ export async function transcribe(wav: ArrayBuffer): Promise<{ text: string; seco
 }
 
 async function speakPiece(text: string): Promise<ArrayBuffer> {
-  localOnly();
+  if (currentMode() === "remote") return remoteSpeak(text);
   const response = await fetch(`${RUNTIME_URL}/api/voice/speak`, {
     method: "POST",
     cache: "no-store",
@@ -126,6 +129,10 @@ export const VOICE_MESSAGES: Record<string, string> = {
   audio_format: "The recording couldn't be read. Try again.",
   text_too_long: "That reply is too long to read in one piece.",
   unauthenticated: "Your session ended. Sign in again.",
+  pc_offline: "Your PC didn't answer. Is Syrion running on it?",
+  unavailable: "Voice isn't available from your PC. Update and restart Syrion there.",
+  unknown_type: "Your PC's Syrion is older than this page. Update and restart Syrion there.",
+  gone: "Part of the spoken reply was lost on the way. Press Read aloud again.",
 };
 
 export function describeVoiceError(error: unknown): string {
@@ -288,7 +295,9 @@ export class Reader {
   ) {}
 
   async read(markdown: string) {
-    const { chunks } = speechChunks(speechText(markdown));
+    // Through the relay, smaller pieces: each comes back in about one sealed message.
+    const remote = currentMode() === "remote";
+    const { chunks } = speechChunks(speechText(markdown), remote ? REMOTE_PIECE_CHARS : undefined);
     const context = audioContext();
     try {
       const missing = await pointAtSpeaker(context);
@@ -299,7 +308,15 @@ export class Reader {
         const wav = await next;
         if (this.stopped) return;
         next = i + 1 < chunks.length ? speakPiece(chunks[i + 1] ?? "") : null;
-        const audio = await context.decodeAudioData(wav);
+        const audio = await context.decodeAudioData(wav).catch(async (error: unknown) => {
+          // A browser that claims Opus but can't decode it: this piece and the next again, as
+          // AAC, one at a time, since the PC's voice answers one request at a time.
+          if (!remote || !opusDidNotPlay()) throw error;
+          await next?.catch(() => null);
+          const again = await speakPiece(chunks[i] ?? "");
+          next = i + 1 < chunks.length ? speakPiece(chunks[i + 1] ?? "") : null;
+          return context.decodeAudioData(again);
+        });
         if (this.stopped) return;
         await new Promise<void>((resolve) => {
           const source = context.createBufferSource();

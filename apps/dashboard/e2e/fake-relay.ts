@@ -75,6 +75,13 @@ export class FakeRelay {
   /** The PC's morning brief; null answers as the PC does while the phone switch is off. */
   brief: Record<string, unknown> | null = null;
   briefAsks: { refresh: boolean }[] = [];
+  /** The PC's voice (ADR-0059); null is a PC whose Syrion predates voice on the phone. */
+  voice: { words: string; spoken: Uint8Array } | null = null;
+  /** Each recording the phone sent, as its mu-law bytes, and each piece it asked to hear. */
+  readonly heard: Uint8Array[] = [];
+  readonly spoken: { text: string; format: string }[] = [];
+  private hearing = new Map<number, Uint8Array>();
+  private spokenRest: string | null = null;
   private jobsCard: string | null = null;
   private jobsState: "none" | "waiting" | "ready" | "denied" = "none";
 
@@ -400,6 +407,43 @@ export class FakeRelay {
       case "brief.get":
         this.briefAsks.push({ refresh: message.refresh === true });
         return this.brief ? ok({ brief: this.brief }) : refuse("phone_off");
+      case "voice.status":
+        if (!this.voice) return refuse("unknown_type");
+        return ok({
+          listen: true,
+          speak: true,
+          model: "base.en",
+          max_seconds: 60,
+          speak_chars: 1000,
+        });
+      case "voice.hear": {
+        if (!this.voice) return refuse("unknown_type");
+        const parts = Number(message.parts);
+        this.hearing.set(Number(message.part), b64urlDecode(message.audio));
+        if (this.hearing.size < parts) return ok({ received: message.part });
+        const audio = [...this.hearing.entries()].sort(([a], [b]) => a - b).map(([, b]) => b);
+        this.hearing.clear();
+        const all = new Uint8Array(audio.reduce((n, b) => n + b.length, 0));
+        audio.reduce((at, b) => (all.set(b, at), at + b.length), 0);
+        this.heard.push(all);
+        return ok({ text: this.voice.words, seconds: all.length / 16000 });
+      }
+      case "voice.speak": {
+        if (!this.voice) return refuse("unknown_type");
+        this.spoken.push({ text: String(message.text), format: String(message.format) });
+        // Two parts, as a long piece comes from the PC.
+        const encoded = b64url(this.voice.spoken);
+        const half = Math.ceil(encoded.length / 2);
+        this.spokenRest = encoded.slice(half);
+        return ok({
+          format: message.format,
+          audio: encoded.slice(0, half),
+          parts: 2,
+          clip: "c".repeat(32),
+        });
+      }
+      case "voice.part":
+        return this.spokenRest === null ? refuse("gone") : ok({ audio: this.spokenRest });
       default:
         if (this.jobs && message.type.startsWith("jobs.")) return this.job(message, ok, refuse);
         return this.send({ type: "result", rid, ok: false, error: "unknown_type" });

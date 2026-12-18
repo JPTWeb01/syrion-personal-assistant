@@ -664,7 +664,8 @@ function HistoryList({
 /**
  * The dashboard chat. Closing the page stops a reply in progress. From a phone (ADR-0026) it is the
  * same chat through the relay, with the PC's default model and without the saved history, which
- * stays on the PC's dashboard.
+ * stays on the PC's dashboard. Voice there is the phone's microphone and speaker with the PC's
+ * speech models (ADR-0059); waking Syrion by name opens only the PC's app.
  */
 export function Chat() {
   const remote = useMode() === "remote";
@@ -689,7 +690,7 @@ export function Chat() {
   const sentModel = useRef<string>("");
   const modelsRef = useRef<Model[]>([]);
   const cardRef = useRef<PendingCard | null>(null);
-  // Voice (ADR-0051), only on this PC's dashboard.
+  // Voice (ADR-0051); on a phone its own microphone and speaker with the PC's models (ADR-0059).
   const voiceChoices = useVoiceChoices();
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const speech = useSpeech(setNotice);
@@ -750,16 +751,15 @@ export function Chat() {
   }, [loadHistory, remote]);
 
   useEffect(() => {
-    if (remote) return;
     // Without voice set up the mic and Read aloud buttons are simply not shown.
     api
       .voiceStatus()
       .then(setVoice)
       .catch(() => setVoice(null));
-  }, [remote]);
+  }, []);
 
-  const canListen = !remote && voiceChoices.mic && voice?.listen === true;
-  const canSpeak = !remote && voiceChoices.replies !== "off" && voice?.speak === true;
+  const canListen = voiceChoices.mic && voice?.listen === true;
+  const canSpeak = voiceChoices.replies !== "off" && voice?.speak === true;
   const autoSpeak = canSpeak && voiceChoices.replies === "after-voice";
   const showOrb = voiceChoices.orb && (canListen || canSpeak);
   const orbState: OrbState =

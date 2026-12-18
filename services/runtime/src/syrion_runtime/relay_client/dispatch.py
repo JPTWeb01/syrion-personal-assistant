@@ -19,6 +19,9 @@ Each request carries an ``rid`` the answer repeats:
   jobs.done                                 the phone has every page; the PC forgets them
   brief.get {refresh?}                      today's morning brief, while its phone switch is on
                                             (ADR-0036)
+  voice.status / voice.hear / voice.speak / voice.part
+                                            the device's microphone and speaker with the PC's
+                                            speech models (ADR-0059, relay_client/voice.py)
 
 and ``chat {frame}`` drives a chat exactly like the dashboard's WebSocket: the same frames, the same
 checks, the same cloud cards. Its server frames go back as ``chat {frames}``, with deltas merged.
@@ -61,6 +64,8 @@ from syrion_runtime.gateway.errors import GatewayError
 from syrion_runtime.relay_client.brief import RemoteBrief
 from syrion_runtime.relay_client.devices import DeviceStore
 from syrion_runtime.relay_client.jobs import RemoteJobs, RemoteJobsError
+from syrion_runtime.relay_client.voice import RemoteVoice, RemoteVoiceError
+from syrion_runtime.voice import VoiceError
 
 logger = logging.getLogger(__name__)
 
@@ -184,6 +189,7 @@ class Dispatcher:
         on_status: Callable[[str], None] = lambda device: None,
         jobs: RemoteJobs | None = None,
         brief: BriefService | None = None,
+        voice: RemoteVoice | None = None,
     ) -> None:
         self._gateway = gateway
         self._stops = stops
@@ -194,6 +200,7 @@ class Dispatcher:
         self._on_status = on_status
         self._jobs = jobs
         self._brief = RemoteBrief(brief) if brief is not None else None
+        self._voice = voice
         self._chats: dict[str, tuple[RelaySocket, asyncio.Task[None]]] = {}
 
     # -- chat ------------------------------------------------------------------------------------
@@ -259,7 +266,14 @@ class Dispatcher:
             data = await asyncio.to_thread(handler, self, device, message)
         except ValidationError:
             return {"type": "result", "rid": rid, "ok": False, "error": "bad_request"}
-        except (ApprovalError, GatewayError, RemoteRefusedError, RemoteJobsError) as error:
+        except (
+            ApprovalError,
+            GatewayError,
+            RemoteRefusedError,
+            RemoteJobsError,
+            RemoteVoiceError,
+            VoiceError,
+        ) as error:
             return {"type": "result", "rid": rid, "ok": False, "error": error.code}
         except ValueError:
             return {"type": "result", "rid": rid, "ok": False, "error": "bad_request"}
@@ -385,6 +399,25 @@ class Dispatcher:
             raise RemoteRefusedError("unavailable")
         return self._brief.get(message.get("refresh"))
 
+    # -- voice (ADR-0059) -------------------------------------------------------------------------
+
+    def _voice_or_refuse(self) -> RemoteVoice:
+        if self._voice is None:
+            raise RemoteRefusedError("unavailable")
+        return self._voice
+
+    def _voice_status(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._voice_or_refuse().status()
+
+    def _voice_hear(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._voice_or_refuse().hear(device, message)
+
+    def _voice_speak(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._voice_or_refuse().speak(device, message)
+
+    def _voice_part(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._voice_or_refuse().part(device, message)
+
     def snapshot(self) -> dict[str, Any]:
         """The status every paired device sees, sealed per device."""
         stop = self._stops.status()
@@ -416,4 +449,8 @@ class Dispatcher:
         "jobs.guide": _jobs_guide,
         "jobs.done": _jobs_done,
         "brief.get": _brief_get,
+        "voice.status": _voice_status,
+        "voice.hear": _voice_hear,
+        "voice.speak": _voice_speak,
+        "voice.part": _voice_part,
     }
