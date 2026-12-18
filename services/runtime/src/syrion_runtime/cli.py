@@ -45,6 +45,12 @@ documents and folders Chat and Hands-free may open by name, with no card: "open 
 YouTube", "open budget" (ADR-0056, ADR-0057).
 The list is changed here, at the PC, or in Macro settings with a passkey; every change is
 audited.
+
+``syrion setup`` sets Syrion up on this PC one question at a time, and can run again at any time
+(ADR-0060). ``syrion startup on|off|show`` starts the runtime and the tray at sign-in, with a
+Syrion entry in the Start menu. ``syrion runtime start|quit|restart|status`` runs the runtime with
+no window and closes it cleanly; ``quit`` closes it, unlike ``syrion stop``, which is the
+emergency stop.
 """
 
 from __future__ import annotations
@@ -66,10 +72,11 @@ from urllib.parse import quote
 
 from sqlalchemy import Engine, create_engine, inspect
 
-from syrion_runtime import credentials, doctor
+from syrion_runtime import credentials, doctor, wizard
 from syrion_runtime.audit.chain import append_event, verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
 from syrion_runtime.credentials import PROVIDERS, ApiKey, KeyStoreError, Secret
+from syrion_runtime.desktop import background, startup
 from syrion_runtime.desktop.controller import HOTKEY_LABEL, TrayController
 from syrion_runtime.gateway.stop import EmergencyStops, InFlight, check_reason
 from syrion_runtime.hardware import GIB, SystemSnapshot, Unavailable
@@ -1517,8 +1524,8 @@ def backup_restore(settings: Settings, name: str, *, yes: bool) -> int:
     path = _backup_path(settings, name)
     if backups.runtime_running(settings.host, settings.port):
         print(
-            f"Syrion is running (http://{settings.host}:{settings.port}). Close it first: stop "
-            "the runtime window or service, then run this again.",
+            f"Syrion is running (http://{settings.host}:{settings.port}). Close it first with "
+            "`syrion runtime quit` (or close its window), then run this again.",
             file=sys.stderr,
         )
         return EXIT_UNAVAILABLE
@@ -1559,6 +1566,137 @@ def doctor_run(settings: Settings, *, as_json: bool = False) -> int:
     else:
         print(doctor.report(checks))
     return EXIT_BROKEN if any(c.state == "fail" for c in checks) else EXIT_OK
+
+
+# -- running Syrion (ADR-0060) -------------------------------------------------------------------
+
+START_WAIT_S = 60.0
+QUIT_WAIT_S = 30.0
+
+
+def _windows_only(what: str) -> bool:
+    if startup.supported():
+        return True
+    print(f"{what} is Windows only. Run the runtime with `uv run syrion-runtime`.", file=sys.stderr)
+    return False
+
+
+def _running(settings: Settings) -> bool:
+    return backups.runtime_running(settings.host, settings.port)
+
+
+def runtime_status(settings: Settings) -> int:
+    address = f"http://localhost:{settings.port}/"
+    print(f"Syrion is running: {address}" if _running(settings) else "Syrion is not running.")
+    return EXIT_OK
+
+
+def runtime_start(settings: Settings) -> int:
+    if not _windows_only("Starting with no window"):
+        return EXIT_UNAVAILABLE
+    if _running(settings):
+        print(f"Syrion is already running: http://localhost:{settings.port}/")
+        return EXIT_OK
+    program = startup.program(startup.Places.for_this_user(), "syrion-background")
+    if not program.is_file():
+        print(f"{program} is missing: run `uv sync` in services/runtime.", file=sys.stderr)
+        return EXIT_UNAVAILABLE
+    background.launch(program)
+    if not background.wait_until(lambda: _running(settings), START_WAIT_S):
+        log_file = settings.data_dir / background.LOG_FILE
+        print(f"Syrion did not answer within a minute; see {log_file}.", file=sys.stderr)
+        return EXIT_BROKEN
+    print(f"Syrion is running: http://localhost:{settings.port}/")
+    return EXIT_OK
+
+
+def runtime_quit(settings: Settings) -> int:
+    if not _running(settings):
+        print("Syrion is not running.")
+        return EXIT_OK
+    ensure_data_dir(settings.data_dir)
+    background.request_quit(settings.data_dir)
+    if not background.wait_until(lambda: not _running(settings), QUIT_WAIT_S):
+        print(
+            "Syrion did not close within 30 seconds. Close its window, or end it in Task Manager.",
+            file=sys.stderr,
+        )
+        return EXIT_BROKEN
+    print("Syrion closed.")
+    return EXIT_OK
+
+
+def runtime_restart(settings: Settings) -> int:
+    code = runtime_quit(settings)
+    return code if code != EXIT_OK else runtime_start(settings)
+
+
+def startup_show(settings: Settings) -> int:
+    if not _windows_only("Start at sign-in"):
+        return EXIT_UNAVAILABLE
+    places = startup.Places.for_this_user()
+    found = startup.present(places)
+    if startup.starts_at_sign_in(places):
+        print("Syrion starts when you sign in.")
+    else:
+        print("Syrion does not start at sign-in. Turn it on with `syrion startup on`.")
+    for path in found:
+        print(f"  {path}")
+    return EXIT_OK
+
+
+def startup_on(settings: Settings) -> int:
+    if not _windows_only("Start at sign-in"):
+        return EXIT_UNAVAILABLE
+    places = startup.Places.for_this_user()
+    if missing := startup.missing_programs(places):
+        names = ", ".join(p.name for p in missing)
+        print(f"Missing {names}: run `uv sync` in services/runtime first.", file=sys.stderr)
+        return EXIT_UNAVAILABLE
+    with _engine(settings) as engine:
+        store = AppsStore(engine)
+        preferred, browsers = store.browser(), store.browsers()
+    try:
+        written = startup.turn_on(
+            places,
+            port=settings.port,
+            browsers=browsers,
+            preferred=preferred,
+            write=startup.write_lnk,
+        )
+    except (startup.StartupError, OSError) as error:
+        print(f"Not turned on: {error}", file=sys.stderr)
+        return EXIT_BROKEN
+    for path in written:
+        print(f"Added {path}")
+    print("Syrion and its tray icon start at your next sign-in; Start > Syrion opens Chat.")
+    if not _running(settings):
+        print("To start it now: `syrion runtime start`.")
+    return EXIT_OK
+
+
+def startup_off(settings: Settings) -> int:
+    if not _windows_only("Start at sign-in"):
+        return EXIT_UNAVAILABLE
+    removed = startup.turn_off(startup.Places.for_this_user())
+    for path in removed:
+        print(f"Removed {path}")
+    print("Syrion no longer starts at sign-in." if removed else "Nothing to remove.")
+    return EXIT_OK
+
+
+def setup_run(settings: Settings, *, yes: bool) -> int:
+    def passkeys() -> int:
+        with _passkey_auth(settings) as auth:
+            return sum(p.revoked_at is None for p in auth.list_passkeys())
+
+    kit = wizard.Kit(
+        restore=lambda name: backup_restore(settings, name, yes=True),
+        voice_setup=lambda: voice_setup(settings, None),
+        passkeys=passkeys,
+        enroll=lambda: passkey_enroll(settings),
+    )
+    return wizard.Wizard(settings, kit, yes=yes).run()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1746,6 +1884,18 @@ def build_parser() -> argparse.ArgumentParser:
         "doctor", help="check everything Syrion needs and how to fix what is missing"
     )
     doctor_command.add_argument("--json", action="store_true", help="print the checks as JSON")
+    setup_command = commands.add_parser("setup", help="set Syrion up on this PC, step by step")
+    setup_command.add_argument(
+        "--yes", action="store_true", help="take every default; skip questions that need a path"
+    )
+    startup_command = commands.add_parser(
+        "startup", help="start Syrion and its tray at sign-in, with a Start menu entry"
+    )
+    startup_command.add_argument("switch", nargs="?", choices=("on", "off", "show"), default="show")
+    runtime_command = commands.add_parser(
+        "runtime", help="start the runtime with no window, or close it (not the emergency stop)"
+    )
+    runtime_command.add_argument("action", choices=("start", "quit", "restart", "status"))
     apps = commands.add_parser("apps", help="apps Chat may open by name")
     apps_commands = apps.add_subparsers(dest="apps_command", required=True)
     apps_add_command = apps_commands.add_parser("add", help="let Chat open an app by name")
@@ -1857,6 +2007,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         return backup_show(settings)
     if args.command == "doctor":
         return doctor_run(get_settings(), as_json=args.json)
+    if args.command == "setup":
+        return setup_run(get_settings(), yes=args.yes)
+    if args.command == "startup":
+        return {"on": startup_on, "off": startup_off, "show": startup_show}[args.switch](
+            get_settings()
+        )
+    if args.command == "runtime":
+        actions = {
+            "start": runtime_start,
+            "quit": runtime_quit,
+            "restart": runtime_restart,
+            "status": runtime_status,
+        }
+        return actions[args.action](get_settings())
     if args.command == "apps":
         if args.apps_command == "find":
             return apps_find(args.text)

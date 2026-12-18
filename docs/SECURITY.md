@@ -394,6 +394,9 @@ most restrictive applicable class wins.
   operations that could not be cancelled; and records the stop in the audit log.
 - **Resume** requires a deliberate passkey-signed action. Restarting the runtime does not clear the
   flag.
+- **Closing is not stopping (ADR-0060):** `syrion runtime quit` closes the runtime cleanly, and a
+  start at sign-in brings it back with any stop still on. It needs no passkey because a closed
+  runtime does nothing; the stop, not closing, is how to halt Syrion while it stays reachable.
 - **Built (Phase 2d-2a, ADR-0015):** the stop is a row in `emergency_stops`. The gateway checks it
   inside the transaction of propose, approve and consume, and again before running a consumed
   operation, so nothing slips past a stop. A refused step gets the code `stopped`. Triggers today:

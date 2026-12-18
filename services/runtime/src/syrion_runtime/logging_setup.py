@@ -14,8 +14,9 @@ from typing import Final
 
 REDACTED: Final = "[REDACTED]"
 
-# The tray's log file is capped (T-21): it rolls over at LOG_MAX_BYTES and keeps LOG_BACKUPS old
-# files, so it can never use more than about 20 MB of the data folder.
+# Log files (the tray's, and the windowless runtime's, ADR-0060) are capped (T-21): each rolls over
+# at LOG_MAX_BYTES and keeps LOG_BACKUPS old files, so it never uses more than about 20 MB of the
+# data folder.
 LOG_MAX_BYTES: Final = 5 * 1024 * 1024
 LOG_BACKUPS: Final = 3
 

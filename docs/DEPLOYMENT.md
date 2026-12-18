@@ -133,6 +133,38 @@ Run `npm ci` from the repository root, not inside `apps/dashboard`. The reposito
 workspace: installing in the dashboard folder skips the link to `packages/contracts`, and the
 build then fails to type check with "Cannot find module '@syrion/contracts/runtime'".
 
+### Setting up a PC
+
+```powershell
+cd services/runtime
+uv sync
+uv run syrion setup                  # --yes takes every default, for scripts
+```
+
+`syrion setup` (ADR-0060) goes through the install one question at a time: Python and Git; on a PC
+with no Syrion data yet, a backup file to restore (or Enter to start fresh); building the
+dashboard if it is missing; pulling the Ollama models it lacks (or how to install Ollama); voice
+(optional); the backup folder; start at sign-in, and starting Syrion now; a passkey code when there
+is none. It ends with `syrion doctor`. Each step skips what is already done, so run it again any
+time, for example after an update.
+
+### Starting at sign-in
+
+`uv run syrion startup on` adds three shortcuts to your own Windows profile: Syrion's runtime with
+no window (`syrion-background`, logging to `runtime.log` in the data folder), its tray icon, and
+**Start > Syrion**, which opens Chat in its own Chrome or Edge window. `syrion startup show` lists
+them and `syrion startup off` removes them. They appear under Settings > Apps > Startup.
+
+To run or close Syrion without a window:
+
+```powershell
+uv run syrion runtime start          # also: quit, restart, status
+```
+
+`syrion runtime quit` closes Syrion cleanly, wherever it was started from. It is not the
+emergency stop (`syrion stop`), which keeps Syrion running and refuses every action. If the
+repository moves, run `syrion startup on` again.
+
 ### Checking the install
 
 ```powershell
@@ -171,7 +203,9 @@ after installing, after an upgrade and after restoring a backup.
      (ADR-0023). They are kept in the runtime's database, so after `-Apply` run it as
      `syrion-runtime`.
 4. Register a Task Scheduler task that runs the runtime as `syrion-runtime` at logon, restarts on
-   failure, and stops when the owner logs off.
+   failure, and stops when the owner logs off. Run `syrion startup off` first, so the runtime
+   does not also start as the owner (keep the tray: `syrion startup on`, then delete
+   `Startup\Syrion.lnk`).
 5. Ollama stays bound to `127.0.0.1:11434`. Set `OLLAMA_MAX_LOADED_MODELS=1` and a short
    `OLLAMA_KEEP_ALIVE`.
 6. Pair the owner's devices on the local dashboard (passkeys + E2E keys).
@@ -235,11 +269,12 @@ after installing, after an upgrade and after restoring a backup.
 - **When:** once a day while Syrion runs (it looks every 10 minutes). The newest 14 daily backups
   are kept; backups made by hand are never deleted. Settings warns when the newest is over 3
   days old or the last one failed.
-- **Restore** (same PC or a new one): stop Syrion, run `uv run syrion backup restore NAME` and
-  type `RESTORE`. The backup is checked first; the current database is moved to
-  `syrion.db.before-restore-<time>`, the backup's is put in place and upgraded. Then start
-  Syrion, enroll a passkey if this is a new PC, and set API keys (`syrion keys set`) and the
-  relay (`syrion relay setup`) up again.
+- **Restore** (same PC or a new one): close Syrion (`uv run syrion runtime quit`), run
+  `uv run syrion backup restore NAME` and type `RESTORE`. The backup is checked first; the
+  current database is moved to `syrion.db.before-restore-<time>`, the backup's is put in place
+  and upgraded. Then start Syrion, enroll a passkey if this is a new PC, and set API keys
+  (`syrion keys set`) and the relay (`syrion relay setup`) up again. On a new PC, `syrion setup`
+  offers the restore itself.
 - A restore test is part of the Phase 10 release checklist.
 
 ## 5. Portability
@@ -248,7 +283,7 @@ after installing, after an upgrade and after restoring a backup.
 |---|---|---|
 | Relay to another PHP host | Copy `syrion-relay/` + static files, import the MySQL schema, update DNS and runtime config | None |
 | Relay to a VPS or edge platform | Re-implement the relay contract (`packages/contracts`) or run the PHP relay there | Relay only; the runtime and dashboard are unchanged |
-| Runtime to another Windows PC | Install, `syrion backup restore`, enroll a passkey, re-pair devices, re-enter API keys (§4) | None |
+| Runtime to another Windows PC | Install, `syrion setup` (it offers the restore and a passkey code), re-pair devices, re-enter API keys (§4) | None |
 | AI provider | Add an adapter behind the router interface | Adapter only |
 
 The relay is plain PHP + PDO with portable SQL, so it runs on any PHP 8 host. The dashboard is
