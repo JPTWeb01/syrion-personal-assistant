@@ -31,9 +31,13 @@ test("navigation reaches every page and marks the current one", async ({ page, v
     ["Settings", "Settings"],
     ["Home", "Home"],
   ] as const) {
-    await nav.getByRole("link", { name: label }).click();
+    // Exact names: "Settings" would also match "Macro settings".
+    await nav.getByRole("link", { name: label, exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-    await expect(nav.getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: label, exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   }
 });
 
