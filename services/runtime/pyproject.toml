@@ -80,6 +80,7 @@ select = [
 "migrations/**" = ["N999"]
 "src/syrion_runtime/cli.py" = ["T201"]  # a command-line tool reports by printing
 "src/syrion_runtime/wizard.py" = ["T201"]  # so does `syrion setup`
+"src/syrion_runtime/updater.py" = ["T201"]  # and `syrion update`
 
 [tool.mypy]
 python_version = "3.13"
