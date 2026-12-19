@@ -179,6 +179,39 @@ pre-migration database copies, Ollama and its models, the dashboard build and vo
 or `WARN` line is followed by the command that fixes it. It exits 1 if anything fails. Run it
 after installing, after an upgrade and after restoring a backup.
 
+### Updating
+
+```powershell
+cd services/runtime
+uv run syrion update --check         # only shows what is new
+uv run syrion update                 # --yes to skip the question
+```
+
+`syrion update` (ADR-0062) gets the latest code from the branch your copy follows on GitHub
+(normally `main`). It first checks that you have no changed files and no commits of your own,
+lists the new changes and what it will do, and asks. Then it makes a backup, closes Syrion if it
+is running, gets the code, runs `uv sync` and rebuilds the dashboard only when those changed,
+starts Syrion again and ends with `syrion doctor`. The tray picks up the new version at your next
+sign-in.
+
+If a step fails, it stops, leaves Syrion closed and prints the way back. Fix the problem and run
+`syrion update` again: it finishes the steps it skipped and reuses the same backup.
+
+**By hand** (the upgrade guide, for when the command can't run). In the repository:
+
+1. `cd services\runtime`, `uv run syrion backup create`, then `uv run syrion runtime quit`.
+2. At the repository root: `git switch main` and `git pull --ff-only`.
+3. In `services\runtime`: `uv sync`. If `uv sync` says `syrion.exe` is in use, close the tray
+   icon and any other `syrion` window, then run it again.
+4. If anything under `apps/dashboard` or `packages` changed, at the repository root: `npm ci`
+   and `npm run dashboard:build`.
+5. In `services\runtime`: `uv run syrion runtime start`, then `uv run syrion doctor`.
+
+**Going back:** at the repository root, `git reset --keep COMMIT` (the commit you had, which
+`syrion update` prints, or `git reflog` shows), then in `services\runtime`, `uv sync` and
+`uv run syrion runtime start`. If Syrion won't start because the newer version upgraded the
+database, run `uv run syrion backup restore NAME` with the backup made before the update.
+
 ### Production-like setup on the owner's PC
 
 1. Add the folders file tools may read with `uv run syrion roots add PATH` (step 7), then run

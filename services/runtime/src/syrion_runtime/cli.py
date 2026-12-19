@@ -49,6 +49,8 @@ audited.
 ``syrion config export|import FILE`` writes the settings chosen with these commands to a JSON
 file, and makes them on another PC after showing what would change (ADR-0061). No secrets, no
 data, and no passkey-only permissions travel in it.
+``syrion update`` gets the latest code from GitHub after a backup, installs what changed and
+checks the result; ``--check`` only shows what is new (ADR-0062).
 ``syrion setup`` sets Syrion up on this PC one question at a time, and can run again at any time
 (ADR-0060). ``syrion startup on|off|show`` starts the runtime and the tray at sign-in, with a
 Syrion entry in the Start menu. ``syrion runtime start|quit|restart|status`` runs the runtime with
@@ -75,7 +77,7 @@ from urllib.parse import quote
 
 from sqlalchemy import Engine, create_engine, inspect
 
-from syrion_runtime import config_file, credentials, doctor, wizard
+from syrion_runtime import config_file, credentials, doctor, updater, wizard
 from syrion_runtime.audit.chain import append_event, verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
 from syrion_runtime.credentials import PROVIDERS, ApiKey, KeyStoreError, Secret
@@ -1776,6 +1778,22 @@ def setup_run(settings: Settings, *, yes: bool) -> int:
     return wizard.Wizard(settings, kit, yes=yes).run()
 
 
+def update_run(settings: Settings, *, check: bool, yes: bool) -> int:
+    def backup() -> Path:
+        with _engine(settings) as engine:
+            return BackupService(engine, settings.database_path).run_once(manual=True).path
+
+    kit = updater.Kit(
+        data_dir=settings.data_dir,
+        backup=backup,
+        running=lambda: _running(settings),
+        quit=lambda: runtime_quit(settings),
+        start=lambda: runtime_start(settings),
+        dashboard_built=lambda: settings.dashboard_path is not None,
+    )
+    return updater.update(kit, check=check, yes=yes)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="syrion", description="Syrion owner tools")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1978,6 +1996,13 @@ def build_parser() -> argparse.ArgumentParser:
     setup_command.add_argument(
         "--yes", action="store_true", help="take every default; skip questions that need a path"
     )
+    update_command = commands.add_parser(
+        "update", help="get the latest Syrion from GitHub, with a backup first"
+    )
+    update_command.add_argument(
+        "--check", action="store_true", help="only show what is new; change nothing"
+    )
+    update_command.add_argument("--yes", action="store_true", help="update without asking")
     startup_command = commands.add_parser(
         "startup", help="start Syrion and its tray at sign-in, with a Start menu entry"
     )
@@ -2099,6 +2124,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return doctor_run(get_settings(), as_json=args.json)
     if args.command == "setup":
         return setup_run(get_settings(), yes=args.yes)
+    if args.command == "update":
+        return update_run(get_settings(), check=args.check, yes=args.yes)
     if args.command == "config":
         if args.config_command == "export":
             return config_export(get_settings(), args.file)
