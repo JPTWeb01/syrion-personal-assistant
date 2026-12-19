@@ -1,6 +1,6 @@
 # Syrion Roadmap
 
-**Status:** Phases 0–9 complete; Phase 10 in progress (10a–10f done) · **Last updated:** 2026-12-18
+**Status:** Phases 0–9 complete; Phase 10 in progress (10a–10g done) · **Last updated:** 2026-12-18
 
 Each phase ships on short-lived branches through pull requests. A phase is complete only when its
 exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
@@ -362,8 +362,10 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
   `syrion config export` writes the settings as readable JSON with no secrets or data;
   `syrion config import` shows each change, asks, and only adds and sets. Passkey permissions
   are listed for the owner to turn on again. `syrion setup` offers it on a fresh PC
-- Windows installer script (tools, code, `syrion setup --yes`), `syrion update` and the upgrade
-  guide
+- [x] **10g, updates** ([ADR-0062](decisions/0062-syrion-update.md)): `syrion update` makes a
+  backup, gets the new code as a fast-forward, runs only the steps the changes need and ends with
+  `syrion doctor`; a failed step prints the way back. The upgrade guide is in DEPLOYMENT.md
+- Windows installer script (tools, code, `syrion setup --yes`)
 - Final documentation
 
 **Exit:** a fresh install on a second Windows PC restores from backup and passes the smoke tests.
