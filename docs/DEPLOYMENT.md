@@ -142,7 +142,8 @@ uv run syrion setup                  # --yes takes every default, for scripts
 ```
 
 `syrion setup` (ADR-0060) goes through the install one question at a time: Python and Git; on a PC
-with no Syrion data yet, a backup file to restore (or Enter to start fresh); building the
+with no Syrion data yet, a backup file to restore, or else a settings file to import (Enter to
+start fresh); building the
 dashboard if it is missing; pulling the Ollama models it lacks (or how to install Ollama); voice
 (optional); the backup folder; start at sign-in, and starting Syrion now; a passkey code when there
 is none. It ends with `syrion doctor`. Each step skips what is already done, so run it again any
@@ -277,6 +278,26 @@ after installing, after an upgrade and after restoring a backup.
   offers the restore itself.
 - A restore test is part of the Phase 10 release checklist.
 
+### Settings only
+
+```powershell
+uv run syrion config export H:\Syrion-backups\syrion-config.json
+uv run syrion config import H:\Syrion-backups\syrion-config.json
+```
+
+`syrion config export` (ADR-0061) writes the settings chosen with `syrion` commands to a JSON
+file you can read: the vault, Job Finder, projects and backup folders, the roots, the sources
+that are on, the apps list and its browser, cloud limits you changed, the relay's address and
+wake by voice. It holds no secrets and none of your data. Keep it with your backups anyway: it
+names your folders.
+
+`syrion config import` shows each change (`+`) and what is already so (`=`), asks, then makes the
+changes the way the matching `syrion` command would. It never removes or turns anything off, so
+running it twice changes nothing. Afterwards, set again by hand what the file can't carry: API
+keys (`syrion keys set`), the relay token (`syrion relay setup`), a passkey, paired devices, and
+the Chat search and Morning brief switches and websites, which need your passkey. Import lists
+those last three for you.
+
 ## 5. Portability
 
 | To move… | Do this | Code changes |
@@ -284,6 +305,7 @@ after installing, after an upgrade and after restoring a backup.
 | Relay to another PHP host | Copy `syrion-relay/` + static files, import the MySQL schema, update DNS and runtime config | None |
 | Relay to a VPS or edge platform | Re-implement the relay contract (`packages/contracts`) or run the PHP relay there | Relay only; the runtime and dashboard are unchanged |
 | Runtime to another Windows PC | Install, `syrion setup` (it offers the restore and a passkey code), re-pair devices, re-enter API keys (§4) | None |
+| Settings only, to a fresh PC | `syrion config export`, then `syrion config import` there or in `syrion setup` (§4) | None |
 | AI provider | Add an adapter behind the router interface | Adapter only |
 
 The relay is plain PHP + PDO with portable SQL, so it runs on any PHP 8 host. The dashboard is

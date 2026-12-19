@@ -29,6 +29,7 @@ class World:
         self.running = False
         self.ran: list[list[str]] = []
         self.restored: list[str] = []
+        self.imported: list[str] = []
         self.restore_code = EXIT_OK
         self.voice = 0
         self.enrolled = 0
@@ -79,8 +80,13 @@ class World:
             self.restored.append(path)
             return self.restore_code
 
+        def import_config(path: str) -> int:
+            self.imported.append(path)
+            return EXIT_BROKEN  # some changes refused: setup still goes on
+
         return Kit(
             restore=restore,
+            import_config=import_config,
             voice_setup=self.counter("voice"),
             passkeys=lambda: self.passkey_count,
             enroll=self.counter("enrolled"),
@@ -160,7 +166,7 @@ def test_answers_restore_a_backup_choose_a_folder_and_skip_the_rest(
     world = World(
         tmp_path,
         answers=[
-            '"H:\\old\\syrion-backup.zip"',  # restore this
+            '"H:\\old\\syrion-backup.zip"',  # restore this: no settings file asked for
             "n",  # no models now
             "y",  # voice: yes
             "relative/folder",  # refused: not a full path
@@ -173,6 +179,7 @@ def test_answers_restore_a_backup_choose_a_folder_and_skip_the_rest(
     assert Wizard(settings, world.kit()).run() == EXIT_BROKEN  # the chat model is missing
     out = capsys.readouterr().out
     assert world.restored == ["H:\\old\\syrion-backup.zip"]
+    assert world.imported == []
     assert world.ran == []
     assert f"ollama pull {DEFAULT_MODEL}" in out
     assert world.voice == 1
@@ -186,6 +193,22 @@ def test_answers_restore_a_backup_choose_a_folder_and_skip_the_rest(
     assert world.launched == []
     assert "Start Syrion, then run `syrion passkey enroll`." in out
     assert world.answers == []
+
+
+def test_starting_fresh_offers_a_settings_file(
+    settings: Settings, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = World(tmp_path, answers=["", "D:\\syrion-config.json"])
+    Wizard(settings, world.kit()).run()
+    out = capsys.readouterr().out
+    assert world.imported == ["D:\\syrion-config.json"]
+    assert "Not everything was imported; see above. Setup goes on." in out
+    assert "Syrion doctor" in out
+    assert any("Settings file to import" in q for q in world.asked)
+
+    world.asked.clear()
+    Wizard(settings, world.kit()).run()
+    assert not any("Settings file" in q for q in world.asked), "only on a PC with no data"
 
 
 def test_a_failed_restore_stops_setup(
