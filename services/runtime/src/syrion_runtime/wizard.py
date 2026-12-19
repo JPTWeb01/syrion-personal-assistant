@@ -8,7 +8,8 @@ installer; a question that needs a path is then skipped.
 The steps:
 
 1. Python and Git, from ``syrion doctor``'s checks;
-2. the data folder and database: on a PC with no database yet, restore a backup or start fresh;
+2. the data folder and database: on a PC with no database yet, restore a backup, or start fresh
+   and import a settings file from ``syrion config export`` (ADR-0061);
 3. the dashboard: build it if it is missing;
 4. Ollama: say how to install it, or download the models it lacks;
 5. voice: download its models (optional, off by default);
@@ -58,6 +59,7 @@ class Kit:
     """The outside world, replaceable in tests. ``cli`` fills in the commands it already has."""
 
     restore: Callable[[str], int]
+    import_config: Callable[[str], int]
     voice_setup: Callable[[], int]
     passkeys: Callable[[], int]
     enroll: Callable[[], int]
@@ -144,16 +146,27 @@ class Wizard:
     def database(self) -> bool:
         self.heading(2, "Your data")
         settings = self._settings
-        if not settings.database_path.is_file():
+        fresh = not settings.database_path.is_file()
+        if fresh:
             print(f"  No Syrion data on this PC yet ({settings.data_dir}).")
             print("  To bring your data from another PC, give the path of a backup file made there")
             print("  with `syrion backup create` (copy it to this PC first).")
             path = self.text("  Backup file to restore (Enter to start fresh)")
-            if path and self._kit.restore(path) != EXIT_OK:
-                return False
+            if path:
+                if self._kit.restore(path) != EXIT_OK:
+                    return False
+                fresh = False
         ensure_data_dir(settings.data_dir)
         upgrade_to_head(settings.database_url)
         print(f"  Database ready: {settings.database_path}")
+        if fresh:
+            print(
+                "  To start fresh with your settings from another PC, give the path of a file made"
+            )
+            print("  there with `syrion config export` (ADR-0061).")
+            path = self.text("  Settings file to import (Enter to skip)")
+            if path and self._kit.import_config(path) != EXIT_OK:
+                print("  Not everything was imported; see above. Setup goes on.")
         return True
 
     def dashboard(self) -> bool:

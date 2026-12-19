@@ -46,6 +46,9 @@ YouTube", "open budget" (ADR-0056, ADR-0057).
 The list is changed here, at the PC, or in Macro settings with a passkey; every change is
 audited.
 
+``syrion config export|import FILE`` writes the settings chosen with these commands to a JSON
+file, and makes them on another PC after showing what would change (ADR-0061). No secrets, no
+data, and no passkey-only permissions travel in it.
 ``syrion setup`` sets Syrion up on this PC one question at a time, and can run again at any time
 (ADR-0060). ``syrion startup on|off|show`` starts the runtime and the tray at sign-in, with a
 Syrion entry in the Start menu. ``syrion runtime start|quit|restart|status`` runs the runtime with
@@ -72,7 +75,7 @@ from urllib.parse import quote
 
 from sqlalchemy import Engine, create_engine, inspect
 
-from syrion_runtime import credentials, doctor, wizard
+from syrion_runtime import config_file, credentials, doctor, wizard
 from syrion_runtime.audit.chain import append_event, verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
 from syrion_runtime.credentials import PROVIDERS, ApiKey, KeyStoreError, Secret
@@ -1685,6 +1688,79 @@ def startup_off(settings: Settings) -> int:
     return EXIT_OK
 
 
+def config_export(settings: Settings, path: str) -> int:
+    """Write this PC's settings to a new file (ADR-0061)."""
+    target = Path(path).expanduser()
+    with _engine(settings) as engine:
+        config = config_file.collect(config_file.Stores(engine, settings))
+    try:
+        config_file.write(target, config)
+    except FileExistsError:
+        print(
+            f"{target} is already there. Choose another name, or delete it first.", file=sys.stderr
+        )
+        return EXIT_BROKEN
+    except OSError as error:
+        print(f"Not written: {error}", file=sys.stderr)
+        return EXIT_BROKEN
+    print(f"Settings written to {target.resolve()}")
+    print("It holds folder paths, app names and the relay's address: keep it where you keep")
+    print("your backups. " + config_file.SECRETS_NOTE)
+    print("On another PC: `syrion config import FILE`, or give it to `syrion setup`.")
+    return EXIT_OK
+
+
+def config_import(settings: Settings, path: str, *, yes: bool) -> int:
+    """Show what a settings file would change, ask, then make each change (ADR-0061)."""
+    source = Path(path.strip().strip('"')).expanduser().resolve()
+    try:
+        config = config_file.read(source)
+    except config_file.ConfigFileError as error:
+        print(f"Not imported: {source}: {error}.", file=sys.stderr)
+        return EXIT_BROKEN
+    with _engine(settings) as engine:
+        stores = config_file.Stores(engine, settings)
+        changes = config_file.plan(stores, config)
+        todo = [c.apply for c in changes if c.apply is not None]
+        made = f", exported {config.exported_at}" if config.exported_at else ""
+        print(f"Settings file {source}{made}:")
+        for change in changes:
+            print(f"  {'+' if change.apply else '='} {change.text}")
+        reminders = config_file.reminders(config)
+        if reminders:
+            print("Not imported, because they need your passkey; turn them on in the dashboard:")
+            for line in reminders:
+                print(f"  {line}")
+        if not todo:
+            print("Nothing to change: this PC already has these settings.")
+            return EXIT_OK
+        print(f"+ is a change ({len(todo)}), = is already so. Nothing is removed or turned off.")
+        if not yes:
+            try:
+                answer = input(f"Make these {len(todo)} changes? [y/N] ")
+            except EOFError:
+                answer = ""
+            if answer.strip().lower() not in ("y", "yes"):
+                print("Nothing changed.")
+                return EXIT_OK
+        failed = 0
+        for change in changes:
+            if change.apply is None:
+                continue
+            try:
+                print(f"  {change.apply()}")
+            except config_file.REFUSED as error:
+                failed += 1
+                detail = getattr(error, "detail", "") or str(error)
+                print(f"  Not changed: {change.text}: {detail}", file=sys.stderr)
+    print(config_file.SECRETS_NOTE)
+    if failed:
+        print(f"{failed} of {len(todo)} changes were refused; see above.")
+    if _running(settings):
+        print("Restart Syrion to use them: `syrion runtime restart`.")
+    return EXIT_BROKEN if failed else EXIT_OK
+
+
 def setup_run(settings: Settings, *, yes: bool) -> int:
     def passkeys() -> int:
         with _passkey_auth(settings) as auth:
@@ -1692,6 +1768,7 @@ def setup_run(settings: Settings, *, yes: bool) -> int:
 
     kit = wizard.Kit(
         restore=lambda name: backup_restore(settings, name, yes=True),
+        import_config=lambda path: config_import(settings, path, yes=False),
         voice_setup=lambda: voice_setup(settings, None),
         passkeys=passkeys,
         enroll=lambda: passkey_enroll(settings),
@@ -1884,6 +1961,19 @@ def build_parser() -> argparse.ArgumentParser:
         "doctor", help="check everything Syrion needs and how to fix what is missing"
     )
     doctor_command.add_argument("--json", action="store_true", help="print the checks as JSON")
+    config = commands.add_parser("config", help="settings as a file, to keep or take to another PC")
+    config_commands = config.add_subparsers(dest="config_command", required=True)
+    config_export_command = config_commands.add_parser(
+        "export", help="write this PC's settings to a new JSON file (no secrets)"
+    )
+    config_export_command.add_argument("file", help="the file to write, e.g. syrion-config.json")
+    config_import_command = config_commands.add_parser(
+        "import", help="show what a settings file changes, then make the changes"
+    )
+    config_import_command.add_argument("file", help="a file from `syrion config export`")
+    config_import_command.add_argument(
+        "--yes", action="store_true", help="make the changes without asking"
+    )
     setup_command = commands.add_parser("setup", help="set Syrion up on this PC, step by step")
     setup_command.add_argument(
         "--yes", action="store_true", help="take every default; skip questions that need a path"
@@ -2009,6 +2099,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return doctor_run(get_settings(), as_json=args.json)
     if args.command == "setup":
         return setup_run(get_settings(), yes=args.yes)
+    if args.command == "config":
+        if args.config_command == "export":
+            return config_export(get_settings(), args.file)
+        return config_import(get_settings(), args.file, yes=args.yes)
     if args.command == "startup":
         return {"on": startup_on, "off": startup_off, "show": startup_show}[args.switch](
             get_settings()
