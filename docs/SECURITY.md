@@ -1,6 +1,6 @@
 # Syrion Security Architecture
 
-**Status:** in force, audited 2026-12-05 ([audit](audits/2026-12-05-security-audit.md)) · **Last updated:** 2026-12-05
+**Status:** in force, audited 2026-12-05 ([audit](audits/2026-12-05-security-audit.md)) · **Last updated:** 2026-12-19
 
 Security is a foundation, not a feature. This document defines how Syrion decides what may happen.
 Threats and residual risks are analysed in [THREAT_MODEL.md](THREAT_MODEL.md).
@@ -191,8 +191,9 @@ LangSmith tracing forced off and its keys removed from the process.
   standard account `syrion-runtime` and limits the data folder (`%ProgramData%\Syrion`) to SYSTEM,
   Administrators, the owner and that account. It gives the account read access to PRIVATE roots
   and an NTFS deny on RESTRICTED roots, so Windows refuses those even if the path policy failed.
-  It revokes grants for removed roots, and `-Verify` reports any drift. The runtime starts running
-  as that account when the installer lands.
+  It revokes grants for removed roots, and `-Verify` reports any drift. It is optional
+  and not applied on the owner's PC, where Syrion runs as the owner (audit finding F-01). It grants
+  no write access to the vault, so note writes would fail under that account.
 - **File tools (Phase 2d):** `files.read` (UTF-8 text, at most 1 MiB) and `files.list` (one level,
   at most 500 entries, links shown but never followed). Both are R0 and take no parameters. No HTTP
   route proposes or executes an operation; agents call the gateway in-process.
@@ -320,7 +321,7 @@ most restrictive applicable class wins.
 - **Passkeys (WebAuthn)** for both dashboards. No passwords by default. If a fallback password is
   ever added, it uses Argon2id.
 - **Recovery:** at least two registered authenticators (for example a phone passkey and a hardware
-  key or second device), plus offline recovery codes stored outside Syrion (Phase 3). Until then,
+  key or second device). There are no offline recovery codes:
   `uv run syrion passkey enroll` on the PC is the recovery path: it prints a one-time code, valid
   10 minutes, that adds a passkey at `http://localhost:8765/enroll/`. The same command adds the
   first passkey, so nobody without a shell on the PC can enroll one. Register two.
@@ -403,10 +404,10 @@ most restrictive applicable class wins.
   `uv run syrion stop [--reason TEXT]` at the PC (no login) and the Stop button in the local
   dashboard (session). Phase 2d-2b adds `syrion tray` (ADR-0016): a tray menu and the global
   hotkey Ctrl+Alt+Shift+S, which write the stop straight into the database. If another program
-  owns the hotkey, the tray says so and never picks another key. The remote dashboard follows in
-  Phase 3.
+  owns the hotkey, the tray says so and never picks another key. A paired phone
+  can stop Syrion too (Phase 5, `stop.engage` in a sealed message).
   Engaging cancels pending and approved requests in the same transaction. Running operations are
-  listed but not yet interrupted. Resume signs a `syrion.resume` challenge naming the stop's id, so
+  listed but not interrupted. Resume signs a `syrion.resume` challenge naming the stop's id, so
   an approval signature, or a signature for an earlier stop, can't end it. There is no command-line
   resume. `uv run syrion status` shows whether a stop is on.
 - **Model requests (Phase 3a, ADR-0018):** the LLM router refuses a new request while a stop is on.
@@ -430,7 +431,7 @@ most restrictive applicable class wins.
   the change, so a change is never committed without its event, and an event is never committed
   without its change. If the event cannot be written, the change rolls back. Every transaction
   starts with `BEGIN IMMEDIATE`, so appends are serialized and concurrent writers build one chain.
-- **Events recorded today (Phase 2b):** `operation.proposed`, `operation.refused` (a proposal the
+- **Gateway events (Phase 2b):** `operation.proposed`, `operation.refused` (a proposal the
   gateway rejected), `approval.approved`, `approval.denied`, `approval.cancelled`,
   `approval.expired`, `approval.consumed`, `approval.refused` (a refused approve, deny, cancel or
   consume, with the step and reason code), `approval.integrity_error`, `operation.executed` (with a
@@ -470,7 +471,7 @@ most restrictive applicable class wins.
   check), `relay.refused` (actor `relay:<device>`: `site_unverified` or `local_only`, with the
   approval ids) and `relay.remote_high_risk` (whether phones may approve R2, written at the PC
   only on a change).
-- **Added by later phases:** other configuration changes.
+- **Features added since** name their own events in their decision records.
 - Events hold identifiers, hashes, tool names, risk tiers and reason codes only: never operation
   parameters, targets, file content, secrets or passkey material. Malformed identifiers from a
   caller are replaced (`invalid-agent-id`, or left empty) rather than written to the log. Event
@@ -481,8 +482,10 @@ most restrictive applicable class wins.
   database or no audit log.
 - **Known limit.** Someone who can write the database file can drop the triggers and delete the
   newest events; the shorter chain still verifies. Only a copy of the head hash kept off the PC
-  detects that, so `audit verify` prints it for the owner to note. Phase 3 may anchor the head hash
-  in the relay. The runtime's Windows account and file ACLs (ADR-0017) are the main defence.
+  detects that, so `audit verify` prints it for the owner to note. Copying the head
+  hash off the PC automatically is not built (THREAT_MODEL open question 3). The runtime's Windows
+  account and file ACLs (ADR-0017) would be the main defence, but are not applied on the owner's PC
+  (audit finding F-01).
 
 ## 11. Secrets
 
@@ -741,7 +744,7 @@ These must pass before the related phase is called complete:
 | S-15 | The local API rejects foreign Host and Origin headers (DNS rebinding). |
 | S-16 | Web tools reject private, loopback and link-local destinations, including after redirects and DNS changes. |
 
-Where each test is proved at the end of Phase 2 (paths under `services/runtime/tests/`):
+Where each test is proved (paths under `services/runtime/tests/`):
 
 | # | Evidence |
 |---|---|
@@ -752,9 +755,9 @@ Where each test is proved at the end of Phase 2 (paths under `services/runtime/t
 | S-05, S-06, S-07 | `gateway/test_security.py`, and again with real tools in `tools/test_file_tools.py` |
 | S-08 | A subagent cannot use its parent's approval: `gateway/test_security.py`, `tools/test_file_tools.py`. No tool runs outside the gateway: `gateway/test_boundary.py`. The chat, the first agent, sends to the cloud only through a consumed approval: `gateway/test_cloud.py`, `chat/test_cloud_chat.py`. For every Phase 7 agent (brief, chat, notes, jobs, career, developer, productivity, research, insights, learning), each proposing only from its own allowlist, a subagent or unknown agent proposing nothing, and an approval refused for another agent: `agents/test_registry.py` (parametrized over the registry) |
 | S-09 | `gateway/test_stop.py` (`test_s09_*`, including a restart), `auth/test_stop_api.py` |
-| S-10 | Phase 2 part: file text that looks like an operation or approval creates and approves nothing (`tools/test_file_tools.py`, `test_s10_*`). Completed with agents and RAG in Phase 6 |
-| S-11 | Logs: `test_redaction.py`. Dashboard bundle: the CI step "No API keys in the bundle (S-11)". Repository: Gitleaks. Relay storage: Phase 5 |
-| S-12 | Phase 5. The relay side (5a): unknown devices, reused sequence numbers, malformed envelopes and clock skew are refused (`services/relay/tests/QueueTest.php`, `ContractTest.php`). The runtime side (5b), with a simulated phone: forged, altered, replayed, reordered, moved, stale and unknown-device envelopes and forged pairing requests are refused (`tests/relay/test_client.py`, `test_pairing.py`, `tests/test_relay_crypto.py`). The browser side (5c): the dashboard reproduces every value in the shared vectors (`e2e/relay-crypto.unit.spec.ts`), and pairing, sign-in, chat, approvals, stop, a revoked phone, an offline PC and voice (ADR-0059) are tested at phone size against a fake relay (`e2e/remote.spec.ts`); the phone's voice requests and their limits (`tests/relay/test_voice.py`) |
+| S-10 | File text that looks like an operation or approval creates and approves nothing (`tools/test_file_tools.py`, `test_s10_*`), and so do notes (`tools/test_note_tools.py`, `tools/test_note_writes.py`) and job postings (`tools/test_job_finder.py`); passages Chat search finds are fenced as data (`search/test_retrieve.py`) |
+| S-11 | Logs: `test_redaction.py`. Dashboard bundle: the CI step "No API keys in the bundle (S-11)". Repository: Gitleaks. Relay storage: by design only (the runtime never sends a key to the relay, which holds sealed envelopes, public keys and hashes); no test of its own |
+| S-12 | The relay side (5a): unknown devices, reused sequence numbers, malformed envelopes and clock skew are refused (`services/relay/tests/QueueTest.php`, `ContractTest.php`). The runtime side (5b), with a simulated phone: forged, altered, replayed, reordered, moved, stale and unknown-device envelopes and forged pairing requests are refused (`tests/relay/test_client.py`, `test_pairing.py`, `tests/test_relay_crypto.py`). The browser side (5c): the dashboard reproduces every value in the shared vectors (`e2e/relay-crypto.unit.spec.ts`), and pairing, sign-in, chat, approvals, stop, a revoked phone, an offline PC and voice (ADR-0059) are tested at phone size against a fake relay (`e2e/remote.spec.ts`); the phone's voice requests and their limits (`tests/relay/test_voice.py`) |
 | S-13 | `gateway/test_security.py`, `tools/test_file_tools.py` (`test_s08_s13_*`); for every Phase 7 agent, `agents/test_registry.py::test_s08_s13_an_approval_is_only_its_own_agents` |
 | S-14 | `tools/test_file_tools.py` (`test_s14_*`), `tools/test_paths.py`; secrets in a cloud payload: `gateway/test_cloud.py` |
 | S-15 | `test_local_only.py` |

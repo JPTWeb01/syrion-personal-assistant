@@ -3,12 +3,23 @@
 **Personal Digital Intelligence Assistant** — *Your Digital Intelligence. Your Command.*
 
 Syrion is a local-first, cloud-assisted, human-controlled AI assistant. Its intelligence runs on
-your own Windows PC (Ollama), it asks before using cloud models (Groq, Gemini), and every action an
-agent takes on your behalf needs your explicit, one-time approval.
+your own Windows PC (Ollama), it asks before using cloud models (Groq, Gemini), and an agent's
+actions need your explicit, one-time approval. The few exceptions are switches and lists you set
+yourself, such as Chat search and opening apps ([SECURITY.md](docs/SECURITY.md) §2).
 
-> **Status:** Phase 3 — local AI (v0.3). Passkey login, the Permission Gateway, the audit log and
-> the emergency stop are in place. You can chat with a local Ollama model from the dashboard, with
-> real hardware readings and a resource guard. No agents, cloud models or remote access yet.
+> **Status:** Phases 0 to 10 are built, for one main PC plus paired phones. An installer script and
+> a test on a second PC are postponed, so restoring a backup on another PC is untested.
+
+## What it does
+
+- **Chat** with a local model, or with Groq or Gemini after you approve the exact message. Chat
+  search can answer from your notes, past chats, Job Finder and code projects.
+- **Voice**: Talk, Read aloud and Hands-free, on the PC or a paired phone, and saying "Syrion" near
+  the PC to open Chat. Speech is turned into text on the PC.
+- **Agents** for notes, jobs, career, projects, tasks, research, learning and weekly insights, and a
+  morning brief.
+- **Phone access** through an end-to-end encrypted relay, with no port opened at home.
+- **Control**: passkey approvals, a tamper-evident audit log, an emergency stop and daily backups.
 
 ## Repository
 
@@ -17,9 +28,23 @@ agent takes on your behalf needs your explicit, one-time approval.
 | [`services/runtime`](services/runtime) | Python local runtime (FastAPI on 127.0.0.1, SQLite) |
 | [`apps/dashboard`](apps/dashboard) | Next.js static-export dashboard |
 | [`packages/contracts`](packages/contracts) | OpenAPI schema and generated TypeScript types |
-| [`scripts`](scripts) | Benchmark and dev scripts |
+| [`services/relay`](services/relay) | PHP relay that carries sealed messages between your phone and the PC |
+| [`scripts`](scripts) | Benchmark, CI and Windows permission scripts |
 
-Setup, commands and CI: [CONTRIBUTING.md](CONTRIBUTING.md).
+## Start
+
+On a Windows PC with [uv](https://docs.astral.sh/uv/), Git, Node.js 24 and
+[Ollama](https://ollama.com/), in PowerShell:
+
+```powershell
+cd services\runtime
+uv sync
+uv run syrion setup      # database, dashboard, models, voice, backups, start at sign-in
+```
+
+Syrion then starts when you sign in. **Start > Syrion** opens Chat, and `uv run syrion doctor`
+checks that everything works. Updating, backups and the relay: [DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Working on the code: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Documentation
 

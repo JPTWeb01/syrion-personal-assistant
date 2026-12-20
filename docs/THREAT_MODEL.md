@@ -1,6 +1,6 @@
 # Syrion Threat Model
 
-**Status:** in force, audited 2026-12-05 ([audit](audits/2026-12-05-security-audit.md)) · **Last updated:** 2026-12-05 · **Method:** asset- and
+**Status:** in force, audited 2026-12-05 ([audit](audits/2026-12-05-security-audit.md)) · **Last updated:** 2026-12-19 · **Method:** asset- and
 boundary-driven, STRIDE per component, plus the OWASP Top 10 for LLM Applications for AI-specific
 threats.
 

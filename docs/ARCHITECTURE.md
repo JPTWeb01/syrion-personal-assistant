@@ -1,19 +1,21 @@
 # Syrion Architecture
 
-**Status:** Phase 0 proposal · **Last updated:** 2026-11-28 · **Owner:** Jose Paulo Timbang
+**Status:** as built through Phase 10 · **Last updated:** 2026-12-19 · **Owner:** Jose Paulo Timbang
 
 Syrion is a personal digital intelligence assistant. Its principle is **local-first,
 cloud-assisted, human-controlled**: intelligence runs on the owner's PC, cloud models are used only
 with explicit per-request consent, and no agent can authorize its own actions.
 
 Related: [SECURITY.md](SECURITY.md) · [THREAT_MODEL.md](THREAT_MODEL.md) ·
-[ROADMAP.md](ROADMAP.md) · [DEPLOYMENT.md](DEPLOYMENT.md) · [decisions/](decisions/)
+[ROADMAP.md](ROADMAP.md) · [DEPLOYMENT.md](DEPLOYMENT.md) · [COMMANDS.md](COMMANDS.md) ·
+[decisions/](decisions/)
 
 ---
 
 ## 1. Discovery findings (2026-11-28)
 
-These facts were measured on the development machine, not taken from the brief.
+These facts were measured on the development machine, not taken from the brief. They describe that
+day; later sections describe Syrion as built.
 
 | Area | Finding | Consequence |
 |---|---|---|
@@ -21,7 +23,7 @@ These facts were measured on the development machine, not taken from the brief.
 | RAM | 48 GB | Room for CPU-offloaded model layers and a local vector index. |
 | GPU | RTX 2070 Super, 8 GB VRAM, driver 610.88 | **~5.1 GB already used at idle** by desktop apps (browsers, Discord, Overwolf, BlueStacks, Docker, Riot). Realistic free VRAM ≈ 3 GB. |
 | Disk | C: 468 GB free, H: 158 GB free | Ample for models, index, backups. |
-| Privileges | User is in Administrators, sessions are not elevated | The runtime will use a separate standard account (see §6). |
+| Privileges | User is in Administrators, sessions are not elevated | A separate standard account was planned; it is optional (see §6). |
 | Ollama | 0.40.16, bound to `127.0.0.1:11434`; only `llama3.1:8b` (Q4_K_M) installed | Safe default binding. Candidate models must be pulled and benchmarked. |
 | Toolchain | Node 24.13, npm 11.8, Python 3.14.3, uv 0.13.9, Git 2.53, Docker 29.6, WSL 2.7 | No `gh`, PHP or Composer locally — PHP is developed in a container; CI status is checked in the GitHub UI. |
 | Obsidian | Installed | Vault path to be configured by the owner. |
@@ -33,7 +35,7 @@ These facts were measured on the development machine, not taken from the brief.
 ```mermaid
 flowchart LR
     subgraph Device["Owner's phone / laptop"]
-        B["Browser<br/>Syrion dashboard (PWA)"]
+        B["Browser<br/>Syrion dashboard"]
     end
 
     subgraph Host["Hostinger (untrusted courier)"]
@@ -44,7 +46,7 @@ flowchart LR
     end
 
     subgraph PC["Owner's Windows PC (trusted)"]
-        RT["Syrion Runtime<br/>(Python, restricted user)"]
+        RT["Syrion Runtime<br/>(Python)"]
         L["Local dashboard<br/>127.0.0.1"]
         O["Ollama<br/>127.0.0.1:11434"]
         DB[("SQLite<br/>state + audit")]
@@ -87,9 +89,9 @@ exact operation. Nothing the relay, a model, or a document says can grant permis
 
 ### 4.1 Syrion Runtime (local, Python)
 
-One process, organized as internal packages with strict import boundaries. Separate processes are
-introduced only where isolation is needed (risky tools). Voice runs in a worker thread of the
-runtime, one request at a time (ADR-0051).
+One process, organized as internal packages with strict import boundaries. The tray is a second
+small process. Fixed programs such as `git` run as child processes with checked arguments. Voice
+runs in a worker thread of the runtime, one request at a time (ADR-0051).
 
 | Package | Responsibility |
 |---|---|
@@ -102,11 +104,15 @@ runtime, one request at a time (ADR-0051).
 | `agents` | Agent registry (each agent's tool allowlist, enforced by the gateway), LangGraph orchestration with tracing off, and the Agent center's activity (ADR-0036). The Developer agent checks the repositories project notes name, offline through git, after a PC approval (ADR-0046). The Productivity agent gathers each project note's Next list on the Tasks page and moves an item to the note's Done list after a passkey (ADR-0047). The Research agent answers a question from Chat search with the local model, asks a cloud model with only the question on request, and saves a research note after a passkey (ADR-0048). The Business Intelligence agent counts the week from Syrion's own records on the Insights page and saves them as a note after a passkey (ADR-0049). The Learning agent shows study plan progress on the Learning page, ticks a step after a passkey, and quizzes the owner on one note with the local model (ADR-0050). Agents call `llm` and `tools` only through public interfaces. |
 | `brief` | The morning brief: a LangGraph graph that reads Job Finder's last results, the phone inbox, project notes and the dates and names in `02_Areas/Renewals.md` under standing switches, built on the first open each day and kept until midnight, with a Home banner for deadlines due within 7 days (ADR-0036, ADR-0037), and a count of inbox notes with a folder suggested today (ADR-0038), and the Websites section read again on every open (ADR-0039), and "Projects this week" with names and commit counts from the weekly review, also read on every open (ADR-0040), and "Applications" with counts by status only, read on every open (ADR-0041), and "Study this week" with the week's study plan topic names only, read on every open, with a Monday reminder (ADR-0042), and "Repos needing attention" with names and counts from today's repo status, read on every open (ADR-0046). |
 | `websites` | The website check: the owner's list of sites, a once-a-minute timer that checks the ticked ones that are due, and a probe that loads only an https home page at a public address and reads its status line and certificate expiry (ADR-0039). |
-| `tools` | Allowlisted tool registry. Each tool declares a parameter schema, risk tier, data classes, reversibility, and an executor that runs only with a consumed approval. |
-| `integrations` | `obsidian`, `files`, `job_finder` adapters, each exposed as tools. |
+| `tools` | Allowlisted tool registry. Each tool declares a parameter schema, risk tier, data classes, reversibility, and an executor that runs only with a consumed approval. The files, Obsidian, Job Finder and project adapters are here, as is opening listed apps from the owner's own message (ADR-0056, ADR-0057). |
+| `search` | Chat search: the index, embeddings, retrieval, citations and its standing switches (ADR-0033, ADR-0054). |
+| `voice` | Speech to text, spoken replies and the wake listener (§10). |
+| `auth` | Passkeys, sessions and one-time enrollment codes (ADR-0013). |
+| `desktop` | The tray and stop hotkey (ADR-0016), start at sign-in, and running with no window (ADR-0060). |
 | `hardware` | CPU/RAM/GPU/VRAM/disk monitoring (NVML, `psutil`). The resource guard that uses it sits in `llm` (ADR-0019). |
 | `relay_client` | Outbound polling, end-to-end envelope encryption, device-token auth. |
 | `storage` | SQLite access, migrations, daily backups and restore at the PC (ADR-0052). |
+| `cli`, `wizard`, `doctor`, `config_file`, `updater` | The `syrion` command: setup (ADR-0060), checks (ADR-0055), settings as a file (ADR-0061) and updates (ADR-0062). Every command is in [COMMANDS.md](COMMANDS.md). |
 
 ### 4.2 Dashboard (Next.js static export)
 
@@ -190,16 +196,18 @@ available only on the local dashboard.
 
 ## 6. Local runtime on Windows
 
-- Runs as a dedicated **standard (non-admin) Windows account**, started by Task Scheduler at logon.
-- **Filesystem access is enforced twice:** by NTFS ACLs (the account can read only granted
-  folders) and by the gateway's path policy (ADR-0014): canonical paths only, inside roots the
-  owner adds with `syrion roots add`, checked on the opened handle so a symlink, junction, hard link
-  or short name can't lead elsewhere, and checked again just before execution. RESTRICTED roots and
-  the runtime's data folder are never readable.
-- Secrets are stored in Windows Credential Manager under the runtime account, outside any folder a
-  tool can read.
+- Runs as the owner, not elevated, started at sign-in with no window by shortcuts in the Startup
+  folder (ADR-0060). A dedicated standard account with its own ACLs (ADR-0017) is optional and not
+  applied on the owner's PC ([audit finding F-01](audits/2026-12-05-security-audit.md)).
+- **Filesystem access is enforced by the gateway's path policy** (ADR-0014), and also by NTFS ACLs
+  when the separate account is used: canonical paths only, inside roots the owner adds with
+  `syrion roots add`, checked on the opened handle so a symlink, junction, hard link or short name can't
+  lead elsewhere, and checked again just before execution. RESTRICTED roots and the runtime's data
+  folder are never readable.
+- Secrets are stored in Windows Credential Manager under the account that runs Syrion, outside any
+  folder a tool can read.
 - No general shell tool. Commands exist only as specific allowlisted tools with fixed executables
-  and validated arguments, run in a separate low-privilege worker process.
+  and validated arguments, run without a command shell and with the runtime's own permissions.
 - **Resource guard:** before loading a model, check free VRAM and RAM. One large model loaded at a
   time (`OLLAMA_MAX_LOADED_MODELS=1`, short `keep_alive`), and work is queued or refused gracefully
   when resources are short. Containers are not relied on as a security boundary.
@@ -229,7 +237,7 @@ fresh and asks Ollama what is loaded. A model that is already loaded, or fits wi
 is sent; otherwise the request is refused with `insufficient_resources`, naming the models that fit.
 If the GPU or RAM can't be read, the load is refused. It never picks another model by itself.
 
-SDKs (versions pinned in Phase 1 after checking current releases): Google's `google-genai` for
+SDKs (pinned in `pyproject.toml`): Google's `google-genai` for
 Gemini; Groq's official `groq` SDK; Ollama's REST API.
 
 ## 8. Data
@@ -239,11 +247,12 @@ Gemini; Groq's official `groq` SDK; Ollama's REST API.
 | SQLite (runtime) | PC, runtime data dir | Conversations, tasks, approvals, audit log, model registry, usage, settings |
 | Search index | PC, `syrion.db` | Chat search passages (FTS5) and their embeddings from the sources switched on: notes, past chats, Job Finder, code projects (ADR-0033, ADR-0054) |
 | MySQL (relay) | Hostinger | Owner credential public keys, sessions, device token hash, encrypted envelopes with TTL |
-| Obsidian vault | PC, owner-chosen path | The owner's notes; Syrion reads and writes only with approval |
+| Obsidian vault | PC, owner-chosen path | The owner's notes; agents read and write it with approval; Chat search, the morning brief and other owner-set switches only read it |
 
 Classification: **PUBLIC**, **PRIVATE**, **RESTRICTED**. RESTRICTED content is never readable by
-agents. PRIVATE content needs approval for every read, and separate approval before any cloud
-transmission. See [SECURITY.md §6](SECURITY.md#6-data-classification).
+agents. PRIVATE content needs approval for every read, except under the standing switches and lists
+the owner turns on (SECURITY §2), and separate approval before any cloud transmission. See
+[SECURITY.md §6](SECURITY.md#6-data-classification).
 
 ## 9. Integrations
 
@@ -259,46 +268,56 @@ removed and added piece; nothing is overwritten, an edit is refused if the note 
 was read, and the note is first backed up to `note-backups` in the data folder for 30 days. Indexing for RAG covers
 approved folders only, with source citations and classification filtering.
 
-**Job Finder** (Phase 8: the read-only part 8a comes after Part 6b, the rest with the Career
-agent): stays a separate application. Since 8a-1 (ADR-0031) the owner sets the clone at the PC with
-`syrion jobs set`, and the Jobs page talks over `/api/jobs/ws` to an in-process jobs agent, which
-proposes `jobfinder.read` (R0). Once approved, it fetches GitHub's `main` into the clone's
-`origin/main` and reads `data/matches.json` from that commit through git, so the owner's files are
-never changed; if the fetch fails it reads the last copy fetched and says why. The page shows the
-morning brief (also on Home, from memory) and every match. Since 8a-1b a paired phone does the same
-through the relay: it asks for the card with sealed `jobs.*` requests, approves it with its own
-passkey, and takes the matches in pages that each fit one sealed message. Later the adapter reads `reports/` (8a-2).
-Since 8b-4 (ADR-0045) "Start a fresh run" on the PC proposes `jobfinder.run` (R2): once approved it
-asks api.github.com, with the owner's fine-grained token from Credential Manager, to dispatch the
-fixed `daily.yml` on `main` for the clone's GitHub origin, unless a run is going or 3 were started
-in the last 24 hours. Job Finder's own agents run in GitHub Actions outside Syrion's gateway; that
-boundary is documented, not hidden. Syrion never applies to jobs.
+**Job Finder** (Phase 8): stays a separate application. Since 8a-1 (ADR-0031) the owner sets the
+clone at the PC with `syrion jobs set`, and the Jobs page talks over `/api/jobs/ws` to an in-process
+jobs agent, which proposes `jobfinder.read` (R0). Once approved, it fetches GitHub's `main` into the
+clone's `origin/main` and reads `data/matches.json` from that commit through git, so the owner's
+files are never changed; if the fetch fails it reads the last copy fetched and says why. The page
+shows the morning brief (also on Home, from memory) and every match. Since 8a-1b a paired phone does
+the same through the relay: it asks for the card with sealed `jobs.*` requests, approves it with its
+own passkey, and takes the matches in pages that each fit one sealed message. The adapter also reads
+the newest daily report in `reports/` and the study guides. Since 8b-4 (ADR-0045) "Start a fresh
+run" on the PC proposes `jobfinder.run` (R2): once approved it asks api.github.com, with the owner's
+fine-grained token from Credential Manager, to dispatch the fixed `daily.yml` on `main` for the
+clone's GitHub origin, unless a run is going or 3 were started in the last 24 hours. Job Finder's
+own agents run in GitHub Actions outside Syrion's gateway; that boundary is documented, not hidden.
+Syrion never applies to jobs.
 
-## 10. Voice (Phase 9, ADR-0051)
+## 10. Voice (ADR-0051, ADR-0058, ADR-0059)
 
 Push-to-talk in the PC's own dashboard → 16 kHz WAV made in the browser → `POST
 /api/voice/transcribe` → Silero VAD + faster-whisper on the CPU, in memory → the words go into the
 message box for the owner to check and edit → Send → the same router, agents and gateway as typed
 input. Replies are read aloud by Piper through `POST /api/voice/speak`, on a button or after a
-spoken message, as chosen in Settings → Voice. No background recording, no audio kept, a visible
-recording indicator, size and duration limits, and nothing through the relay. Voice is never an
-authentication factor; approvals still need the passkey. It runs in the runtime's process, in a
-worker thread, one request at a time. While voice is on, a gold voice orb above the messages
-shows whether Syrion is waiting, listening, thinking or speaking, following the reply's sound
-through a Web Audio analyser in the browser. Hands-free (an amendment to ADR-0051) is a second
-choice next to Talk: while it is on, the browser tells speech from silence, sends the first seconds
-of each bit of speech to the same transcribe route to look for "Syrion", and sends the message by
-itself after the owner's pause; tools and cloud requests still need their cards.
+spoken message, as chosen in Settings → Voice. No audio is kept, a recording indicator is visible,
+and size and duration are limited. Voice is never an authentication factor; approvals still need the
+passkey. It runs in the runtime's process, in a worker thread, one request at a time. While voice is
+on, a gold voice orb above the messages shows whether Syrion is waiting, listening, thinking or
+speaking, following the reply's sound through a Web Audio analyser in the browser. Hands-free (an
+amendment to ADR-0051) is a second choice next to Talk: while it is on, the browser tells speech
+from silence, sends the first seconds of each bit of speech to the same transcribe route to look for
+"Syrion", and sends the message by itself after the owner's pause; tools and cloud requests still
+need their cards.
+
+**Wake by voice** (ADR-0058) is a separate switch, off by default. While it is on, the runtime itself
+listens to Windows' default microphone with no page open, checks the first 3 s of each bit of speech
+in memory for "Syrion", and opens Chat with Hands-free on. It keeps no audio or words and is quiet
+during an emergency stop.
+
+**On a paired phone** (ADR-0059) Talk, Read aloud and Hands-free use the phone's microphone and
+speaker and the PC's models. The sound goes through the relay end-to-end encrypted; the relay sees
+only the number and size of the messages.
 
 ## 11. Technology stack
 
 | Layer | Choice | Notes |
 |---|---|---|
-| Dashboard | Next.js (App Router, static export), strict TypeScript, Tailwind CSS, shadcn/ui, PWA manifest | Static export because the host has no Node runtime |
+| Dashboard | Next.js (App Router, static export), strict TypeScript, Tailwind CSS, shadcn/ui | Static export because the host has no Node runtime |
 | Local API / runtime | Python 3.13 (pinned with uv), FastAPI, Pydantic, SQLite + Alembic | [ADR-0008](decisions/0008-python-version-pin.md) |
 | Orchestration | LangGraph (since Phase 7) under the Permission Gateway, LangSmith tracing forced off | [ADR-0036](decisions/0036-agent-framework-and-morning-brief.md) |
-| Relay | PHP 8.2, PDO/MySQL, minimal Composer dependencies | [ADR-0003](decisions/0003-plain-php-relay.md) |
-| Auth | WebAuthn passkeys (library chosen in Phase 5) | [ADR-0004](decisions/0004-passkey-signed-approvals.md) |
+| Voice | faster-whisper with Silero VAD, Piper | [ADR-0051](decisions/0051-voice.md) |
+| Relay | PHP 8.2 or later, PDO/MySQL, minimal Composer dependencies | [ADR-0003](decisions/0003-plain-php-relay.md) |
+| Auth | WebAuthn passkeys: `webauthn` in Python, `passkeys-php` on the relay, `@simplewebauthn/browser` | [ADR-0004](decisions/0004-passkey-signed-approvals.md), [ADR-0024](decisions/0024-relay-design-and-webauthn-library.md) |
 | Crypto (relay E2E) | X25519 + HKDF + AES-256-GCM (WebCrypto in browser, `cryptography` in Python) | [ADR-0005](decisions/0005-end-to-end-relay-encryption.md) |
 | Testing | pytest, Node test runner, Playwright + axe-core, PHPUnit | |
 | CI | GitHub Actions, least-privilege tokens | [ADR-0001](decisions/0001-repository-and-workflow.md) |
@@ -310,21 +329,14 @@ popularity.
 
 ```
 syrion/
-├── apps/dashboard/              Next.js static export (served locally and by the relay host)
+├── apps/dashboard/              Next.js static export, with its Playwright tests in e2e/
 ├── services/
-│   ├── runtime/                 Python local runtime
-│   │   └── syrion_runtime/      api/ gateway/ audit/ llm/ agents/ tools/
-│   │                            integrations/{obsidian,files,job_finder}/
-│   │                            hardware/ relay_client/ storage/ voice/
+│   ├── runtime/                 Python local runtime: src/syrion_runtime/ (§4.1), tests/
 │   └── relay/                   PHP relay (portable to any PHP 8 host)
 ├── packages/contracts/          OpenAPI + JSON Schemas → generated types
-├── infrastructure/
-│   ├── hosting/hostinger/       .htaccess, deploy notes
-│   └── deployment/              install scripts, Task Scheduler definitions
-├── docs/                        this documentation, decisions/, benchmarks/
-├── scripts/                     dev and benchmark scripts
-├── tests/e2e/                   cross-component and Playwright tests
-└── .github/workflows/
+├── docs/                        this documentation, decisions/, audits/, benchmarks/
+├── scripts/                     benchmark/, ci/, windows/ (the optional account's permissions)
+└── .github/workflows/           CI and the relay deploy
 ```
 
 The brief's separate `llm-router` and `agent-engine` services are packages inside the runtime: one
