@@ -32,6 +32,8 @@ npx --prefix apps/dashboard playwright install chromium   # once, for e2e tests
 
 ## Everyday commands
 
+Every `syrion` and `uv` command is in [docs/COMMANDS.md](docs/COMMANDS.md).
+
 | Area | Command (run from) |
 |---|---|
 | Runtime: run | `uv run syrion-runtime` (services/runtime) |

@@ -1,6 +1,6 @@
 # Syrion Roadmap
 
-**Status:** Phases 0–9 complete; Phase 10 in progress (10a–10g done) · **Last updated:** 2026-12-18
+**Status:** Phases 0–9 complete; Phase 10 built, with the installer and second-PC test postponed · **Last updated:** 2026-12-19
 
 Each phase ships on short-lived branches through pull requests. A phase is complete only when its
 exit criteria pass, including its security tests ([SECURITY.md §15](SECURITY.md#15-required-security-tests)).
@@ -365,10 +365,17 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
 - [x] **10g, updates** ([ADR-0062](decisions/0062-syrion-update.md)): `syrion update` makes a
   backup, gets the new code as a fast-forward, runs only the steps the changes need and ends with
   `syrion doctor`; a failed step prints the way back. The upgrade guide is in DEPLOYMENT.md
-- Windows installer script (tools, code, `syrion setup --yes`)
-- Final documentation
+- [x] **Final documentation**: the README, architecture, security, deployment and runtime documents
+  describe Syrion as built; every command is in [COMMANDS.md](COMMANDS.md)
 
-**Exit:** a fresh install on a second Windows PC restores from backup and passes the smoke tests.
+**Postponed by the owner (2026-12-19), not needed for v1.0:**
+
+- Windows installer script (tools, code, `syrion setup --yes`)
+- Second-PC test: a fresh install on another Windows PC restores from backup and passes
+  `syrion doctor`. Until it is done, restoring on a different PC is unproven
+
+**Exit:** `syrion doctor` passes on the owner's PC, backups verify, and the documentation matches what
+is built. (Until 2026-12-19 the exit was the second-PC test above.)
 
 ---
 

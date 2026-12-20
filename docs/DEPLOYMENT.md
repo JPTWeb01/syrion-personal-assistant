@@ -1,15 +1,18 @@
 # Syrion Deployment
 
-**Status:** Phase 0 proposal · **Last updated:** 2026-11-28
+**Status:** in use · **Last updated:** 2026-12-19
+
+> **Hosting renewal:** the Hostinger plan expires on **2027-01-14** (§6). Without it, phone access
+> stops; Syrion on the PC keeps working.
 
 Syrion has three deployment targets, each kept separate so any of them can be moved without
 rewriting the others.
 
-| Target | What runs there | Phase |
-|---|---|---|
-| Owner's Windows PC | Runtime, local dashboard, Ollama, SQLite, integrations | 1–3 |
-| Hostinger (or any PHP 8 host) | Static dashboard + PHP relay + MySQL | 5 |
-| Cloud AI providers | Groq, Gemini (called by the runtime with approval) | 4 |
+| Target | What runs there |
+|---|---|
+| Owner's Windows PC | Runtime, local dashboard, Ollama, voice models, SQLite, integrations |
+| Hostinger (or any PHP 8 host) | Static dashboard + PHP relay + MySQL |
+| Cloud AI providers | Groq, Gemini (called by the runtime with approval) |
 
 ---
 
@@ -29,11 +32,10 @@ pamangan.com):
 **Never deployed to Hostinger:** Ollama, models, agents, background workers, the runtime, any
 private data in plaintext.
 
-To verify when Phase 5 starts: the PHP version and extensions available to the new subdomain
-(`sodium`, `openssl`, `pdo_mysql`, `json`), MySQL version, cron frequency limits, and request body
-size limits.
+On a new host, check first: PHP 8.2 or later with `openssl`, `pdo_mysql`, `mbstring` and `json`, the
+MySQL or MariaDB version, how often cron may run, and the request body size limit.
 
-## 2. Remote dashboard and relay (Phase 5)
+## 2. Remote dashboard and relay
 
 **Domain:** `syrion.josepaulotimbang.com` ([ADR-0002](decisions/0002-untrusted-relay-outbound-polling.md),
 [ADR-0010](decisions/0010-remote-dashboard-domain.md))
@@ -106,14 +108,14 @@ unverified, phones can deny and stop but not approve or resume, and the PC's das
   older than a day.
 - Daily: `php syrion-relay/bin/relay status` for row counts.
 
-### First setup (5d)
+### First setup
 
 Copy `config.example.php` to `syrion-relay/config.php` and fill in the database, origin, RP ID and
 a fresh `address_key`. Run `bin/relay migrate`, then `bin/relay token HASH` with the SHA-256 of the
 device token the runtime generates. The token itself never leaves the PC.
 [services/relay/README.md](../services/relay/README.md) lists every route, limit and error.
 
-## 3. Local runtime (Phases 1–3, installer in Phase 10)
+## 3. Local runtime
 
 ### Development setup
 
@@ -211,12 +213,15 @@ fails while a Syrion program, such as the tray, is open.
    and `npm run dashboard:build`.
 5. In `services\runtime`: `uv run syrion runtime start`, then `uv run syrion doctor`.
 
-**Going back:** close Syrion and the tray. At the repository root, `git reset --keep COMMIT` (the commit you had, which
-`syrion update` prints, or `git reflog` shows), then in `services\runtime`, `uv sync` and
-`uv run syrion runtime start`. If Syrion won't start because the newer version upgraded the
-database, run `uv run syrion backup restore NAME` with the backup made before the update.
+**Going back:** close Syrion and the tray. At the repository root, `git reset --keep COMMIT` (the
+commit you had, which `syrion update` prints, or `git reflog` shows), then in `services\runtime`,
+`uv sync` and `uv run syrion runtime start`. If Syrion won't start because the newer version
+upgraded the database, run `uv run syrion backup restore NAME` with the backup made before the update.
 
 ### Production-like setup on the owner's PC
+
+Steps 1, 2 and 4, the separate Windows account, are optional and not in use on the owner's PC:
+Syrion runs there as the owner (audit finding F-01, still the owner's to decide).
 
 1. Add the folders file tools may read with `uv run syrion roots add PATH` (step 7), then run
    `scripts\windows\Set-SyrionAccess.ps1` (ADR-0017). Without switches it only shows the plan.
@@ -225,8 +230,9 @@ database, run `uv run syrion backup restore NAME` with the backup made before th
    that account. It sets `SYRION_DATA_DIR` for the machine, and gives the account read access to
    each PRIVATE root and an explicit deny on each RESTRICTED one. Run `-Apply` again after
    changing roots, and `-Verify` to check.
-2. Write access to vault folders, when a later phase adds write tools, will be granted the same
-   way, only to approved folders.
+2. The script gives the account read access only, so under it Syrion could not save or edit notes
+   in the vault (ADR-0030) until the account also gets Modify on the vault folder. The script
+   does not do that yet.
 3. Store API keys in Credential Manager as the account that runs the runtime:
    `uv run syrion keys set groq` and `uv run syrion keys set gemini` (ADR-0021). Keys set as the
    owner must be set again as `syrion-runtime` after `-Apply`. To stay free:
@@ -313,7 +319,8 @@ database, run `uv run syrion backup restore NAME` with the backup made before th
   and upgraded. Then start Syrion, enroll a passkey if this is a new PC, and set API keys
   (`syrion keys set`) and the relay (`syrion relay setup`) up again. On a new PC, `syrion setup`
   offers the restore itself.
-- A restore test is part of the Phase 10 release checklist.
+- **Not proven yet:** restoring on a different PC. The second-PC test is postponed
+  ([ROADMAP.md](ROADMAP.md), Phase 10).
 
 ### Settings only
 
@@ -348,8 +355,8 @@ those last three for you.
 The relay is plain PHP + PDO with portable SQL, so it runs on any PHP 8 host. The dashboard is
 static files and runs anywhere.
 
-## 6. Hosting decision pending
+## 6. Hosting renewal
 
-The Hostinger plan expires on **2027-01-14**, likely around the time Phase 5 begins. Before
-starting Phase 5, the owner should decide whether to renew Hostinger or move the relay elsewhere.
-Both are supported.
+The Hostinger plan expires on **2027-01-14**. Before then, the owner renews it or moves the relay to
+another PHP host (§5). If it lapses, phones can't reach Syrion; Chat, voice, agents and backups on
+the PC don't need the relay. The owner's websites on the same plan are affected too.
