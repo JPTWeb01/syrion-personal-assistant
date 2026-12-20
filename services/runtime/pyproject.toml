@@ -21,17 +21,17 @@ dependencies = [
     "nvidia-ml-py>=13.615.71",
     # Cloud providers (ADR-0021): the official SDKs, pinned exactly.
     "groq==1.7.0",
-    "google-genai==3.6.1",
+    "google-genai==3.11.1",
     # The relay's end-to-end encryption (ADR-0025): X25519, HKDF and AES-GCM. It came in through
     # webauthn already; named here because the runtime now uses it directly.
     "cryptography>=50.0.2",
     # The agents' workflows (ADR-0036), pinned exactly. Graph nodes reach tools only through the
     # Permission Gateway; LangSmith tracing, which comes with it, is forced off at start.
-    "langgraph==1.2.25",
+    "langgraph==1.3.4",
     # Voice (ADR-0051): speech-to-text with Silero VAD on this PC's processor, and Piper's speech.
     # Pinned exactly; the models themselves are pinned by revision and SHA-256 in voice/models.py.
     "faster-whisper==1.2.1",
-    "piper-tts==1.9.0",
+    "piper-tts==1.9.2",
     # Search scores every passage with one matrix product (Phase 10). It came in through the voice
     # packages already; named here because the runtime now uses it directly.
     "numpy>=2.5",
