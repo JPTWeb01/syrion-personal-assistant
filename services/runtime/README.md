@@ -9,6 +9,9 @@ later phases (see `docs/ROADMAP.md`).
 
 ## Commands
 
+The full list is in [docs/COMMANDS.md](../../docs/COMMANDS.md); these are the main ones with more
+detail.
+
 Run from this folder. [uv](https://docs.astral.sh/uv/) installs Python 3.13 and the dependencies.
 
 | Task | Command |

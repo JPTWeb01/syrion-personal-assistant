@@ -195,11 +195,15 @@ starts Syrion again and ends with `syrion doctor`. The tray picks up the new ver
 sign-in.
 
 If a step fails, it stops, leaves Syrion closed and prints the way back. Fix the problem and run
-`syrion update` again: it finishes the steps it skipped and reuses the same backup.
+the update again with `uv run --no-sync syrion update`: it finishes the steps it skipped and
+reuses the same backup. `--no-sync` stops `uv run` from updating the packages itself first, which
+fails while a Syrion program, such as the tray, is open.
 
 **By hand** (the upgrade guide, for when the command can't run). In the repository:
 
 1. `cd services\runtime`, `uv run syrion backup create`, then `uv run syrion runtime quit`.
+   Close Syrion before getting the code: afterwards a plain `uv run` may try to replace programs
+   that are in use. If you already have the new code, use `uv run --no-sync syrion runtime quit`.
 2. At the repository root: `git switch main` and `git pull --ff-only`.
 3. In `services\runtime`: `uv sync`. If `uv sync` says `syrion.exe` is in use, close the tray
    icon and any other `syrion` window, then run it again.
@@ -207,7 +211,7 @@ If a step fails, it stops, leaves Syrion closed and prints the way back. Fix the
    and `npm run dashboard:build`.
 5. In `services\runtime`: `uv run syrion runtime start`, then `uv run syrion doctor`.
 
-**Going back:** at the repository root, `git reset --keep COMMIT` (the commit you had, which
+**Going back:** close Syrion and the tray. At the repository root, `git reset --keep COMMIT` (the commit you had, which
 `syrion update` prints, or `git reflog` shows), then in `services\runtime`, `uv sync` and
 `uv run syrion runtime start`. If Syrion won't start because the newer version upgraded the
 database, run `uv run syrion backup restore NAME` with the backup made before the update.

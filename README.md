@@ -25,6 +25,7 @@ Setup, commands and CI: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 | Document | Contents |
 |---|---|
+| [Commands](docs/COMMANDS.md) | Every `syrion` and `uv` command and what it does |
 | [Architecture](docs/ARCHITECTURE.md) | Components, trust boundaries, data flows, technology choices |
 | [Security](docs/SECURITY.md) | Permission Gateway, approvals, secrets, emergency stop |
 | [Threat model](docs/THREAT_MODEL.md) | Assets, adversaries, threats, mitigations, residual risk |
