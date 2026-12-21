@@ -87,6 +87,9 @@ is skipped. The job waits for the owner's approval of the `relay-production` env
    hashed.
 6. Publish `relay-manifest.json` on a new GitHub release marked latest. The runtime's integrity
    monitor reads it from there (THREAT_MODEL T-03), so the repository's releases must be public.
+   Any other release, such as a version like `v1.0.0`, must be created with "Set as the latest
+   release" unticked. Otherwise the check finds no manifest, the site counts as
+   unverified, and phones can deny and stop but not approve or resume until the next deploy.
 
 Secrets in the `relay-production` environment only: `SSH_HOST`, `SSH_USER`, `SSH_KEY` (a key used
 for nothing else), `SSH_KNOWN_HOSTS` (the host's key line from `ssh-keyscan -p 65002`, checked
