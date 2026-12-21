@@ -1,6 +1,6 @@
 [project]
 name = "syrion-runtime"
-version = "0.1.0"
+version = "1.0.0"
 description = "Syrion local runtime: API, permission gateway, audit log and model routing."
 readme = "README.md"
 requires-python = "==3.13.*"

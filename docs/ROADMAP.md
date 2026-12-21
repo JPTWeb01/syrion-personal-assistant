@@ -367,6 +367,9 @@ Built on the PC's own dashboard only ([ADR-0051](decisions/0051-voice.md)):
   `syrion doctor`; a failed step prints the way back. The upgrade guide is in DEPLOYMENT.md
 - [x] **Final documentation**: the README, architecture, security, deployment and runtime documents
   describe Syrion as built; every command is in [COMMANDS.md](COMMANDS.md)
+- [x] **Version 1.0.0**: the runtime, dashboard and contracts. Its GitHub release `v1.0.0` must not
+  be marked latest: the runtime checks the phone site against the latest release (THREAT_MODEL
+  T-03), which only the relay deploy makes
 
 **Postponed by the owner (2026-12-19), not needed for v1.0:**
 
