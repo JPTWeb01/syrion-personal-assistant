@@ -81,7 +81,8 @@ def _mu_law_table() -> Samples:
     exponent = (codes >> 4) & 0x07
     mantissa = codes & 0x0F
     magnitude = (((mantissa << 3) + 0x84) << exponent) - 0x84
-    return (np.where(codes & 0x80, -magnitude, magnitude) / 32768.0).astype(np.float32)
+    table: Samples = (np.where(codes & 0x80, -magnitude, magnitude) / 32768.0).astype(np.float32)
+    return table
 
 
 MU_LAW = _mu_law_table()

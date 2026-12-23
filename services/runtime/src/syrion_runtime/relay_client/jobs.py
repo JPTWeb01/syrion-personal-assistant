@@ -97,7 +97,7 @@ def fit_report(report: dict[str, Any] | None, limit: int = REPORT_BYTES) -> dict
     """The report's lesson and search summary, shortened to fit ``limit`` bytes."""
     if report is None or _size(report) <= limit:
         return report
-    short = {**report, "search": None, "trimmed": True}
+    short: dict[str, Any] = {**report, "search": None, "trimmed": True}
     lesson = short.get("lesson")
     if lesson is not None and _size(short) > limit:
         text = lesson.get("text", "")
