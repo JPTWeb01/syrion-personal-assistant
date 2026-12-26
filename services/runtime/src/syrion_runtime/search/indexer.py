@@ -9,6 +9,8 @@ RESTRICTED, leaves the index. A source whose switch is off, or expired, is forgo
 Job Finder (6d-2) is read from its clone's last fetched commit, only when that commit changed
 since the last pass; a match, lesson or guide that is no longer there leaves the index. The code
 projects (ADR-0054) are read the same way: each repository again only when its last commit changed.
+Mail (ADR-0064) is read from the Mail agent's store: every message but Suspicious ones, again when
+its text, summary or verdict changed; mail that was deleted or became Suspicious leaves the index.
 
 Embeddings come afterwards, in small batches, and only while no chat reply is running, so
 indexing never slows the owner down. Without the embedding model the passages wait, and search
@@ -31,7 +33,7 @@ from sqlalchemy import Engine, func, select
 
 from syrion_runtime.chat.store import ChatStore
 from syrion_runtime.llm.errors import LLMError
-from syrion_runtime.search.chunks import split_conversation, split_note
+from syrion_runtime.search.chunks import split_conversation, split_note, split_text
 from syrion_runtime.search.index import DocInfo, IndexFull, SearchIndex
 from syrion_runtime.search.jobs import JobsSource
 from syrion_runtime.search.permission import INDEXED, ChatSearchPermission
@@ -50,6 +52,7 @@ from syrion_runtime.tools.vault import (
 )
 
 if TYPE_CHECKING:
+    from syrion_runtime.mail.store import MailStore
     from syrion_runtime.search.code import CodeSource
 
 log = logging.getLogger(__name__)
@@ -301,9 +304,11 @@ class Indexer:
         activity: Activity,
         jobs: JobsSource | None = None,
         code: CodeSource | None = None,
+        mail: MailStore | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._engine = engine
+        self._mail = mail
         self._jobs = jobs
         self._jobs_commit: str | None = None  # what the jobs index was last built from
         self._code = code
@@ -382,6 +387,8 @@ class Indexer:
                         self._index_chats()
                     elif source == "jobs":
                         self._index_jobs()
+                    elif source == "mail":
+                        self._index_mail()
                     else:
                         self._index_code()
                 self._embed()
@@ -489,6 +496,42 @@ class Indexer:
                 passages=split_conversation(summary.title, turns),
             )
         self.index.remove("chats", [p for p in known if p not in current])
+
+    def _index_mail(self) -> None:
+        known = self.index.documents("mail")
+        if self._mail is None:
+            self.index.clear("mail")
+            return
+        current: set[str] = set()
+        for message in self._mail.for_index():
+            if not self._yield():
+                return
+            current.add(message.id)
+            body = f"{message.summary}\n\n{message.text}" if message.summary else message.text
+            stamp = hashlib.sha256(
+                f"{message.verdict}\0{message.subject}\0{body}".encode()
+            ).hexdigest()
+            info = known.get(message.id)
+            if info is not None and info.sha256 == stamp:
+                continue
+            sender = message.sender_name or message.sender_address
+            self._put(
+                "mail",
+                message.id,
+                sha256=stamp,
+                size=len(body),
+                mtime=int(message.received_at),
+                classification="private",
+                passages=split_text(f"{sender}: {message.subject}", body),
+            )
+        self.index.remove("mail", [p for p in known if p not in current])
+
+    def mail_current(self, message_id: str) -> bool:
+        """A mail passage may still be used: the message is stored and isn't Suspicious."""
+        if self._mail is None:
+            return False
+        message = self._mail.get(message_id)
+        return message is not None and message.verdict != "suspicious"
 
     def _index_jobs(self) -> None:
         repo = self._jobs.repo() if self._jobs is not None else None

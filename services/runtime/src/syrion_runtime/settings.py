@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     search_worker: bool = True
     # Whether ticked websites are checked on their timers (ADR-0039); tests turn it off.
     website_timer: bool = True
+    # Whether the decoy Gmail account is checked every 15 minutes (ADR-0064); tests turn it off.
+    mail_timer: bool = True
     # The speech-to-text model (ADR-0051): base.en is fast on the processor, small.en more accurate.
     voice_model: Literal["base.en", "small.en"] = "base.en"
     # Whether a backup is made each day into the folder from `syrion backup set` (ADR-0052); tests

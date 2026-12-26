@@ -27,7 +27,7 @@ SwitchParam = Annotated[str, PathParam(pattern=r"^[a-z]{1,32}$")]
 
 
 class SwitchResponse(BaseModel):
-    name: Literal["vault", "chats", "jobs", "code", "phone"]
+    name: Literal["vault", "chats", "jobs", "code", "mail", "phone"]
     label: str
     description: str
     on: bool
@@ -40,6 +40,7 @@ class IndexResponse(BaseModel):
     chats: int
     jobs: int  # Job Finder's matches, lesson and guides
     code: int  # files and summaries from the code projects (ADR-0054)
+    mail: int = 0  # mail messages, never Suspicious ones (ADR-0064)
     passages: int
     embedded: int
     bytes: int
@@ -91,6 +92,7 @@ def search_status(request: Request, _: CurrentSession) -> SearchStatusResponse:
             chats=stats.documents.get("chats", 0),
             jobs=stats.documents.get("jobs", 0),
             code=stats.documents.get("code", 0),
+            mail=stats.documents.get("mail", 0),
             passages=stats.passages,
             embedded=stats.embedded,
             bytes=stats.bytes,

@@ -131,9 +131,12 @@ class AttachmentResponse(BaseModel):
     trimmed: bool
 
 
+CITED = ("vault", "chats", "jobs", "code", "mail")
+
+
 class CitationResponse(BaseModel):
     n: int
-    source: Literal["vault", "chats", "jobs", "code"]
+    source: Literal["vault", "chats", "jobs", "code", "mail"]
     path: str
     heading: str
 
@@ -190,7 +193,7 @@ def _message(m: Message) -> MessageResponse:
         error_code=m.error_code,
         created_at=m.created_at,
         attachment=_attachment(m.attachment),
-        sources=[_source(c) for c in m.sources if c.source in ("vault", "chats", "jobs", "code")],
+        sources=[_source(c) for c in m.sources if c.source in CITED],
     )
 
 

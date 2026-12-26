@@ -1161,6 +1161,120 @@
         "title": "BriefJobs",
         "type": "object"
       },
+      "BriefMail": {
+        "description": "The last 24 hours of mail (ADR-0064), read on every open. Suspicious mail is counted,\nnever listed; a phone gets the counts without ``items``.",
+        "properties": {
+          "bills": {
+            "default": 0,
+            "title": "Bills",
+            "type": "integer"
+          },
+          "caution": {
+            "default": 0,
+            "title": "Caution",
+            "type": "integer"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BriefMailItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "last_check": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check"
+          },
+          "reply": {
+            "default": 0,
+            "title": "Reply",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "off",
+              "unavailable",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "suspicious": {
+            "default": 0,
+            "title": "Suspicious",
+            "type": "integer"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "BriefMail",
+        "type": "object"
+      },
+      "BriefMailItem": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "sender": {
+            "title": "Sender",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sender",
+          "subject",
+          "verdict"
+        ],
+        "title": "BriefMailItem",
+        "type": "object"
+      },
       "BriefMatch": {
         "properties": {
           "company": {
@@ -1428,6 +1542,16 @@
           "jobs": {
             "$ref": "#/components/schemas/BriefJobs"
           },
+          "mail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BriefMail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "projects": {
             "$ref": "#/components/schemas/BriefProjects"
           },
@@ -1651,6 +1775,7 @@
               "applications",
               "study",
               "repos",
+              "mail",
               "phone"
             ],
             "title": "Name",
@@ -2052,7 +2177,8 @@
               "vault",
               "chats",
               "jobs",
-              "code"
+              "code",
+              "mail"
             ],
             "title": "Source",
             "type": "string"
@@ -2917,6 +3043,11 @@
             ],
             "title": "Last Pass"
           },
+          "mail": {
+            "default": 0,
+            "title": "Mail",
+            "type": "integer"
+          },
           "notes": {
             "title": "Notes",
             "type": "integer"
@@ -3148,6 +3279,465 @@
           "credential"
         ],
         "title": "LoginVerifyRequest",
+        "type": "object"
+      },
+      "MailAttachmentResponse": {
+        "properties": {
+          "mime": {
+            "title": "Mime",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "mime",
+          "size"
+        ],
+        "title": "MailAttachmentResponse",
+        "type": "object"
+      },
+      "MailCheckResponse": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "integer"
+          },
+          "caution": {
+            "default": 0,
+            "title": "Caution",
+            "type": "integer"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "deleted": {
+            "default": 0,
+            "title": "Deleted",
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "summarised": {
+            "default": 0,
+            "title": "Summarised",
+            "type": "integer"
+          },
+          "summary_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Code"
+          },
+          "suspicious": {
+            "default": 0,
+            "title": "Suspicious",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "ok",
+          "code",
+          "message",
+          "new"
+        ],
+        "title": "MailCheckResponse",
+        "type": "object"
+      },
+      "MailCountsResponse": {
+        "properties": {
+          "categories": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Categories",
+            "type": "object"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "verdicts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Verdicts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "total",
+          "verdicts",
+          "categories"
+        ],
+        "title": "MailCountsResponse",
+        "type": "object"
+      },
+      "MailItemResponse": {
+        "properties": {
+          "attachments": {
+            "title": "Attachments",
+            "type": "integer"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reply",
+                  "bills",
+                  "jobs",
+                  "receipts",
+                  "newsletters",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "received_at": {
+            "title": "Received At",
+            "type": "integer"
+          },
+          "sender_address": {
+            "title": "Sender Address",
+            "type": "string"
+          },
+          "sender_name": {
+            "title": "Sender Name",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "verdict": {
+            "enum": [
+              "safe",
+              "caution",
+              "suspicious"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "received_at",
+          "sender_name",
+          "sender_address",
+          "subject",
+          "verdict",
+          "reasons",
+          "category",
+          "summary",
+          "attachments"
+        ],
+        "title": "MailItemResponse",
+        "type": "object"
+      },
+      "MailLinkResponse": {
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "url",
+          "host"
+        ],
+        "title": "MailLinkResponse",
+        "type": "object"
+      },
+      "MailListResponse": {
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/MailItemResponse"
+            },
+            "title": "Messages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "MailListResponse",
+        "type": "object"
+      },
+      "MailMessageResponse": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/MailAttachmentResponse"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "auth": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Auth",
+            "type": "object"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reply",
+                  "bills",
+                  "jobs",
+                  "receipts",
+                  "newsletters",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/MailLinkResponse"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "received_at": {
+            "title": "Received At",
+            "type": "integer"
+          },
+          "recipients": {
+            "title": "Recipients",
+            "type": "string"
+          },
+          "reply_to": {
+            "title": "Reply To",
+            "type": "string"
+          },
+          "sender_address": {
+            "title": "Sender Address",
+            "type": "string"
+          },
+          "sender_name": {
+            "title": "Sender Name",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "summarised_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summarised By"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "safe",
+              "caution",
+              "suspicious"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "thread_id",
+          "received_at",
+          "sender_name",
+          "sender_address",
+          "reply_to",
+          "recipients",
+          "subject",
+          "text",
+          "links",
+          "attachments",
+          "auth",
+          "labels",
+          "verdict",
+          "reasons",
+          "category",
+          "summary",
+          "summarised_by"
+        ],
+        "title": "MailMessageResponse",
+        "type": "object"
+      },
+      "MailStatusResponse": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/MailCountsResponse"
+          },
+          "every": {
+            "title": "Every",
+            "type": "integer"
+          },
+          "keep_days": {
+            "title": "Keep Days",
+            "type": "integer"
+          },
+          "last_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MailCheckResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_on": {
+            "title": "Source On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connected",
+          "address",
+          "source_on",
+          "keep_days",
+          "every",
+          "last_check",
+          "counts"
+        ],
+        "title": "MailStatusResponse",
         "type": "object"
       },
       "MemoryReading": {
@@ -5280,6 +5870,7 @@
               "chats",
               "jobs",
               "code",
+              "mail",
               "phone"
             ],
             "title": "Name",
@@ -9059,6 +9650,418 @@
           }
         },
         "summary": "Learning Status"
+      }
+    },
+    "/api/mail": {
+      "get": {
+        "operationId": "mailStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Mail Status"
+      }
+    },
+    "/api/mail/check": {
+      "post": {
+        "operationId": "checkMail",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailCheckResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Check Mail"
+      }
+    },
+    "/api/mail/messages": {
+      "get": {
+        "operationId": "listMail",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "verdict",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "safe",
+                    "caution",
+                    "suspicious"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Verdict"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "reply",
+                    "bills",
+                    "jobs",
+                    "receipts",
+                    "newsletters",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "unsorted",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "List Mail"
+      }
+    },
+    "/api/mail/messages/{message_id}": {
+      "get": {
+        "operationId": "getMail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{1,32}$",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailMessageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Get Mail"
       }
     },
     "/api/notes": {

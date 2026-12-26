@@ -205,6 +205,10 @@ def _repos_off(_: date) -> Section:
     return {"state": "off"}
 
 
+def _mail_off() -> Section:
+    return {"state": "off"}
+
+
 @dataclass(frozen=True, slots=True)
 class BriefReaders:
     jobs: Callable[[], Section]
@@ -216,6 +220,7 @@ class BriefReaders:
     applications: Callable[[date], Section] = _applications_off
     study: Callable[[date], Section] = _study_off
     repos: Callable[[date], Section] = _repos_off
+    mail: Callable[[], Section] = _mail_off
 
 
 def jobs_section(source: JobsSource) -> Section:
@@ -321,6 +326,7 @@ def readers(
     applications: Callable[[date], Section] = _applications_off,
     study: Callable[[date], Section] = _study_off,
     repos: Callable[[date], Section] = _repos_off,
+    mail: Callable[[], Section] = _mail_off,
 ) -> BriefReaders:
     return BriefReaders(
         jobs=lambda: jobs_section(jobs),
@@ -332,4 +338,5 @@ def readers(
         applications=applications,
         study=study,
         repos=repos,
+        mail=mail,
     )

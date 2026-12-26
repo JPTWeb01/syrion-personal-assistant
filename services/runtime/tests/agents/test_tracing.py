@@ -45,6 +45,7 @@ def test_a_brief_run_creates_no_langsmith_client(monkeypatch: pytest.MonkeyPatch
             applications=lambda _: section,
             study=lambda _: section,
             repos=lambda _: section,
+            mail=lambda: section,
         )
     )
     langsmith_utils.get_env_var.cache_clear()
@@ -58,6 +59,7 @@ def test_a_brief_run_creates_no_langsmith_client(monkeypatch: pytest.MonkeyPatch
         "applications",
         "study",
         "repos",
+        "mail",
     )
     out = run_graph(graph, dict.fromkeys(names, True))
     assert out == dict.fromkeys(names, section)
@@ -90,6 +92,7 @@ def test_a_brief_run_never_calls_orjson(monkeypatch: pytest.MonkeyPatch) -> None
             applications=lambda _: section,
             study=lambda _: section,
             repos=lambda _: section,
+            mail=lambda: section,
         )
     )
     names = (
@@ -102,6 +105,7 @@ def test_a_brief_run_never_calls_orjson(monkeypatch: pytest.MonkeyPatch) -> None
         "applications",
         "study",
         "repos",
+        "mail",
     )
     out = run_graph(graph, dict.fromkeys(names, True))
     assert out == dict.fromkeys(names, section)

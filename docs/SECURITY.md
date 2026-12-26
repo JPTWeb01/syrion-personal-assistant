@@ -507,6 +507,10 @@ most restrictive applicable class wins.
 - **Built (Phase 5b, ADR-0025):** the relay device token (`Syrion/relay-token`, set by
   `syrion relay setup`, which prints only its SHA-256) and each paired device's envelope keys
   (`Syrion/relay-device-<id>`) live in Credential Manager, never in the database.
+- **Built (ADR-0064):** the Mail agent's Google sign-in (`Syrion/mail-google`: the owner's
+  Desktop OAuth client id and secret and the refresh token) is stored by `syrion mail connect` at
+  the PC, never in the database, a log, a backup or a config export; access tokens stay in
+  memory. `syrion mail disconnect` revokes it at Google and removes it.
 - CI runs secret scanning on every push. A test asserts that no key pattern appears in the
   dashboard build output.
 
@@ -640,6 +644,16 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   network or a metadata address. Adding a site needs a PC passkey over a challenge naming it;
   the relay never forwards the Websites routes, so a phone can't change the list. The timer
   skips its checks during an emergency stop.
+- The Mail agent (ADR-0064) reads one decoy Gmail account with `gmail.readonly` only, so Google
+  refuses any send, delete or change; a sign-in granting more is revoked. Email is untrusted: it
+  is kept as plain text (no HTML shown, no remote image, no attachment downloaded, no link
+  followed), links are shown as text with their real host, and rules mark Suspicious mail
+  (sender checks from the first ARC record, lookalike domains, lying links, dangerous
+  attachments, pressure). The local model only sorts and summarises, fenced and with no tools,
+  can only raise a verdict and never sees Suspicious mail; mail never goes to a cloud model.
+  Suspicious mail is never indexed for Chat search, mail is never searched from the phone, the
+  phone's brief gets counts only, the relay forwards no `/api/mail` route, and backups hold no
+  mail.
 - The weekly project review (ADR-0040) is one R0 `projects.review` card approved on the PC. It
   reads only commit subjects from the last 7 days through offline git (no hooks, shell or
   network), never the working folder or a file, and leaves out subjects that look like a key.

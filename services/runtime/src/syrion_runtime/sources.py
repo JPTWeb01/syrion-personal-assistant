@@ -7,8 +7,8 @@ passkeys over a challenge that names the source and its current state, so an ass
 replayed after the switch changes again. The command line at the PC may do either, like ``roots``.
 
 Each switch is one ``runtime_meta`` row, ``source.<name>``, holding ``on:<id>`` or ``off:<id>``.
-No row means the source's default: on, except the imported ChatGPT and Claude chats (6c), which
-start off. Every change is audited with its audit event in one transaction.
+No row means the source's default: on, except the imported ChatGPT and Claude chats (6c) and Mail
+(ADR-0064), which start off. Every change is audited with its audit event in one transaction.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from syrion_runtime.canonical import canonical_bytes, sha256_hex
 from syrion_runtime.gateway.errors import ApprovalError
 from syrion_runtime.storage.models import RuntimeMeta
 
-SourceName = Literal["vault", "jobs", "groq", "gemini", "chatgpt", "claude", "code"]
+SourceName = Literal["vault", "jobs", "groq", "gemini", "chatgpt", "claude", "code", "mail"]
 ENABLE_TYPE = "syrion.source.enable"
 OWNER = "owner"
 
@@ -64,6 +64,12 @@ SOURCES: dict[str, SourceInfo] = {
             "code",
             "Code projects",
             "Read your projects' committed READMEs, docs, dependency files and recent commits",
+        ),
+        SourceInfo(
+            "mail",
+            "Mail",
+            "Read the decoy Gmail account connected with `syrion mail connect` (read-only)",
+            default_on=False,
         ),
     )
 }

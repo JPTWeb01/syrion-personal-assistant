@@ -33,6 +33,7 @@ def test_everything_starts_off(permission: ChatSearchPermission) -> None:
         ("chats", False),
         ("jobs", False),
         ("code", False),
+        ("mail", False),
         ("phone", False),
     ]
     assert permission.searchable(remote=False) == []

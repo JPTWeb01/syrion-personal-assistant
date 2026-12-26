@@ -140,6 +140,47 @@ def test_0016_keeps_the_index_and_its_embeddings_and_allows_code(tmp_path: Path)
     engine.dispose()
 
 
+def test_0017_keeps_the_index_and_allows_mail(tmp_path: Path) -> None:
+    """ADR-0064: the index is kept again; mail rows go on the way down."""
+    url = _url(tmp_path)
+    config = alembic_config(url)
+    command.upgrade(config, "0016")
+    engine = create_engine(url)
+    insert_doc = text(
+        "INSERT INTO search_docs(id, source, path, sha256, size, mtime, classification, "
+        "indexed_at) VALUES (:id, :source, :path, :s, 1, 1, 'private', 1)"
+    )
+    insert_chunk = text(
+        "INSERT INTO search_chunks(id, doc_id, position, heading, text, embedding) "
+        "VALUES (:id, :doc, 0, 'Recipes', :t, :e)"
+    )
+    with engine.begin() as c:
+        c.execute(insert_doc, {"id": 7, "source": "vault", "path": "a.md", "s": "0" * 64})
+        c.execute(insert_chunk, {"id": 30, "doc": 7, "t": "adobo with vinegar", "e": b"\x01" * 8})
+        with pytest.raises(IntegrityError):
+            c.execute(insert_doc, {"id": 11, "source": "mail", "path": "a1", "s": "2" * 64})
+        before = _search_rows(c)
+    engine.dispose()
+
+    command.upgrade(config, "0017")
+    engine = create_engine(url)
+    with engine.begin() as c:
+        assert _search_rows(c) == before
+        c.execute(insert_doc, {"id": 11, "source": "mail", "path": "a1", "s": "2" * 64})
+        c.execute(insert_chunk, {"id": 31, "doc": 11, "t": "adobo night on Friday", "e": None})
+        assert _search_rows(c)[2] == [(30,), (31,)]
+    engine.dispose()
+
+    command.downgrade(config, "0016")
+    engine = create_engine(url)
+    with engine.begin() as c:
+        docs, chunks, fts = _search_rows(c)
+        assert [d[0] for d in docs] == [7]
+        assert chunks == before[1]
+        assert fts == [(30,)]
+    engine.dispose()
+
+
 def _revisions() -> list[str]:
     script = ScriptDirectory.from_config(alembic_config("sqlite://"))
     return [r.revision for r in reversed(list(script.walk_revisions()))]
@@ -206,7 +247,9 @@ def test_data_written_at_0014_survives_the_upgrade_to_head(tmp_path: Path) -> No
 
     upgrade_to_head(url)
 
-    assert _dump(url) == before
+    after = _dump(url)
+    assert {n: rows for n, rows in after.items() if n in before} == before
+    assert all(not rows for n, rows in after.items() if n not in before)  # new tables start empty
     engine = create_engine(url)
     with engine.connect() as c:
         result = verify_chain(c)

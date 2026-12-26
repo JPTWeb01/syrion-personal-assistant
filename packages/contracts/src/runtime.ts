@@ -616,6 +616,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mail Status */
+        get: operations["mailStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mail/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Mail */
+        post: operations["checkMail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mail/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Mail */
+        get: operations["listMail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mail/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Mail */
+        get: operations["getMail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notes": {
         parameters: {
             query?: never;
@@ -1780,6 +1848,65 @@ export interface components {
              */
             top: components["schemas"]["BriefMatch"][];
         };
+        /**
+         * BriefMail
+         * @description The last 24 hours of mail (ADR-0064), read on every open. Suspicious mail is counted,
+         *     never listed; a phone gets the counts without ``items``.
+         */
+        BriefMail: {
+            /**
+             * Bills
+             * @default 0
+             */
+            bills: number;
+            /**
+             * Caution
+             * @default 0
+             */
+            caution: number;
+            /** Code */
+            code?: string | null;
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["BriefMailItem"][];
+            /** Last Check */
+            last_check?: number | null;
+            /**
+             * Reply
+             * @default 0
+             */
+            reply: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "off" | "unavailable" | "error";
+            /**
+             * Suspicious
+             * @default 0
+             */
+            suspicious: number;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
+        /** BriefMailItem */
+        BriefMailItem: {
+            /** Category */
+            category?: string | null;
+            /** Id */
+            id: string;
+            /** Sender */
+            sender: string;
+            /** Subject */
+            subject: string;
+            /** Verdict */
+            verdict: string;
+        };
         /** BriefMatch */
         BriefMatch: {
             /** Company */
@@ -1909,6 +2036,7 @@ export interface components {
             deadlines: components["schemas"]["BriefDeadlines"];
             inbox: components["schemas"]["BriefInbox"];
             jobs: components["schemas"]["BriefJobs"];
+            mail?: components["schemas"]["BriefMail"] | null;
             projects: components["schemas"]["BriefProjects"];
             repos?: components["schemas"]["BriefRepos"] | null;
             review?: components["schemas"]["BriefReview"] | null;
@@ -1999,7 +2127,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "jobs" | "inbox" | "projects" | "deadlines" | "websites" | "review" | "applications" | "study" | "repos" | "phone";
+            name: "jobs" | "inbox" | "projects" | "deadlines" | "websites" | "review" | "applications" | "study" | "repos" | "mail" | "phone";
             /** On */
             on: boolean;
             /** Until */
@@ -2160,7 +2288,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "vault" | "chats" | "jobs" | "code";
+            source: "vault" | "chats" | "jobs" | "code" | "mail";
         };
         /** CloudLimits */
         CloudLimits: {
@@ -2463,6 +2591,11 @@ export interface components {
             jobs: number;
             /** Last Pass */
             last_pass: number | null;
+            /**
+             * Mail
+             * @default 0
+             */
+            mail: number;
             /** Notes */
             notes: number;
             /** Passages */
@@ -2530,6 +2663,162 @@ export interface components {
             credential: {
                 [key: string]: unknown;
             };
+        };
+        /** MailAttachmentResponse */
+        MailAttachmentResponse: {
+            /** Mime */
+            mime: string;
+            /** Name */
+            name: string;
+            /** Size */
+            size: number;
+        };
+        /** MailCheckResponse */
+        MailCheckResponse: {
+            /** At */
+            at: number;
+            /**
+             * Caution
+             * @default 0
+             */
+            caution: number;
+            /** Code */
+            code: string | null;
+            /**
+             * Deleted
+             * @default 0
+             */
+            deleted: number;
+            /** Message */
+            message: string | null;
+            /** New */
+            new: number;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Summarised
+             * @default 0
+             */
+            summarised: number;
+            /** Summary Code */
+            summary_code?: string | null;
+            /**
+             * Suspicious
+             * @default 0
+             */
+            suspicious: number;
+        };
+        /** MailCountsResponse */
+        MailCountsResponse: {
+            /** Categories */
+            categories: {
+                [key: string]: number;
+            };
+            /** Total */
+            total: number;
+            /** Verdicts */
+            verdicts: {
+                [key: string]: number;
+            };
+        };
+        /** MailItemResponse */
+        MailItemResponse: {
+            /** Attachments */
+            attachments: number;
+            /** Category */
+            category: ("reply" | "bills" | "jobs" | "receipts" | "newsletters" | "other") | null;
+            /** Id */
+            id: string;
+            /** Reasons */
+            reasons: string[];
+            /** Received At */
+            received_at: number;
+            /** Sender Address */
+            sender_address: string;
+            /** Sender Name */
+            sender_name: string;
+            /** Subject */
+            subject: string;
+            /** Summary */
+            summary: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "safe" | "caution" | "suspicious";
+        };
+        /** MailLinkResponse */
+        MailLinkResponse: {
+            /** Host */
+            host: string;
+            /** Text */
+            text: string;
+            /** Url */
+            url: string;
+        };
+        /** MailListResponse */
+        MailListResponse: {
+            /** Messages */
+            messages: components["schemas"]["MailItemResponse"][];
+        };
+        /** MailMessageResponse */
+        MailMessageResponse: {
+            /** Attachments */
+            attachments: components["schemas"]["MailAttachmentResponse"][];
+            /** Auth */
+            auth: {
+                [key: string]: string;
+            };
+            /** Category */
+            category: ("reply" | "bills" | "jobs" | "receipts" | "newsletters" | "other") | null;
+            /** Id */
+            id: string;
+            /** Labels */
+            labels: string[];
+            /** Links */
+            links: components["schemas"]["MailLinkResponse"][];
+            /** Reasons */
+            reasons: string[];
+            /** Received At */
+            received_at: number;
+            /** Recipients */
+            recipients: string;
+            /** Reply To */
+            reply_to: string;
+            /** Sender Address */
+            sender_address: string;
+            /** Sender Name */
+            sender_name: string;
+            /** Subject */
+            subject: string;
+            /** Summarised By */
+            summarised_by: string | null;
+            /** Summary */
+            summary: string | null;
+            /** Text */
+            text: string;
+            /** Thread Id */
+            thread_id: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "safe" | "caution" | "suspicious";
+        };
+        /** MailStatusResponse */
+        MailStatusResponse: {
+            /** Address */
+            address: string | null;
+            /** Connected */
+            connected: boolean;
+            counts: components["schemas"]["MailCountsResponse"];
+            /** Every */
+            every: number;
+            /** Keep Days */
+            keep_days: number;
+            last_check: components["schemas"]["MailCheckResponse"] | null;
+            /** Source On */
+            source_on: boolean;
         };
         /** MemoryReading */
         MemoryReading: {
@@ -3223,7 +3512,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "vault" | "chats" | "jobs" | "code" | "phone";
+            name: "vault" | "chats" | "jobs" | "code" | "mail" | "phone";
             /** On */
             on: boolean;
             /** Until */
@@ -6253,6 +6542,326 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    mailStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailStatusResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkMail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailCheckResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMail: {
+        parameters: {
+            query?: {
+                verdict?: ("safe" | "caution" | "suspicious") | null;
+                category?: ("reply" | "bills" | "jobs" | "receipts" | "newsletters" | "other") | "unsorted" | null;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailListResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailMessageResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Too Many Requests */

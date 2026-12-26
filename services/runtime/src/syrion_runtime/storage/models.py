@@ -382,7 +382,7 @@ class SearchDoc(Base):
     __tablename__ = "search_docs"
     __table_args__ = (
         CheckConstraint(
-            "source IN ('vault', 'chats', 'jobs', 'code')", name="ck_search_docs_source"
+            "source IN ('vault', 'chats', 'jobs', 'code', 'mail')", name="ck_search_docs_source"
         ),
         CheckConstraint(
             "classification IN ('public', 'private')", name="ck_search_docs_classification"
@@ -552,3 +552,60 @@ class WebsiteCheck(Base):
     ms: Mapped[int | None] = mapped_column(Integer)
     cert_days: Mapped[int | None] = mapped_column(Integer)  # whole days until the padlock ends
     detail: Mapped[str | None] = mapped_column(String(32))  # why it is down, as a code
+
+
+MAIL_VERDICTS = ("safe", "caution", "suspicious")
+MAIL_CATEGORIES = ("reply", "bills", "jobs", "receipts", "newsletters", "other")
+
+
+class MailMessage(Base):
+    """One email from the decoy Gmail account (ADR-0064), as plain text and the checks' results.
+
+    Deleted after the owner's number of days (30 unless changed); emptied in backups. Nothing in
+    it is HTML, an image or an attachment's content.
+    """
+
+    __tablename__ = "mail_messages"
+    __table_args__ = (
+        CheckConstraint(
+            "verdict IN ('safe', 'caution', 'suspicious')", name="ck_mail_messages_verdict"
+        ),
+        CheckConstraint(
+            "category IS NULL OR category IN "
+            "('reply', 'bills', 'jobs', 'receipts', 'newsletters', 'other')",
+            name="ck_mail_messages_category",
+        ),
+        Index("ix_mail_messages_received", "received_at"),
+        Index("ix_mail_messages_sender", "sender_address"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # Gmail's message id
+    thread_id: Mapped[str] = mapped_column(String(32))
+    received_at: Mapped[int] = mapped_column(Integer)
+    fetched_at: Mapped[int] = mapped_column(Integer)
+    sender_name: Mapped[str] = mapped_column(String(200))
+    sender_address: Mapped[str] = mapped_column(String(320))
+    reply_to: Mapped[str] = mapped_column(String(320))
+    recipients: Mapped[str] = mapped_column(String(1000))
+    subject: Mapped[str] = mapped_column(String(500))
+    text: Mapped[str] = mapped_column(Text)  # plain text, at most 20,000 characters
+    links: Mapped[str] = mapped_column(Text)  # JSON: [{"text", "url"}], shown as plain text
+    attachments: Mapped[str] = mapped_column(Text)  # JSON: [{"name", "mime", "size"}]
+    auth: Mapped[str] = mapped_column(String(200))  # JSON: {"spf", "dkim", "dmarc"}
+    labels: Mapped[str] = mapped_column(String(500))  # Gmail's labels, space separated
+    verdict: Mapped[str] = mapped_column(String(12))
+    reasons: Mapped[str] = mapped_column(Text)  # JSON: a list of plain sentences
+    category: Mapped[str | None] = mapped_column(String(16))  # None until summarised
+    summary: Mapped[str | None] = mapped_column(String(600))
+    summarised_by: Mapped[str | None] = mapped_column(String(64))  # the local model's name
+    tries: Mapped[int] = mapped_column(Integer, server_default="0")  # summary attempts
+
+
+class MailSender(Base):
+    """An address the decoy has had mail from, to tell a first contact; no content."""
+
+    __tablename__ = "mail_senders"
+
+    address: Mapped[str] = mapped_column(String(320), primary_key=True)
+    first_seen: Mapped[int] = mapped_column(Integer)
+    last_seen: Mapped[int] = mapped_column(Integer)

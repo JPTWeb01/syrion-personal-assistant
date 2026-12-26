@@ -21,6 +21,8 @@ const UNAVAILABLE: Record<string, string> = {
   no_folder: "The folder isn't in your vault.",
   no_note: "There's no 02_Areas/Renewals.md in your vault yet.",
   no_projects: "No projects folder is set on the PC.",
+  mail_not_connected: "No Gmail is connected on the PC.",
+  mail_source_off: "The Mail source is off.",
 };
 
 type Deadline = Brief["deadlines"]["items"][number];
@@ -31,6 +33,7 @@ type Applications = NonNullable<Brief["applications"]>;
 type Study = NonNullable<Brief["study"]>;
 type Repos = NonNullable<Brief["repos"]>;
 type RepoItem = Repos["items"][number];
+type Mail = NonNullable<Brief["mail"]>;
 
 /** Where to sort the inbox (ADR-0038): the suggestions themselves stay on the PC's Notes page. */
 function SortLine({ suggested, remote }: { suggested: number; remote: boolean }) {
@@ -139,6 +142,66 @@ function ReposSection({ repos, remote }: { repos: Repos; remote: boolean }) {
           <p className="text-xs text-muted-foreground">
             From the check at {time(repos.checked_at ?? 0)}. Details{" "}
             <DeveloperLink remote={remote} />.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function MailLink({ remote }: { remote: boolean }) {
+  if (remote) return <>on the PC&apos;s Mail page</>;
+  return (
+    <Link href="/mail/" className="text-primary underline underline-offset-4">
+      on the Mail page
+    </Link>
+  );
+}
+
+/**
+ * The last 24 hours of mail (ADR-0064). Suspicious mail is counted, never listed; a phone gets
+ * the counts only, without a sender or a subject.
+ */
+function MailSection({ mail, remote }: { mail: Mail; remote: boolean }) {
+  return (
+    <section aria-labelledby="brief-mail" className="space-y-2">
+      <h3 id="brief-mail" className="text-sm font-semibold">
+        Mail
+      </h3>
+      {mail.state !== "ok" ? (
+        <Quiet state={mail.state} code={mail.code} remote={remote} />
+      ) : mail.total === 0 ? (
+        <p className="text-sm text-muted-foreground">No new mail in the last 24 hours.</p>
+      ) : (
+        <>
+          <p className="text-sm">
+            {count(mail.total, "message", "messages")} in the last 24 hours
+            {mail.reply > 0 && `, ${mail.reply} needing a reply`}
+            {mail.bills > 0 && `, ${count(mail.bills, "bill", "bills")}`}.
+          </p>
+          {mail.suspicious > 0 && (
+            <p className="text-sm font-medium text-danger-foreground">
+              {count(mail.suspicious, "suspicious message", "suspicious messages")}: don&apos;t open{" "}
+              {mail.suspicious === 1 ? "its" : "their"} links. Look <MailLink remote={remote} />.
+            </p>
+          )}
+          {mail.items.length > 0 && (
+            <ul className="space-y-1 text-sm">
+              {mail.items.map((item) => (
+                <li key={item.id} className="break-words">
+                  {item.subject || "(no subject)"}
+                  <span className="block text-xs text-muted-foreground">
+                    {item.sender}
+                    {item.category === "bills" ? " · bill" : " · needs a reply"}
+                    {item.verdict === "caution" && " · caution"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {mail.last_check ? `Checked at ${time(mail.last_check)}. ` : ""}Read it{" "}
+            <MailLink remote={remote} />.
           </p>
         </>
       )}
@@ -461,6 +524,7 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
   const applications = applicationsOf(brief);
   const study = studyOf(brief);
   const repos = reposOf(brief);
+  const mail = brief.mail ?? undefined;
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <section aria-labelledby="brief-jobs" className="space-y-2">
@@ -603,6 +667,7 @@ function BriefBody({ brief, remote }: { brief: Brief; remote: boolean }) {
       {applications && <ApplicationsSection applications={applications} remote={remote} />}
       {study && <StudySection study={study} remote={remote} />}
       {repos && <ReposSection repos={repos} remote={remote} />}
+      {mail && <MailSection mail={mail} remote={remote} />}
     </div>
   );
 }

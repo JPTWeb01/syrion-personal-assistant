@@ -58,8 +58,15 @@ TICK = 600  # how often the timer looks
 MAX_DATABASE = 64 * 1024**3  # a database bigger than this in a backup is refused, not unpacked
 MAX_MANIFEST = 1024 * 1024
 MEMBERS = frozenset({"manifest.json", "syrion.db"})
-# Emptied in the snapshot: a restored copy needs a fresh sign-in.
-EMPTIED = ("sessions", "auth_challenges")
+# Emptied in the snapshot: a restored copy needs a fresh sign-in, and holds no mail (ADR-0064):
+# mail is a copy of what Gmail keeps, so a restored copy reads it again from Gmail.
+EMPTIED = ("sessions", "auth_challenges", "mail_messages", "mail_senders")
+# Also left out: mail's passages in the search index, and where reading Gmail had got to.
+_FORGET_MAIL = (
+    "DELETE FROM search_chunks WHERE doc_id IN (SELECT id FROM search_docs WHERE source = 'mail')",
+    "DELETE FROM search_docs WHERE source = 'mail'",
+    "DELETE FROM runtime_meta WHERE key IN ('mail.history', 'mail.last_check')",
+)
 NAME = re.compile(r"^syrion-backup-(\d{8}-\d{6})(-manual)?\.zip$")
 _CHUNK = 1024 * 1024
 _SYSTEM_SID = "S-1-5-18"
@@ -284,8 +291,13 @@ def _snapshot(source: Path, target: Path) -> None:
         try:
             src.backup(dst)  # one step: a consistent copy while the runtime keeps writing
             dst.execute("PRAGMA journal_mode=DELETE")
+            tables = {row[0] for row in dst.execute("SELECT name FROM sqlite_master")}
             for table in EMPTIED:
-                dst.execute(f'DELETE FROM "{table}"')  # noqa: S608 - fixed names
+                if table in tables:  # a database older than a table has nothing in it to empty
+                    dst.execute(f'DELETE FROM "{table}"')  # noqa: S608 - fixed names
+            if "mail_messages" in tables:
+                for statement in _FORGET_MAIL:
+                    dst.execute(statement)
             dst.commit()
             dst.execute("VACUUM")
             if dst.execute("PRAGMA integrity_check").fetchone()[0] != "ok":

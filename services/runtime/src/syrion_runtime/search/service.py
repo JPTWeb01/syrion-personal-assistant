@@ -8,6 +8,7 @@ from sqlalchemy import Engine
 
 from syrion_runtime.chat.store import ChatStore
 from syrion_runtime.gateway import EmergencyStops
+from syrion_runtime.mail.store import MailStore
 from syrion_runtime.search.code import CodeSource
 from syrion_runtime.search.index import SearchIndex
 from syrion_runtime.search.indexer import Activity, Embedder, EmbedProvider, Indexer, VaultReader
@@ -44,6 +45,7 @@ def create_chat_search(
     jobfinder_reader: JobFinderReader | None = None,
     projects: ProjectsStore | None = None,
     repo_reader: RepoReader | None = None,
+    mail: MailStore | None = None,
 ) -> ChatSearch:
     permission = ChatSearchPermission(engine, sources)
     index = SearchIndex(engine)
@@ -61,6 +63,7 @@ def create_chat_search(
         activity=activity,
         jobs=None if jobfinder is None else JobsSource(jobfinder, sources, jobfinder_reader),
         code=None if projects is None else CodeSource(projects, sources, reader, repo_reader),
+        mail=mail,
     )
     retriever = Retriever(
         engine=engine,

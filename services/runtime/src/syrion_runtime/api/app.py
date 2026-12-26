@@ -28,6 +28,7 @@ from syrion_runtime.api import developer as developer_api
 from syrion_runtime.api import insights as insights_api
 from syrion_runtime.api import jobs as jobs_api
 from syrion_runtime.api import learning as learning_api
+from syrion_runtime.api import mail as mail_api
 from syrion_runtime.api import notes as notes_api
 from syrion_runtime.api import relay as relay_api
 from syrion_runtime.api import research as research_api
@@ -57,6 +58,9 @@ from syrion_runtime.insights_agent import InsightsAgent
 from syrion_runtime.jobs_agent import JobsAgent
 from syrion_runtime.learning_agent import LearningAgent
 from syrion_runtime.llm.factory import create_local_ai
+from syrion_runtime.mail.service import MailService
+from syrion_runtime.mail.store import MailStore
+from syrion_runtime.mail.summarise import RuntimeModels
 from syrion_runtime.notes_agent import NotesAgent
 from syrion_runtime.productivity_agent import ProductivityAgent
 from syrion_runtime.relay_client import config as relay_config
@@ -244,6 +248,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             embed_model=settings.search_embed_model,
             jobfinder=jobfinder,
             projects=projects,
+            mail=MailStore(engine),
         )
         app.state.search = search
         app.state.retriever = search.retriever
@@ -275,6 +280,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stopped = lambda: app.state.stops.status() is not None  # noqa: E731
         websites = WebsiteService(engine, stopped=stopped)
         app.state.websites = websites
+        # The decoy Gmail account, read-only, checked every 15 minutes while its source is on;
+        # sorted and summarised by a local model only (ADR-0064).
+        mail = MailService(
+            engine,
+            secrets,
+            stopped=stopped,
+            source_on=lambda: sources.enabled("mail"),
+            models=RuntimeModels(app.state.local_ai),
+            on_new=search.indexer.request,
+        )
+        app.state.mail = mail
         app.state.insights_agent = InsightsAgent(
             app.state.gateway,
             engine,
@@ -297,6 +313,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 lambda today: applications_section(vault_reader, today),
                 app.state.career_agent.plan_brief,
                 app.state.developer_agent.repos_brief,
+                mail.brief_section,
             ),
             stopped=stopped,
         )
@@ -330,6 +347,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         backup_task: asyncio.Task[None] | None = (
             asyncio.create_task(data_backups.run()) if settings.backup_timer else None
         )
+        mail_task: asyncio.Task[None] | None = (
+            asyncio.create_task(mail.run()) if settings.mail_timer else None
+        )
         http: RelayHttp | None = None
         fetcher: Fetcher | None = None
         if relay is not None and remote is not None:
@@ -362,7 +382,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            for task in (relay_task, site_task, websites_task, backup_task):
+            for task in (relay_task, site_task, websites_task, backup_task, mail_task):
                 if task is not None:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
@@ -427,6 +447,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     brief_api.install(app)
     agents_api.install(app)
     websites_api.install(app)
+    mail_api.install(app)
     developer_api.install(app)
     tasks_api.install(app)
     research_api.install(app)

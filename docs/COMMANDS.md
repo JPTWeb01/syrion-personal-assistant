@@ -92,6 +92,17 @@ uv run syrion runtime start
 | `syrion search off NAME` | Stops Chat searching a source |
 | `syrion search rebuild` | Builds the search index again |
 
+## Mail
+
+See [MAIL_SETUP.md](MAIL_SETUP.md) to make the decoy account and its Google client first.
+
+| Command | What it does |
+|---|---|
+| `syrion mail connect FILE` | Signs in to the decoy Gmail account in the browser, read-only; FILE is the Desktop app client JSON |
+| `syrion mail status` | Shows the account, whether the Mail source is on, the last check and the counts |
+| `syrion mail keep DAYS` | Keeps mail for 7 to 365 days (30 at first) |
+| `syrion mail disconnect` | Ends the sign-in at Google and deletes every message Syrion kept |
+
 ## Apps
 
 | Command | What it does |

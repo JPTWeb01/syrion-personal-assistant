@@ -48,6 +48,7 @@ LABELS = {
     "chats": "an earlier chat",
     "jobs": "Job Finder",
     "code": "Code project",
+    "mail": "an email",
 }
 
 
@@ -156,6 +157,9 @@ class Retriever:
             elif hit.source == "code":
                 if not code_ok:
                     continue
+            elif hit.source == "mail":
+                if remote or not self._indexer.mail_current(hit.path):
+                    continue
             elif hit.source != "chats":
                 continue
             text = _unfenced(clean_text(hit.text, 4000, lines=True))
@@ -191,6 +195,7 @@ class Retriever:
         notes: list[dict[str, str]] = []
         jobs: list[str] = []
         code: list[str] = []
+        mail: list[str] = []
         for f in result.found:
             if f.citation.source == "vault" and len(notes) < MAX_AUDITED:
                 entry = {"path": f.citation.path, "sha256": f.sha256}
@@ -208,6 +213,12 @@ class Retriever:
                 and f.citation.path not in code
             ):
                 code.append(f.citation.path)
+            elif (
+                f.citation.source == "mail"
+                and len(mail) < MAX_AUDITED
+                and f.citation.path not in mail
+            ):
+                mail.append(f.citation.path)  # Gmail's message id: no sender, no subject
         with self._engine.begin() as connection:
             append_event(
                 connection,
@@ -221,6 +232,7 @@ class Retriever:
                     "notes": notes,
                     "jobs": jobs,
                     "code": code,
+                    "mail": mail,
                     "remote": remote,
                 },
             )

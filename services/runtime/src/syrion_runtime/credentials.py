@@ -14,7 +14,9 @@ that no key is set.
 
 The relay client (ADR-0025) keeps its secrets the same way, as raw bytes: the device token
 (``Syrion/relay-token``) and the two envelope keys of each paired device
-(``Syrion/relay-device-<id>``). ``SecretStore`` takes only those names.
+(``Syrion/relay-device-<id>``). ``SecretStore`` takes only those names, and one more: the Mail
+agent's sign-in to the owner's decoy Gmail account (ADR-0064), ``Syrion/mail-google``, holding the
+OAuth client's id and secret and the refresh token Google gave for read-only access.
 """
 
 from __future__ import annotations
@@ -31,9 +33,12 @@ TARGET_PREFIX = "Syrion/"
 _KEY_PATTERN = re.compile(r"^[A-Za-z0-9_.~+/=-]{20,256}$")
 
 
-# The relay client's secrets: the device token and one entry per paired device.
-_SECRET_NAME = re.compile(r"^relay-(token|device-[0-9a-f]{32})$")
-MAX_SECRET = 512
+# The relay client's secrets: the device token and one entry per paired device; and the Mail
+# agent's Google sign-in (ADR-0064).
+_SECRET_NAME = re.compile(r"^(relay-(token|device-[0-9a-f]{32})|mail-google)$")
+# Google allows refresh tokens up to 512 bytes, plus the client's id and secret; Credential
+# Manager holds at most 2,560 bytes in one generic credential.
+MAX_SECRET = 2048
 
 
 class KeyStoreError(Exception):
@@ -122,7 +127,7 @@ class Secret:
 
     def __init__(self, value: bytes) -> None:
         if not 16 <= len(value) <= MAX_SECRET:
-            raise KeyStoreError("a secret is 16 to 512 bytes")
+            raise KeyStoreError(f"a secret is 16 to {MAX_SECRET} bytes")
         self._value = bytes(value)
 
     def reveal(self) -> bytes:
@@ -270,7 +275,7 @@ if sys.platform == "win32":
             raise _failed("remove the key")
 
     class WindowsSecretStore:
-        """Relay secrets in the current Windows account's Credential Manager vault."""
+        """Relay and Mail secrets in the current Windows account's Credential Manager vault."""
 
         def get(self, name: str) -> Secret | None:
             target = TARGET_PREFIX + check_secret_name(name)
@@ -296,7 +301,7 @@ if sys.platform == "win32":
             credential = _Credential(
                 Type=_CRED_TYPE_GENERIC,
                 TargetName=target,
-                Comment="Syrion relay secret",
+                Comment="Syrion secret",
                 CredentialBlobSize=len(blob),
                 CredentialBlob=ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte)),
                 Persist=_CRED_PERSIST_LOCAL_MACHINE,
