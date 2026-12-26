@@ -129,7 +129,9 @@ export function ChatSearchSettings() {
             Index: {index.notes} {index.notes === 1 ? "note" : "notes"}, {index.chats}{" "}
             {index.chats === 1 ? "chat" : "chats"}, {index.jobs} Job Finder{" "}
             {index.jobs === 1 ? "item" : "items"}, {index.code} code project{" "}
-            {index.code === 1 ? "file" : "files"}, {index.passages} passages ({size(index.bytes)}).
+            {index.code === 1 ? "file" : "files"}, {index.mail}{" "}
+            {index.mail === 1 ? "email" : "emails"}, {index.passages} passages ({size(index.bytes)}
+            ).
             {index.running && " Indexing now…"}
           </p>
           <p className="text-muted-foreground">

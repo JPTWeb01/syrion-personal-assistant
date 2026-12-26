@@ -12,6 +12,7 @@ from sqlalchemy import Engine, select
 from syrion_runtime.brief.permission import BriefPermission
 from syrion_runtime.brief.sections import BriefReaders
 from syrion_runtime.brief.service import BriefRefused, BriefService
+from syrion_runtime.sources import Sources
 from syrion_runtime.storage.models import AuditEvent
 
 EST = timezone(timedelta(hours=-5))
@@ -97,6 +98,7 @@ def test_built_once_a_day_until_refresh(
             "applications": "off",
             "study": "off",
             "repos": "off",
+            "mail": "off",
         },
         {
             "by": "pc",
@@ -110,6 +112,7 @@ def test_built_once_a_day_until_refresh(
             "applications": "off",
             "study": "off",
             "repos": "off",
+            "mail": "off",
         },
         {
             "by": "pc",
@@ -123,6 +126,7 @@ def test_built_once_a_day_until_refresh(
             "applications": "off",
             "study": "off",
             "repos": "off",
+            "mail": "off",
         },
     ]
 
@@ -290,3 +294,25 @@ def test_the_study_plan_is_read_again_on_every_open(
     again = service.get()
     assert again["study"] == {"state": "ok", "planned": True}
     assert again["built_at"] == built["built_at"]
+
+
+def test_a_phone_gets_mail_counts_without_subjects(
+    engine: Engine, permission: BriefPermission, day: Day
+) -> None:
+    """ADR-0064: the Mail section is read on every open; a phone never sees a subject."""
+    section = {"state": "ok", "total": 2, "suspicious": 0, "reply": 1}
+    item = {"id": "a1", "sender": "Ana", "subject": "Lunch on Friday?"}
+    readers = BriefReaders(
+        lambda: {"state": "ok"},
+        lambda: {"state": "ok"},
+        lambda: {"state": "ok"},
+        mail=lambda: {**section, "items": [item]},
+    )
+    Sources(engine).enable_at_pc("mail")
+    permission.enable_at_pc("mail")
+    permission.enable_at_pc("phone")
+    service = BriefService(engine, permission, readers, stopped=lambda: False, clock=day)
+    assert service.get(remote=False)["mail"]["items"] == [item]
+    phone = service.get(remote=True)["mail"]
+    assert phone == section
+    assert "Lunch" not in json.dumps(service.get(remote=True))

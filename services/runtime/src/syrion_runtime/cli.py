@@ -30,6 +30,10 @@ PC, never from the dashboard, and every change is audited.
 Credential Manager and prints only its SHA-256 for ``php bin/relay token`` on the server. Devices
 are paired from the dashboard, and revoked here or there.
 
+``syrion mail connect|disconnect|status|keep`` connects the decoy Gmail account read-only and
+keeps its sign-in in Credential Manager (ADR-0064); ``disconnect`` ends it at Google and deletes
+every message Syrion kept.
+
 ``syrion voice setup`` downloads the speech-to-text model and the Piper voice once, pinned by
 revision and SHA-256 (ADR-0051); ``syrion voice status`` shows whether they are there.
 
@@ -88,6 +92,7 @@ from syrion_runtime.hardware import GIB, SystemSnapshot, Unavailable
 from syrion_runtime.llm import ChatMessage, ChatRequest, LLMError, ModelRegistry
 from syrion_runtime.llm.factory import LocalAI, create_local_ai
 from syrion_runtime.logging_setup import configure_logging
+from syrion_runtime.mail import cli as mail_cli
 from syrion_runtime.relay_client import config as relay_config
 from syrion_runtime.relay_client.devices import DeviceError, DeviceStore
 from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor, SiteState
@@ -738,6 +743,18 @@ def search_switch(settings: Settings, name: str, *, on: bool) -> int:
     if changed and on:
         print("It lasts 90 days. Syrion indexes it within 10 minutes if it is running.")
     return EXIT_OK
+
+
+def mail_command(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    with _engine(settings) as engine:
+        if args.mail_command == "connect":
+            return mail_cli.connect(engine, credentials.default_secret_store(), args.client_file)
+        if args.mail_command == "disconnect":
+            return mail_cli.disconnect(engine, credentials.default_secret_store())
+        if args.mail_command == "keep":
+            return mail_cli.keep(engine, args.days)
+        return mail_cli.status(engine, credentials.default_secret_store())
 
 
 def search_rebuild(settings: Settings) -> int:
@@ -1874,7 +1891,7 @@ def build_parser() -> argparse.ArgumentParser:
     sources_commands.add_parser("list", help="show each source and whether it is on")
     for state in ("on", "off"):
         switch = sources_commands.add_parser(state, help=f"switch a source {state}")
-        switch.add_argument("name", help="vault, jobs, groq or gemini")
+        switch.add_argument("name", help="vault, jobs, mail, groq or gemini")
     search = commands.add_parser(
         "search", help="Chat search over your notes, past chats, Job Finder and code projects"
     )
@@ -1882,8 +1899,22 @@ def build_parser() -> argparse.ArgumentParser:
     search_commands.add_parser("status", help="show the switches and what the index holds")
     for state in ("on", "off"):
         switch = search_commands.add_parser(state, help=f"switch Chat search {state} for a source")
-        switch.add_argument("name", help="vault, chats, jobs, code or phone")
+        switch.add_argument("name", help="vault, chats, jobs, code, mail or phone")
     search_commands.add_parser("rebuild", help="forget the index; Syrion builds it again")
+    mail = commands.add_parser("mail", help="the decoy Gmail account, read-only (ADR-0064)")
+    mail_commands = mail.add_subparsers(dest="mail_command")
+    mail_connect = mail_commands.add_parser(
+        "connect", help="sign in to the decoy account in the browser, read-only"
+    )
+    mail_connect.add_argument(
+        "client_file", type=Path, help="the Desktop app client JSON from Google Cloud"
+    )
+    mail_commands.add_parser(
+        "disconnect", help="end the sign-in and delete every message Syrion kept"
+    )
+    mail_commands.add_parser("status", help="show the account, the last check and the counts")
+    mail_keep = mail_commands.add_parser("keep", help="how many days messages are kept (7-365)")
+    mail_keep.add_argument("days", type=int)
     voice = commands.add_parser("voice", help="push-to-talk and spoken replies on this PC")
     voice_commands = voice.add_subparsers(dest="voice_command")
     voice_setup_command = voice_commands.add_parser(
@@ -2100,6 +2131,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.search_command == "rebuild":
             return search_rebuild(settings)
         return search_switch(settings, args.name, on=args.search_command == "on")
+    if args.command == "mail":
+        return mail_command(args)
     if args.command == "voice":
         settings = get_settings()
         if args.voice_command == "setup":

@@ -140,6 +140,15 @@ AGENTS: tuple[AgentSpec, ...] = (
         frozenset(),
         reads=("Morning brief switches",),
     ),
+    AgentSpec(
+        "mail",
+        "Mail",
+        "Reads the decoy Gmail account every 15 minutes while the Mail source is on, flags "
+        "suspicious mail with its reasons, and sorts and summarises the rest with a local model "
+        "only. Read-only: never sends, deletes, opens a link or downloads an attachment",
+        frozenset(),
+        reads=("Mail source",),
+    ),
 )
 
 

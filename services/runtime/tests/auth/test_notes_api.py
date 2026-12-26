@@ -308,6 +308,7 @@ def test_switch_a_cloud_provider_off_and_back_on_with_a_passkey(
         "chatgpt": False,
         "claude": False,
         "code": True,
+        "mail": False,
     }
     assert _post(api, "/api/sources/groq/disable").status_code == 204
     assert _sources(api)["groq"] is False

@@ -85,6 +85,7 @@ def test_the_brief_starts_with_every_section_off(
         ("applications", False),
         ("study", False),
         ("repos", False),
+        ("mail", False),
         ("phone", False),
     ]
     brief = _brief(api)
@@ -98,6 +99,7 @@ def test_the_brief_starts_with_every_section_off(
         "applications",
         "study",
         "repos",
+        "mail",
     )
     assert {k: brief[k]["state"] for k in sections} == dict.fromkeys(sections, "off")
 
@@ -166,6 +168,7 @@ def test_the_agent_center_lists_every_agent(api: TestClient, device: SoftAuthent
         "insights",
         "jobs",
         "learning",
+        "mail",
         "notes",
         "productivity",
         "research",

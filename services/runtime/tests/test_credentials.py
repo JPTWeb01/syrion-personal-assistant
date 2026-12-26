@@ -115,21 +115,38 @@ def test_a_secret_never_shows_its_value() -> None:
         pickle.dumps(secret)
 
 
-@pytest.mark.parametrize("size", [0, 15, 513])
+@pytest.mark.parametrize("size", [0, 15, 2049])
 def test_secrets_have_sane_sizes(size: int) -> None:
     with pytest.raises(KeyStoreError):
         credentials.Secret(b"x" * size)
 
 
 @pytest.mark.parametrize(
-    "name", ["groq", "relay-", "relay-device-", "relay-device-" + "AB" * 16, "relay-tokens", "x"]
+    "name",
+    [
+        "groq",
+        "relay-",
+        "relay-device-",
+        "relay-device-" + "AB" * 16,
+        "relay-tokens",
+        "x",
+        "mail",
+        "mail-google2",
+        "mail-gmail",
+    ],
 )
-def test_only_relay_secret_names_are_allowed(name: str) -> None:
+def test_only_relay_and_mail_secret_names_are_allowed(name: str) -> None:
     store = credentials.MemorySecretStore()
     with pytest.raises(KeyStoreError):
         store.get(name)
     with pytest.raises(KeyStoreError):
         store.set(name, credentials.Secret(b"x" * 32))
+
+
+def test_the_mail_sign_in_has_a_secret_name_of_its_own() -> None:
+    store = credentials.MemorySecretStore()
+    store.set("mail-google", credentials.Secret(b"m" * 600))
+    assert store.get("mail-google") == credentials.Secret(b"m" * 600)
 
 
 def test_memory_secret_store_round_trip() -> None:

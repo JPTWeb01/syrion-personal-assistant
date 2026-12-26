@@ -75,6 +75,7 @@ def test_everything_is_off_until_the_owner_turns_it_on(
         "chats": False,
         "jobs": False,
         "code": False,
+        "mail": False,
         "phone": False,
     }
     assert status["index"]["passages"] == 0

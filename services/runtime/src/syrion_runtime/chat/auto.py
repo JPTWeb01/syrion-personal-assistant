@@ -26,6 +26,7 @@ def choose(
     installed: set[str] | None,
     assess: Callable[[list[ModelSpec]], dict[str, Fit]],
     holds_all: Callable[[ModelSpec], bool],
+    order: tuple[str, ...] = ORDER,
 ) -> ModelSpec:
     """The model for this message.
 
@@ -33,19 +34,20 @@ def choose(
     router reports what is wrong). ``assess`` says which models fit in memory now. ``holds_all``
     says whether a model takes the whole conversation and the new message.
 
-    The first model in ORDER that fits now and holds everything is chosen. When none holds it all,
-    the one that fits with the longest context keeps the most. When none fits, the refusal says
-    why for each, as the guard does for a single model.
+    The first model in ``order`` (Chat's ORDER unless an agent gives its own) that fits now and
+    holds everything is chosen. When none holds it all, the one that fits with the longest context
+    keeps the most. When none fits, the refusal says why for each, as the guard does for a single
+    model.
     """
     names = {spec.name for spec in registry.all()}
     candidates = [
         registry.get(name)
-        for name in ORDER
+        for name in order
         if name in names and (installed is None or name in installed)
     ]
     if not candidates:
         raise LLMError(
-            "model_missing", f"none of the models Auto picks from is installed: {', '.join(ORDER)}"
+            "model_missing", f"none of the models Auto picks from is installed: {', '.join(order)}"
         )
     fits = assess(candidates)
     fitting = [spec for spec in candidates if fits[spec.name].ok]

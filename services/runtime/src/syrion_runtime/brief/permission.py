@@ -13,8 +13,10 @@ name and commit count from this week's review on the Notes page, kept in memory.
 (ADR-0042) needs the Job Finder source: it shows the topic names of this week's study plan on the
 Applications page, kept in memory. ``repos`` (ADR-0046) needs the code source: it shows the
 names and counts of the repositories that need a look from today's check on the Developer page,
-kept in memory, never a branch or a file name. ``phone`` says whether the brief is shown on a
-paired phone too.
+kept in memory, never a branch or a file name. ``mail`` (ADR-0064) needs the Mail source: it
+counts the last 24 hours' mail (Suspicious, Caution, needing a reply, bills) and, on the PC only,
+lists the subjects of mail needing a reply or a bill, never a Suspicious one. ``phone`` says
+whether the brief is shown on a paired phone too.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ BriefName = Literal[
     "applications",
     "study",
     "repos",
+    "mail",
     "phone",
 ]
 SECTIONS: tuple[str, ...] = (
@@ -45,6 +48,7 @@ SECTIONS: tuple[str, ...] = (
     "applications",
     "study",
     "repos",
+    "mail",
 )
 
 SWITCHES: dict[str, SearchSwitch] = {
@@ -97,6 +101,12 @@ SWITCHES: dict[str, SearchSwitch] = {
             "today's check",
         ),
         SearchSwitch(
+            "mail",
+            "Mail",
+            "The brief may count the last day's mail and, on this PC only, list the subjects of "
+            "mail needing a reply or a bill",
+        ),
+        SearchSwitch(
             "phone",
             "Also on my phone",
             "A paired phone may show the brief through the relay",
@@ -117,6 +127,7 @@ class BriefPermission(StandingPermission):
         "applications": "vault",
         "study": "jobs",
         "repos": "code",
+        "mail": "mail",
     }
     ENABLE_TYPE = "syrion.brief.enable"
 
