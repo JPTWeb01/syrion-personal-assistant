@@ -10,7 +10,7 @@ memory needs nothing new, so it always passes.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from syrion_runtime.hardware import GIB, HardwareMonitor, SystemSnapshot, Unavailable
@@ -116,13 +116,18 @@ class ResourceGuard:
 
     def assess_all(self) -> dict[str, Fit]:
         """Every registered model against one snapshot and one question to Ollama."""
-        snapshot = self._monitor.snapshot()
+        return self.assess_many(self._registry.all())
+
+    def assess_many(self, specs: Iterable[ModelSpec], *, fresh: bool = False) -> dict[str, Fit]:
+        """These models against one snapshot and one question to Ollama; ``fresh`` reads the PC
+        now, as ``check`` does, instead of a reading a moment old."""
+        snapshot = self._monitor.snapshot(fresh=fresh)
         loaded = self.loaded_now()
         return {
             spec.name: self.assess(
                 spec, snapshot=snapshot, loaded=loaded, loaded_known=loaded is not None
             )
-            for spec in self._registry.all()
+            for spec in specs
         }
 
     def check(self, spec: ModelSpec) -> None:

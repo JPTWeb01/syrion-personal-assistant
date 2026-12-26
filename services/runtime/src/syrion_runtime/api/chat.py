@@ -6,7 +6,9 @@ handshakes and there is no CORS preflight, so a missing Origin is refused here e
 LocalOnly middleware allows it for plain requests.
 
 Each reply goes through the LLM router: the emergency stop, the resource guard and the circuit
-breaker all apply, and the chosen model is never swapped for another (ADR-0009). The router runs in
+breaker all apply, and the chosen model is never swapped for another (ADR-0009). With the model
+"auto", Chat picks the best local model that fits now before anything is sent (ADR-0063); a failure
+after that is reported, never retried with another model. The router runs in
 a worker thread. The Stop button, an emergency stop and closing the chat all end the reply at once
 and keep what had arrived, marked "stopped"; the worker then closes the connection to Ollama as soon
 as its read returns, which may be after Ollama has finished loading the model.
@@ -40,6 +42,7 @@ Protocol, one JSON object per text frame:
            "public": bool, "history": "full" | "new",      these two matter for cloud models
            "attachment": {"kind", "title", "text", "trimmed"} | null,
            "search": bool}                                  Chat search, on unless unticked
+           model: a registered name, "auto" (ADR-0063), or null for the default
           {"type": "approved", "approval_id": str}        after the passkey approval
           {"type": "discard", "approval_id": str}
           {"type": "stop"}
@@ -72,6 +75,7 @@ from pydantic import BaseModel, Field, ValidationError
 from syrion_runtime.api.approvals import approval_response
 from syrion_runtime.api.auth import COOKIE, ERRORS, SAME_ORIGIN, CurrentSession
 from syrion_runtime.auth import PasskeyAuth
+from syrion_runtime.chat import auto
 from syrion_runtime.chat.attachments import (
     KINDS,
     TEXT_CHARS,
@@ -88,7 +92,7 @@ from syrion_runtime.chat.store import ChatStore, ChatStoreError, ConversationSum
 from syrion_runtime.gateway import EmergencyStops, GatewayError
 from syrion_runtime.llm.errors import LLMError
 from syrion_runtime.llm.factory import LocalAI
-from syrion_runtime.llm.registry import ModelSpec
+from syrion_runtime.llm.registry import ModelSpec, estimate_tokens
 from syrion_runtime.llm.types import MAX_MESSAGE_CHARS, ChatRequest, Chunk, ToolCall
 from syrion_runtime.search.citations import Citation
 from syrion_runtime.search.indexer import Activity
@@ -653,28 +657,60 @@ class ChatConnection:
 
     def _prepare(self, frame: SendFrame) -> tuple[Iterator[Chunk], str | None, str, int, Retrieval]:
         """Check everything and open the stream before anything is stored. Runs in a thread."""
-        spec = self._ai.router.registry.get(frame.model)
+        # Auto picks once the history is read; a named model is checked at once.
+        chosen = None if frame.model == auto.AUTO else self._ai.router.registry.get(frame.model)
         if self._stops.status() is not None:
             raise LLMError("stopped", "the emergency stop is on; resume it in the dashboard")
         history: list[Message] = []
         if frame.conversation_id is not None:
             _, history = self._store.get(frame.conversation_id)
-        retrieval = self._search(frame, spec)
         # The local model is told it is Syrion, with the owner's local time (ADR-0053). A cloud
         # card sends only the owner's own messages, so this stays on the PC.
+        system = persona(datetime.now().astimezone())
+        spec = chosen or self._auto(frame, history, system)
+        retrieval = self._search(frame, spec)
         messages, context_messages = build_context(
-            history,
-            frame.content,
-            spec,
-            frame.attached(),
-            retrieval.model_text(),
-            system=persona(datetime.now().astimezone()),
+            history, frame.content, spec, frame.attached(), retrieval.model_text(), system=system
         )
         request = ChatRequest(messages=messages, model=spec.name, max_tokens=REPLY_TOKENS)
         # Raises at once for an unknown model, a long context, an emergency stop or a model that
         # does not fit now; the guard's message names the models that do.
         stream = self._ai.router.stream(request)
         return stream, frame.conversation_id, spec.name, context_messages, retrieval
+
+    def _auto(self, frame: SendFrame, history: list[Message], system: str) -> ModelSpec:
+        """The model Auto picks for this message (ADR-0063)."""
+        try:
+            installed: set[str] | None = self._ai.ollama.installed()
+        except LLMError:
+            installed = None
+        attachment = frame.attached()
+        searching = (
+            frame.search
+            and self._retriever is not None
+            and self._retriever.will_search(remote=self._remote)
+        )
+
+        def holds_all(spec: ModelSpec) -> bool:
+            # Room is kept for the most search may add, so a reply with sources still fits.
+            found = "x" * search_budget_chars(spec) if searching else ""
+            messages, kept = build_context(
+                history, frame.content, spec, attachment, found, system=system
+            )
+            unlimited = dataclasses.replace(spec, num_ctx=10**9)
+            _, all_of_it = build_context(
+                history, frame.content, unlimited, attachment, found, system=system
+            )
+            request = ChatRequest(messages=messages, model=spec.name, max_tokens=REPLY_TOKENS)
+            fits = estimate_tokens(request) + REPLY_TOKENS <= spec.num_ctx
+            return fits and kept == all_of_it
+
+        return auto.choose(
+            self._ai.router.registry,
+            installed,
+            lambda specs: self._ai.guard.assess_many(specs, fresh=True),
+            holds_all,
+        )
 
     def _save_user(self, conversation_id: str | None, frame: SendFrame) -> tuple[str, int]:
         if conversation_id is None:

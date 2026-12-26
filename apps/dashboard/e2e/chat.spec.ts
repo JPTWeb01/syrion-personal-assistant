@@ -292,7 +292,7 @@ test("a reply streams in with the chosen model shown", async ({ page }) => {
   });
   await page.goto("/chat/");
   const picker = page.getByLabel("Model");
-  await expect(picker).toHaveValue(DEFAULT);
+  await expect(picker).toHaveValue("auto");
   await expect(picker.locator("option", { hasText: "qwen3:8b" })).toHaveText(/doesn't fit now/);
   // Cloud models are offered, each message needing approval; one without a key can't be chosen.
   await expect(picker.locator("option", { hasText: GROQ })).toHaveText(/cloud, needs approval/);
@@ -321,6 +321,29 @@ test("a reply streams in with the chosen model shown", async ({ page }) => {
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
   expect(results.violations).toEqual([]);
+});
+
+test("Auto is the default and each reply shows the model it picked", async ({ page }) => {
+  await signedIn(page);
+  const sent = await fakeSocket(page, (frame, ws) => {
+    if (frame.type !== "send") return;
+    reply(ws, "qwen3:8b", "Picked for you.");
+    done(ws);
+  });
+  await page.goto("/chat/");
+  const picker = page.getByLabel("Model");
+  await expect(picker).toHaveValue("auto");
+  await expect(picker.locator("option").first()).toHaveText("Auto – best model that fits now");
+  await expect(
+    page.getByText("A local model for each message; each reply shows which."),
+  ).toBeVisible();
+
+  await page.getByLabel("Message", { exact: true }).fill("Hello");
+  await page.keyboard.press("Enter");
+  await expect(messages(page).getByText("Picked for you.")).toBeVisible();
+  await expect(messages(page).getByText("qwen3:8b")).toBeVisible();
+  await expect(picker).toHaveValue("auto"); // still Auto for the next message
+  expect(sent.map((f) => f.model)).toEqual(["auto"]);
 });
 
 test("Stop sends a stop and marks the reply stopped", async ({ page }) => {

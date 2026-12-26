@@ -417,7 +417,9 @@ most restrictive applicable class wins.
 - **Resource guard (Phase 3b, ADR-0019):** before Ollama loads a model, the router checks free VRAM
   and RAM. If they are too low, or can't be read, the request is refused with
   `insufficient_resources` and nothing is sent. Syrion never switches to another model on its own
-  (ADR-0009); the refusal names the models that fit, and the owner chooses.
+  (ADR-0009); the refusal names the models that fit, and the owner chooses. Choosing Auto in Chat
+  (ADR-0063) lets the runtime pick a local model that fits before anything is sent; never a cloud
+  model, and never a second try after a failure.
 - **Dashboard chat (Phase 3c, ADR-0020):** an emergency stop from any source ends a chat reply
   within about 0.5 s, even while the model is still loading. So do the Stop reply button and
   closing the chat. What had arrived is kept, marked `stopped`.
