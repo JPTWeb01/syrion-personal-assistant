@@ -117,6 +117,10 @@ class Retriever:
         self._embedder = embedder
         self._clock = clock
 
+    def will_search(self, *, remote: bool) -> bool:
+        """Whether a message from here would be searched at all: some switch is on for it."""
+        return bool(self._permission.searchable(remote=remote))
+
     def retrieve(
         self,
         question: str,

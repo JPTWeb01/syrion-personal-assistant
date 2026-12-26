@@ -176,6 +176,12 @@ function refusal(code: string, detail: string): string {
   return REFUSALS[code] ?? (detail || `The runtime refused (${code}).`);
 }
 
+/**
+ * Auto: for each message the runtime picks the best local model that fits now (ADR-0063). It
+ * never picks a cloud model; those stay the owner's own choice, each with its approval card.
+ */
+const AUTO_MODEL = "auto";
+
 /** A model the owner could send to right now. */
 function usable(m: Model): boolean {
   return m.cloud ? m.installed !== false : m.installed !== false && m.fits;
@@ -223,7 +229,7 @@ function ModelPicker({
         onChange={(event) => onChange(event.target.value)}
         className="min-h-10 max-w-full rounded-md border bg-background px-2 font-mono text-sm"
       >
-        {!models && <option value="">Loading…</option>}
+        <option value={AUTO_MODEL}>Auto – best model that fits now</option>
         {models?.map((m) => (
           <option key={m.name} value={m.name} disabled={m.cloud && m.installed === false}>
             {m.name}
@@ -242,6 +248,11 @@ function ModelPicker({
       </select>
       {chosen && !chosen.cloud && !chosen.fits && (
         <span className="text-sm text-muted-foreground">{chosen.reason}</span>
+      )}
+      {value === AUTO_MODEL && (
+        <span className="text-sm text-muted-foreground">
+          A local model for each message; each reply shows which.
+        </span>
       )}
     </div>
   );
@@ -670,7 +681,7 @@ function HistoryList({
 export function Chat() {
   const remote = useMode() === "remote";
   const [models, setModels] = useState<Model[] | null>(null);
-  const [model, setModel] = useState("");
+  const [model, setModel] = useState(AUTO_MODEL);
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Shown[]>([]);
@@ -744,7 +755,6 @@ export function Chat() {
         const offered = status.models.filter((m) => !m.switched_off);
         modelsRef.current = offered;
         setModels(offered);
-        setModel((current) => current || (offered.find((m) => m.default)?.name ?? ""));
       })
       .catch((error: unknown) => setNotice(describeError(error)));
     loadHistory();
@@ -790,7 +800,12 @@ export function Chat() {
           // The owner chooses what happens next; nothing is sent elsewhere by itself.
           if (frame.code === "context_too_long" && pendingAttachment.current) {
             const long = modelsRef.current.find(
-              (m) => m.name === LONG_CONTEXT_MODEL && m.name !== sentModel.current && usable(m),
+              // Auto already tried the longest model when nothing shorter held the message.
+              (m) =>
+                m.name === LONG_CONTEXT_MODEL &&
+                m.name !== sentModel.current &&
+                sentModel.current !== AUTO_MODEL &&
+                usable(m),
             );
             setNotice(
               `${refusal(frame.code, frame.detail)} With an attachment, ${LONG_CONTEXT_MODEL} holds the most (16k tokens).`,

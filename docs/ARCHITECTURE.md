@@ -181,7 +181,9 @@ If a local model cannot do a task (context too large, capability missing, qualit
 the router **stops and explains why**. The owner can approve one cloud request — the card shows
 provider, model, exact payload, included files, purpose, and cost estimate — or decline and
 continue locally. There is no automatic fallback between providers
-([ADR-0009](decisions/0009-local-first-routing-no-silent-fallback.md)). In the chat, a failure
+([ADR-0009](decisions/0009-local-first-routing-no-silent-fallback.md)). Chat's default, Auto, picks the
+best local model that fits now before each message is sent, never a cloud one
+([ADR-0063](decisions/0063-chat-auto-model.md)). In the chat, a failure
 offers other models as buttons and each cloud choice makes a new card
 ([ADR-0022](decisions/0022-cloud-transmission-cards.md)). A model whose daily limit or spending cap
 is used up is refused the same way, before the card where possible, and the owner picks another

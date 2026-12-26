@@ -48,6 +48,7 @@ class FakeOllama:
         self.bodies: list[dict[str, Any]] = []
         self.gates: list[threading.Event] = []
         self.finished = threading.Event()
+        self.installed = [m.name for m in DEFAULT_MODELS]  # what /api/tags lists
 
     def gate(self) -> threading.Event:
         event = threading.Event()
@@ -63,7 +64,7 @@ class FakeOllama:
         if path == "/api/version":
             return httpx2.Response(200, json={"version": "0.40.16"})
         if path == "/api/tags":
-            return httpx2.Response(200, json={"models": [{"name": m.name} for m in DEFAULT_MODELS]})
+            return httpx2.Response(200, json={"models": [{"name": n} for n in self.installed]})
         if path == "/api/ps":
             return httpx2.Response(200, json={"models": []})
         self.bodies.append(json.loads(request.content))
@@ -257,6 +258,80 @@ def test_a_model_that_does_not_fit_is_refused_with_the_ones_that_do(
     assert "gemma3:4b" in refused["detail"]  # the one that fits now
     assert ollama.bodies == []
     assert _store(signed_in).conversations() == []  # the owner still has their text to resend
+
+
+# -- Auto: the best local model that fits now (ADR-0063) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("free_gib", "picked"),
+    [
+        (6.0, "qwen3:8b"),  # room for the best replies
+        (4.3, INSTRUCT_4B),  # the owner's PC on a busy day: qwen3:8b needs about 5.7 GiB
+        (3.5, "gemma3:4b"),  # only the smallest fits
+    ],
+)
+def test_auto_picks_the_best_model_that_fits_now(
+    signed_in: TestClient, ollama: FakeOllama, hardware: FakeHardware, free_gib: float, picked: str
+) -> None:
+    hardware.gpu.status = gpus(free_gib=free_gib)
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hello", model="auto")
+        frames = _until_done(ws)
+    assert frames[0]["model"] == picked  # each reply shows the model Auto chose
+    assert ollama.bodies[0]["model"] == picked
+    _, messages = _store(signed_in).get(frames[0]["conversation_id"])
+    assert messages[-1].model == picked
+
+
+def test_auto_refuses_when_no_local_model_fits(
+    signed_in: TestClient, ollama: FakeOllama, hardware: FakeHardware
+) -> None:
+    hardware.gpu.status = gpus(free_gib=2.0)
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hello", model="auto")
+        [refused] = _until_done(ws)
+    assert refused["code"] == "insufficient_resources"
+    assert "no local model fits now" in refused["detail"]
+    assert "gemma3:4b needs about" in refused["detail"]  # why, for each model
+    assert ollama.bodies == []
+    assert _store(signed_in).conversations() == []
+
+
+def test_auto_skips_a_model_that_is_not_installed(
+    signed_in: TestClient, ollama: FakeOllama
+) -> None:
+    ollama.installed.remove("qwen3:8b")
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hello", model="auto")
+        frames = _until_done(ws)
+    assert frames[0]["model"] == INSTRUCT_4B
+
+
+def test_auto_moves_to_a_longer_context_when_the_conversation_grows(
+    signed_in: TestClient, ollama: FakeOllama
+) -> None:
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "a" * 5000, model="auto")
+        first = _until_done(ws)
+        # qwen3:8b holds 4,096 tokens: this message fits on its own, but not with the first one.
+        _send(ws, "b" * 3000, model="auto", conversation_id=first[0]["conversation_id"])
+        second = _until_done(ws)
+    assert first[0]["model"] == "qwen3:8b"
+    assert second[0]["model"] == INSTRUCT_4B
+    assert second[0]["context_messages"] == 2  # nothing was left out
+
+
+def test_auto_never_picks_a_cloud_model(
+    signed_in: TestClient, ollama: FakeOllama, hardware: FakeHardware
+) -> None:
+    hardware.gpu.status = gpus(free_gib=2.0)
+    with signed_in.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, "Hello", model="auto")
+        [refused] = _until_done(ws)
+    assert refused["type"] == "refused"  # not an approval card for a cloud model
+    assert "gpt-oss" not in refused["detail"]
+    assert "gemini" not in refused["detail"]
 
 
 def test_an_unknown_model_is_refused(signed_in: TestClient, ollama: FakeOllama) -> None:
@@ -505,6 +580,19 @@ def test_unticked_search_reads_nothing(searchable: TestClient, ollama: FakeOllam
         frames = _until_done(ws)
     assert (frames[0]["search"], frames[0]["sources"]) == ("skipped", [])
     assert "SOURCE" not in ollama.bodies[0]["messages"][-1]["content"]
+
+
+def test_auto_keeps_room_for_what_search_may_add(
+    searchable: TestClient, ollama: FakeOllama
+) -> None:
+    long = "a" * 5000  # qwen3:8b takes this alone (search off), but not with passages too
+    with searchable.websocket_connect(WS, headers=ORIGIN) as ws:
+        _send(ws, long, model="auto")
+        searched = _until_done(ws)
+        _send(ws, long, model="auto", search=False)
+        unticked = _until_done(ws)
+    assert searched[0]["model"] == INSTRUCT_4B
+    assert unticked[0]["model"] == "qwen3:8b"
 
 
 def test_search_off_says_so(signed_in: TestClient, ollama: FakeOllama) -> None:
