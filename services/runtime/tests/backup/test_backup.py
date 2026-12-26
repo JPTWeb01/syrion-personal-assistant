@@ -16,9 +16,12 @@ from pathlib import Path
 
 import pytest
 from alembic import command
-from sqlalchemy import Engine, insert, select
+from sqlalchemy import Engine, insert, select, text
 
 from syrion_runtime.audit.chain import append_event, iter_events, verify_chain
+from syrion_runtime.mail.checks import Check
+from syrion_runtime.mail.parse import parse
+from syrion_runtime.mail.store import MailStore
 from syrion_runtime.storage import backup
 from syrion_runtime.storage.backup import BackupError, BackupService
 from syrion_runtime.storage.database import (
@@ -29,6 +32,7 @@ from syrion_runtime.storage.database import (
 )
 from syrion_runtime.storage.models import Enrollment, Passkey, Session
 from syrion_runtime.tools.roots import Classification, RootError, RootStore
+from tests.mail.conftest import NOW, raw_message
 
 T0 = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)
 
@@ -125,6 +129,48 @@ def test_a_backup_holds_a_checked_snapshot_without_sessions(
         assert copy.execute("SELECT count(*) FROM auth_challenges").fetchone()[0] == 0
     finally:
         copy.close()
+
+
+def test_a_backup_holds_no_mail(
+    engine: Engine, data_dir: Path, folder: Path, tmp_path: Path
+) -> None:
+    """ADR-0064: mail, its senders, its index rows and its Gmail bookmark stay out of backups."""
+    mail = parse(raw_message("a1"))
+    assert mail is not None
+    MailStore(engine).add(mail, Check("safe"), NOW)
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO search_docs(id, source, path, sha256, size, mtime, classification, "
+                "indexed_at) VALUES (5, 'mail', 'a1', :s, 1, 1, 'private', 1)"
+            ),
+            {"s": "0" * 64},
+        )
+        c.execute(
+            text(
+                "INSERT INTO search_chunks(id, doc_id, position, heading, text) "
+                "VALUES (9, 5, 0, 'Ana: Lunch', 'Are you free?')"
+            )
+        )
+        c.execute(text("INSERT INTO runtime_meta(key, value) VALUES ('mail.history', '77')"))
+    made = backup.create(data_dir / "syrion.db", folder, manual=True, clock=Clock())
+    into = tmp_path / "check"
+    into.mkdir()
+    checked = backup.verify(made.path, into)
+    assert checked.tables["mail_messages"] == 0
+    copy = sqlite3.connect(into / "syrion.db")
+    try:
+        for query in (
+            "SELECT count(*) FROM search_docs WHERE source = 'mail'",
+            "SELECT count(*) FROM search_chunks",
+            "SELECT count(*) FROM search_fts WHERE search_fts MATCH 'free'",
+            "SELECT count(*) FROM runtime_meta WHERE key LIKE 'mail.%'",
+        ):
+            assert copy.execute(query).fetchone()[0] == 0, query
+    finally:
+        copy.close()
+    with engine.connect() as c:  # the live database keeps its mail
+        assert c.execute(text("SELECT count(*) FROM mail_messages")).scalar() == 1
 
 
 def _rewrite(source: Path, target: Path, **changes: bytes | str) -> None:

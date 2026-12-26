@@ -14,7 +14,8 @@ from Syrion's own record of the last checks, so a site that went down since the 
 So is "Projects this week" (ADR-0040), from the notes agent's memory, so a review run since the
 morning shows at once, "Applications" (ADR-0041), so a status changed since shows, "Study
 this week" (ADR-0042), so a plan made since the morning shows, and "Repos needing attention"
-(ADR-0046), so a check run on the Developer page since the morning shows.
+(ADR-0046), so a check run on the Developer page since the morning shows, and "Mail" (ADR-0064),
+so mail checked since the morning shows. A phone gets Mail's counts only, never a subject.
 """
 
 from __future__ import annotations
@@ -54,6 +55,14 @@ class _Cached:
     brief: dict[str, Any]
 
 
+def _for(brief: dict[str, Any], *, remote: bool) -> dict[str, Any]:
+    """The brief as a phone may see it: Mail's counts without the subjects (ADR-0064)."""
+    mail = brief.get("mail")
+    if not remote or not isinstance(mail, dict) or "items" not in mail:
+        return brief
+    return {**brief, "mail": {k: v for k, v in mail.items() if k != "items"}}
+
+
 class BriefService:
     def __init__(
         self,
@@ -72,6 +81,7 @@ class BriefService:
         self._applications = readers.applications
         self._study = readers.study
         self._repos = readers.repos
+        self._mail = readers.mail
         self._stopped = stopped
         self._clock = clock
         self._lock = threading.Lock()
@@ -97,7 +107,7 @@ class BriefService:
         with self._lock:
             cached = self._cached
             if not refresh and cached is not None and cached.day == day and cached.allowed == key:
-                return self._live(cached.brief, allowed, now.date())
+                return _for(self._live(cached.brief, allowed, now.date()), remote=remote)
             if self._stopped():
                 raise BriefRefused("stopped")
             sections = run_graph(self._graph, allowed, now.date())
@@ -115,7 +125,7 @@ class BriefService:
                     },
                 )
             self._cached = _Cached(day, key, brief)
-            return brief
+            return _for(brief, remote=remote)
 
     def _live(self, brief: dict[str, Any], allowed: dict[str, bool], today: date) -> dict[str, Any]:
         """The kept brief with its live sections read again (see the module's docstring)."""
@@ -126,6 +136,7 @@ class BriefService:
             ("applications", lambda: self._applications(today)),
             ("study", lambda: self._study(today)),
             ("repos", lambda: self._repos(today)),
+            ("mail", self._mail),
         ):
             if not allowed.get(name):
                 continue

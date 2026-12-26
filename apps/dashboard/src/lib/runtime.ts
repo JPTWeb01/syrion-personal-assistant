@@ -49,6 +49,12 @@ export type AgentTask = Schemas["TaskResponse"];
 export type Website = Schemas["WebsiteResponse"];
 export type WebsiteCheck = Schemas["WebsiteCheckResponse"];
 export type WebsiteEvery = Website["every"];
+export type MailStatus = Schemas["MailStatusResponse"];
+export type MailCheck = Schemas["MailCheckResponse"];
+export type MailItem = Schemas["MailItemResponse"];
+export type MailMessage = Schemas["MailMessageResponse"];
+export type MailVerdict = MailItem["verdict"];
+export type MailCategory = NonNullable<MailItem["category"]>;
 export type AppsStatus = Schemas["AppsResponse"];
 export type ListedApp = Schemas["AppResponse"];
 export type AppKind = ListedApp["kind"];
@@ -239,6 +245,20 @@ const localApi = {
     request<Website>("POST", `/api/websites/${encodeURIComponent(id)}/check`),
   removeWebsite: (id: string) =>
     request<void>("POST", `/api/websites/${encodeURIComponent(id)}/remove`),
+  mail: () => request<MailStatus>("GET", "/api/mail"),
+  mailMessages: (filter: {
+    verdict?: MailVerdict | undefined;
+    category?: MailCategory | "unsorted" | undefined;
+    q?: string | undefined;
+  }) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(filter)) if (value) query.set(key, value);
+    const tail = query.toString() ? `?${query.toString()}` : "";
+    return request<Schemas["MailListResponse"]>("GET", `/api/mail/messages${tail}`);
+  },
+  mailMessage: (id: string) =>
+    request<MailMessage>("GET", `/api/mail/messages/${encodeURIComponent(id)}`),
+  checkMail: () => request<MailCheck>("POST", "/api/mail/check"),
   apps: () => request<AppsStatus>("GET", "/api/apps"),
   appShortcuts: () => request<Schemas["ShortcutsResponse"]>("GET", "/api/apps/shortcuts"),
   addAppOptions: (name: string, kind: AppKind, target: string) =>
@@ -457,6 +477,12 @@ const BRIEF_MESSAGES: Record<string, string> = {
 };
 
 /** Refusals from the Websites page (ADR-0039). */
+const MAIL_MESSAGES: Record<string, string> = {
+  too_soon: "Mail was checked less than a minute ago. Try again shortly.",
+  busy: "Mail is being checked right now.",
+  not_found: "That message is gone: it was deleted after its keep days, or mail was disconnected.",
+};
+
 const WEBSITE_MESSAGES: Record<string, string> = {
   bad_url: "That isn't a web address. Type something like example.com.",
   not_https: "Only https:// addresses are checked.",
@@ -516,6 +542,7 @@ export function describeError(
     | "search"
     | "brief"
     | "website"
+    | "mail"
     | "apps"
     | "wake"
     | null = null,
@@ -536,6 +563,7 @@ export function describeError(
       (context === "search" && SEARCH_MESSAGES[error.code]) ||
       (context === "brief" && BRIEF_MESSAGES[error.code]) ||
       (context === "website" && WEBSITE_MESSAGES[error.code]) ||
+      (context === "mail" && MAIL_MESSAGES[error.code]) ||
       (context === "apps" && APPS_MESSAGES[error.code]) ||
       (context === "wake" && WAKE_MESSAGES[error.code]) ||
       MESSAGES[error.code];

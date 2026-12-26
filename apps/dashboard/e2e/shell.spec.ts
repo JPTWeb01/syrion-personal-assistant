@@ -15,6 +15,7 @@ test("navigation reaches every page and marks the current one", async ({ page, v
   for (const [label, heading] of [
     ["Chat", "Chat"],
     ["Notes", "Notes"],
+    ["Mail", "Mail"],
     ["Jobs", "Jobs"],
     ["Applications", "Applications"],
     ["Tasks", "Tasks"],

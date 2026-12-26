@@ -54,6 +54,7 @@ def settings(tmp_path: Path) -> Settings:
         website_timer=False,
         backup_timer=False,
         wake_listener=False,
+        mail_timer=False,
     )
 
 

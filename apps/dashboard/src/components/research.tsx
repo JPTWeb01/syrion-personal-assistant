@@ -86,6 +86,7 @@ const SOURCE_LABELS: Record<string, string> = {
   chats: "Chat",
   jobs: "Job Finder",
   code: "Code project",
+  mail: "Email",
 };
 
 function refusal(code: string, detail = ""): string {

@@ -42,6 +42,7 @@ class BriefSwitchResponse(BaseModel):
         "applications",
         "study",
         "repos",
+        "mail",
         "phone",
     ]
     label: str
@@ -200,6 +201,29 @@ class BriefRepos(BaseModel):
     more: bool = False
 
 
+class BriefMailItem(BaseModel):
+    id: str
+    sender: str
+    subject: str
+    category: str | None = None
+    verdict: str
+
+
+class BriefMail(BaseModel):
+    """The last 24 hours of mail (ADR-0064), read on every open. Suspicious mail is counted,
+    never listed; a phone gets the counts without ``items``."""
+
+    state: SectionState
+    code: str | None = None
+    total: int = 0
+    suspicious: int = 0
+    caution: int = 0
+    reply: int = 0
+    bills: int = 0
+    items: list[BriefMailItem] = []  # needs a reply or a bill, newest first, at most 8
+    last_check: int | None = None
+
+
 class BriefResponse(BaseModel):
     day: str  # the local day it was built for
     built_at: int
@@ -212,6 +236,7 @@ class BriefResponse(BaseModel):
     applications: BriefApplications | None = None
     study: BriefStudy | None = None
     repos: BriefRepos | None = None
+    mail: BriefMail | None = None
 
 
 router = APIRouter(prefix="/api/brief", responses=ERRORS)

@@ -328,6 +328,7 @@ const SOURCE_LABELS: Record<Citation["source"], string> = {
   chats: "Past chat: ",
   jobs: "", // the heading starts with "Job Finder ›"
   code: "", // the heading starts with "Code project ›"
+  mail: "Email: ",
 };
 
 /** Where Chat search found what the reply used (ADR-0033): closed by default, paths only. */
