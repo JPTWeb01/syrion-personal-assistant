@@ -56,6 +56,17 @@ export const AGENT_GUIDES: Record<string, AgentGuide> = {
     ],
     tip: "Reading needs the local picture model: run ollama pull gemma3:4b once on the PC.",
   },
+  expenses: {
+    href: "/expenses/",
+    page: "Expenses",
+    steps: [
+      "Pick Day, Week, Pay period or Month, and use the arrows to go back to earlier ones.",
+      "See the total, how it compares with the period before, and where it went by category.",
+      "Under Settings, set when your week starts, when you get paid, and any budgets.",
+      "Press Download CSV to take a period's receipts into a spreadsheet.",
+    ],
+    tip: "Only receipts you've confirmed count. Check the yellow note for any still waiting.",
+  },
   jobs: {
     href: "/jobs/",
     page: "Jobs",

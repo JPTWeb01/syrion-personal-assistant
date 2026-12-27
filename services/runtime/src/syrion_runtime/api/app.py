@@ -25,6 +25,7 @@ from syrion_runtime.api import brief as brief_api
 from syrion_runtime.api import career as career_api
 from syrion_runtime.api import chat as chat_api
 from syrion_runtime.api import developer as developer_api
+from syrion_runtime.api import expenses as expenses_api
 from syrion_runtime.api import insights as insights_api
 from syrion_runtime.api import jobs as jobs_api
 from syrion_runtime.api import learning as learning_api
@@ -54,6 +55,7 @@ from syrion_runtime.career_agent import CareerAgent
 from syrion_runtime.chat import ChatStore
 from syrion_runtime.chat.cloud import CloudChat
 from syrion_runtime.developer_agent import DeveloperAgent
+from syrion_runtime.expenses.service import ExpensesService
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
 from syrion_runtime.insights_agent import InsightsAgent
 from syrion_runtime.jobs_agent import JobsAgent
@@ -300,6 +302,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine, stopped=stopped, models=RuntimeModels(app.state.local_ai)
         )
         app.state.receipts = receipts
+        # What was spent in a day, week, pay period or month, from confirmed receipts (ADR-0066).
+        app.state.expenses = ExpensesService(engine)
         app.state.insights_agent = InsightsAgent(
             app.state.gateway,
             engine,
@@ -468,6 +472,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     websites_api.install(app)
     mail_api.install(app)
     receipts_api.install(app)
+    expenses_api.install(app)
     developer_api.install(app)
     tasks_api.install(app)
     research_api.install(app)
@@ -530,6 +535,7 @@ def _relay_client(
         brief=state.brief,
         voice=RemoteVoice(state.voice),
         receipts=RemoteReceipts(state.receipts),
+        expenses=state.expenses,
     )
 
     client = RelayClient(

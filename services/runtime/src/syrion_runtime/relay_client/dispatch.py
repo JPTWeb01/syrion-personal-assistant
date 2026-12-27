@@ -25,6 +25,8 @@ Each request carries an ``rid`` the answer repeats:
   receipts.list / receipts.add / receipts.get / receipts.save / receipts.read
                                             the Receipts agent: a picture in parts, then checking
                                             and confirming (ADR-0065, relay_client/receipts.py)
+  expenses.report {period?, offset?}        what was spent in a period, the newest 30 receipts;
+                                            the settings change on the PC only (ADR-0066)
 
 and ``chat {frame}`` drives a chat exactly like the dashboard's WebSocket: the same frames, the same
 checks, the same cloud cards. Its server frames go back as ``chat {frames}``, with deltas merged.
@@ -44,7 +46,7 @@ import contextlib
 import json
 import logging
 from collections.abc import Callable
-from typing import Any, ClassVar, Protocol
+from typing import Any, ClassVar, Literal, Protocol
 
 from fastapi import WebSocketDisconnect
 from pydantic import BaseModel, Field, ValidationError
@@ -54,8 +56,11 @@ from syrion_runtime.api.approvals import (
     Reason,
     approval_response,
 )
+from syrion_runtime.api.expenses import report as expenses_report
 from syrion_runtime.auth.service import PasskeyAuth
 from syrion_runtime.brief.service import BriefService
+from syrion_runtime.expenses.periods import MAX_AHEAD, MAX_BACK
+from syrion_runtime.expenses.service import ExpensesError, ExpensesService
 from syrion_runtime.gateway import (
     ApprovalError,
     ApprovalItem,
@@ -85,6 +90,14 @@ class RemotePolicy(Protocol):
     def remote_r2(self) -> bool: ...
 
     def refused(self, device: str, code: str, approval_ids: list[str]) -> None: ...
+
+
+EXPENSES_LIMIT = 30  # receipts in one answer, well inside one sealed message
+
+
+class _ExpensesReport(BaseModel):
+    period: Literal["day", "week", "payday", "month"] | None = None
+    offset: int = Field(default=0, ge=-MAX_BACK, le=MAX_AHEAD)
 
 
 class RemoteRefusedError(Exception):
@@ -195,6 +208,7 @@ class Dispatcher:
         brief: BriefService | None = None,
         voice: RemoteVoice | None = None,
         receipts: RemoteReceipts | None = None,
+        expenses: ExpensesService | None = None,
     ) -> None:
         self._gateway = gateway
         self._stops = stops
@@ -207,6 +221,7 @@ class Dispatcher:
         self._brief = RemoteBrief(brief) if brief is not None else None
         self._voice = voice
         self._receipts = receipts
+        self._expenses = expenses
         self._chats: dict[str, tuple[RelaySocket, asyncio.Task[None]]] = {}
 
     # -- chat ------------------------------------------------------------------------------------
@@ -280,6 +295,7 @@ class Dispatcher:
             RemoteVoiceError,
             VoiceError,
             RemoteReceiptsError,
+            ExpensesError,
         ) as error:
             return {"type": "result", "rid": rid, "ok": False, "error": error.code}
         except ValueError:
@@ -447,6 +463,18 @@ class Dispatcher:
     def _receipts_read(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
         return self._receipts_or_refuse().read(device, message)
 
+    # -- expenses (ADR-0066) ----------------------------------------------------------------------
+
+    def _expenses_report(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        del device
+        if self._expenses is None:
+            raise RemoteRefusedError("unavailable")
+        wanted = _ExpensesReport.model_validate(
+            {k: v for k, v in message.items() if k in ("period", "offset")}
+        )
+        found = expenses_report(self._expenses, wanted.period, wanted.offset, EXPENSES_LIMIT)
+        return found.model_dump(mode="json")
+
     def snapshot(self) -> dict[str, Any]:
         """The status every paired device sees, sealed per device."""
         stop = self._stops.status()
@@ -487,4 +515,5 @@ class Dispatcher:
         "receipts.get": _receipts_get,
         "receipts.save": _receipts_save,
         "receipts.read": _receipts_read,
+        "expenses.report": _expenses_report,
     }

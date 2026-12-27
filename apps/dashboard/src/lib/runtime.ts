@@ -64,6 +64,9 @@ export type ReceiptChange = Schemas["ReceiptChange"];
 export type ReceiptStatus = Receipt["status"];
 export type ReceiptCategory = NonNullable<Receipt["category"]>;
 export type ReceiptPayment = Receipt["payment"];
+export type Expenses = Schemas["ExpensesResponse"];
+export type ExpenseSettings = Schemas["ExpenseSettings"];
+export type ExpensePeriod = Expenses["period"];
 export type AppsStatus = Schemas["AppsResponse"];
 export type ListedApp = Schemas["AppResponse"];
 export type AppKind = ListedApp["kind"];
@@ -297,6 +300,10 @@ const localApi = {
     request<Receipt>("POST", `/api/receipts/${encodeURIComponent(id)}/read`),
   deleteReceipt: (id: string) =>
     request<void>("POST", `/api/receipts/${encodeURIComponent(id)}/delete`),
+  expenses: (period?: ExpensePeriod, offset = 0) =>
+    request<Expenses>("GET", `/api/expenses?${expensesQuery(period, offset)}`),
+  saveExpenseSettings: (settings: ExpenseSettings) =>
+    request<ExpenseSettings>("POST", "/api/expenses/settings", settings),
   apps: () => request<AppsStatus>("GET", "/api/apps"),
   appShortcuts: () => request<Schemas["ShortcutsResponse"]>("GET", "/api/apps/shortcuts"),
   addAppOptions: (name: string, kind: AppKind, target: string) =>
@@ -521,6 +528,25 @@ const MAIL_MESSAGES: Record<string, string> = {
   not_found: "That message is gone: it was deleted after its keep days, or mail was disconnected.",
 };
 
+/** The query for one period of Expenses (ADR-0066), also used by the CSV download's link. */
+export function expensesQuery(period: ExpensePeriod | undefined, offset: number): string {
+  const query = new URLSearchParams({ offset: String(offset) });
+  if (period) query.set("period", period);
+  return query.toString();
+}
+
+/** Refusals from the Expenses page (ADR-0066). */
+const EXPENSE_MESSAGES: Record<string, string> = {
+  payday_needed: "Set your payday in Expenses settings to see pay periods.",
+  bad_payday: "That payday doesn't exist. Pick a date from the calendar.",
+  bad_pay_days: "Pick two different paydays, the first one before the 28th.",
+  bad_budget: "A budget is an amount above zero.",
+  bad_offset: "That period is too far back or ahead.",
+  pc_only: "Expenses settings change on the PC only.",
+  unavailable: "This PC's Syrion doesn't have Expenses yet. Update it on the PC.",
+  unknown_type: "This PC's Syrion doesn't have Expenses yet. Update it on the PC.",
+};
+
 /** Refusals from the Receipts page (ADR-0065). */
 const RECEIPT_MESSAGES: Record<string, string> = {
   not_a_picture: "That isn't a photo Syrion can read. Use a JPEG, PNG or WebP picture.",
@@ -597,6 +623,7 @@ export function describeError(
     | "website"
     | "mail"
     | "receipts"
+    | "expenses"
     | "apps"
     | "wake"
     | null = null,
@@ -604,7 +631,10 @@ export function describeError(
   if (error instanceof ApiError) {
     // A route this runtime doesn't have yet answers 404 not_found: it is older than the dashboard.
     if (
-      (context === "apps" || context === "wake" || context === "receipts") &&
+      (context === "apps" ||
+        context === "wake" ||
+        context === "receipts" ||
+        context === "expenses") &&
       error.status === 404 &&
       error.code === "not_found"
     )
@@ -619,6 +649,7 @@ export function describeError(
       (context === "website" && WEBSITE_MESSAGES[error.code]) ||
       (context === "mail" && MAIL_MESSAGES[error.code]) ||
       (context === "receipts" && RECEIPT_MESSAGES[error.code]) ||
+      (context === "expenses" && EXPENSE_MESSAGES[error.code]) ||
       (context === "apps" && APPS_MESSAGES[error.code]) ||
       (context === "wake" && WAKE_MESSAGES[error.code]) ||
       MESSAGES[error.code];

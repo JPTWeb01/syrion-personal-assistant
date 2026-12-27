@@ -662,6 +662,12 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   and nothing counts until the owner confirms. A phone uploads through the relay's envelope in
   parts and can correct and confirm, but never gets the picture back and cannot delete. The audit
   log holds ids only. Receipts are kept in backups, which are protected as in section 11a.
+- The Expenses agent (ADR-0066) only reads confirmed receipts and works out totals with plain
+  arithmetic: no model, no tools. Its settings are saved on the PC only (same origin, unknown
+  fields refused) and audited with the period and schedule only, never a payday or a budget. The
+  CSV download is PC only and formula-safe: a cell starting with `=`, `+`, `-`, `@`, a tab or a
+  carriage return gets a leading `'`. A paired phone gets the report through the relay's envelope
+  and cannot change settings.
 - The weekly project review (ADR-0040) is one R0 `projects.review` card approved on the PC. It
   reads only commit subjects from the last 7 days through offline git (no hooks, shell or
   network), never the working folder or a file, and leaves out subjects that look like a key.

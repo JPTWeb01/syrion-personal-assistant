@@ -158,6 +158,14 @@ AGENTS: tuple[AgentSpec, ...] = (
         frozenset(),
         reads=("Uploaded receipts",),
     ),
+    AgentSpec(
+        "expenses",
+        "Expenses",
+        "Adds up your confirmed receipts in Canadian dollars by day, week, pay period or month, "
+        "by category, against a budget if you set one. It only counts; it never changes a receipt",
+        frozenset(),
+        reads=("Confirmed receipts",),
+    ),
 )
 
 
