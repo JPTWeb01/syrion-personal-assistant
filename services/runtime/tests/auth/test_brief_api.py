@@ -165,6 +165,7 @@ def test_the_agent_center_lists_every_agent(api: TestClient, device: SoftAuthent
         "career",
         "chat",
         "developer",
+        "expenses",
         "insights",
         "jobs",
         "learning",

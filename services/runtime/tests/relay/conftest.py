@@ -12,6 +12,7 @@ from syrion_runtime.auth import PasskeyAuth
 from syrion_runtime.auth.service import MultiRPApprovalVerifier
 from syrion_runtime.brief.service import BriefService
 from syrion_runtime.credentials import MemorySecretStore, Secret
+from syrion_runtime.expenses.service import ExpensesService
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
 from syrion_runtime.relay_client.client import RelayClient
 from syrion_runtime.relay_client.devices import DeviceStore
@@ -69,6 +70,7 @@ class World:
     brief: BriefService | None = None
     voice: RemoteVoice | None = None
     receipts: RemoteReceipts | None = None
+    expenses: ExpensesService | None = None
     policy: FakePolicy = field(default_factory=FakePolicy)
     _client: RelayClient | None = None
 
@@ -91,6 +93,7 @@ class World:
                 brief=self.brief,
                 voice=self.voice,
                 receipts=self.receipts,
+                expenses=self.expenses,
             )
             self._client = RelayClient(
                 http=self.http,
