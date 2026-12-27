@@ -19,6 +19,7 @@ from syrion_runtime.relay_client.dispatch import ChatFactory, Dispatcher
 from syrion_runtime.relay_client.http import RelayHttp
 from syrion_runtime.relay_client.jobs import RemoteJobs
 from syrion_runtime.relay_client.pairing import Paired, PairingService
+from syrion_runtime.relay_client.receipts import RemoteReceipts
 from syrion_runtime.relay_client.voice import RemoteVoice
 from syrion_runtime.storage.database import create_db_engine, upgrade_to_head
 from tests.auth.authenticator import SoftAuthenticator
@@ -67,6 +68,7 @@ class World:
     jobs: RemoteJobs | None = None
     brief: BriefService | None = None
     voice: RemoteVoice | None = None
+    receipts: RemoteReceipts | None = None
     policy: FakePolicy = field(default_factory=FakePolicy)
     _client: RelayClient | None = None
 
@@ -88,6 +90,7 @@ class World:
                 jobs=self.jobs,
                 brief=self.brief,
                 voice=self.voice,
+                receipts=self.receipts,
             )
             self._client = RelayClient(
                 http=self.http,

@@ -45,6 +45,17 @@ export const AGENT_GUIDES: Record<string, AgentGuide> = {
     ],
     tip: "Connect the decoy account first with syrion mail connect, then turn the source on: see MAIL_SETUP.md.",
   },
+  receipts: {
+    href: "/receipts/",
+    page: "Receipts",
+    steps: [
+      "Press Upload receipts on the PC, or Take a photo on your phone, and pick the receipt.",
+      "Wait a moment while the PC reads it with a local model: its shop, date, taxes and total fill in.",
+      "Open it, compare it with the picture and fix anything wrong, especially lines flagged in yellow.",
+      "Press Confirm. Only confirmed receipts count toward the month's total.",
+    ],
+    tip: "Reading needs the local picture model: run ollama pull gemma3:4b once on the PC.",
+  },
   jobs: {
     href: "/jobs/",
     page: "Jobs",

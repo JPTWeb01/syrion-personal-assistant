@@ -171,6 +171,7 @@ def test_the_agent_center_lists_every_agent(api: TestClient, device: SoftAuthent
         "mail",
         "notes",
         "productivity",
+        "receipts",
         "research",
     ]
     assert agents["jobs"]["tools"] == ["jobfinder.read", "jobfinder.run"]

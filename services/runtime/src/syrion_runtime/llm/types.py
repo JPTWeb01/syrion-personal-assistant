@@ -9,13 +9,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Role = Literal["system", "user", "assistant", "tool"]
 
 MAX_MESSAGES = 500
 MAX_MESSAGE_CHARS = 200_000
 MAX_TOOLS = 64
+MAX_IMAGES = 4  # pictures in one message, for a local vision model only (ADR-0065)
+MAX_IMAGE_BYTES = 4 * 1024 * 1024
 
 
 class _Frozen(BaseModel):
@@ -32,6 +34,16 @@ class ChatMessage(_Frozen):
     content: str = Field(default="", max_length=MAX_MESSAGE_CHARS)
     tool_calls: tuple[ToolCall, ...] = ()
     tool_name: str | None = Field(default=None, max_length=128)  # for role "tool"
+    # Pictures (JPEG or PNG bytes) for a local model that reads them; the registry refuses them
+    # for any other model, and every cloud model (ADR-0065).
+    images: tuple[bytes, ...] = Field(default=(), max_length=MAX_IMAGES)
+
+    @field_validator("images")
+    @classmethod
+    def _small_images(cls, images: tuple[bytes, ...]) -> tuple[bytes, ...]:
+        if any(not image or len(image) > MAX_IMAGE_BYTES for image in images):
+            raise ValueError(f"each picture must be 1 byte to {MAX_IMAGE_BYTES} bytes")
+        return images
 
 
 class ToolDefinition(_Frozen):

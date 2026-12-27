@@ -3,6 +3,7 @@ prompts and private data never leave the machine through this adapter."""
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import json
 from collections.abc import Iterator
@@ -61,6 +62,8 @@ def _message(message: ChatMessage) -> dict[str, Any]:
         ]
     if message.tool_name is not None:
         out["tool_name"] = message.tool_name
+    if message.images:
+        out["images"] = [base64.b64encode(image).decode("ascii") for image in message.images]
     return out
 
 

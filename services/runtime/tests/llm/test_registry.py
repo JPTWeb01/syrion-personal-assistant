@@ -5,7 +5,12 @@ from __future__ import annotations
 import pytest
 
 from syrion_runtime.llm import ChatMessage, ChatRequest, LLMError, ModelRegistry, ToolDefinition
-from syrion_runtime.llm.registry import DEFAULT_MODEL, INSTRUCT_4B, estimate_tokens
+from syrion_runtime.llm.registry import (
+    DEFAULT_MODEL,
+    INSTRUCT_4B,
+    TOKENS_PER_IMAGE,
+    estimate_tokens,
+)
 
 
 def _request(text: str = "hi", **kwargs: object) -> ChatRequest:
@@ -81,6 +86,37 @@ def test_tools_refused_for_a_model_without_them() -> None:
         ModelRegistry().check(_request(model="gemma3:4b", tools=(TOOL,)))
     assert caught.value.code == "capability_missing"
     assert ModelRegistry().check(_request(model="qwen3:8b", tools=(TOOL,))).name == "qwen3:8b"
+
+
+def _with_picture(model: str) -> ChatRequest:
+    message = ChatMessage(role="user", content="Read this receipt.", images=(b"\xff\xd8jpeg",))
+    return ChatRequest(messages=(message,), model=model)
+
+
+def test_pictures_only_go_to_a_local_model_that_reads_them() -> None:
+    registry = ModelRegistry()
+    assert [m.name for m in registry.all() if m.vision] == ["gemma3:4b"]
+    assert registry.check(_with_picture("gemma3:4b")).name == "gemma3:4b"
+    for name, detail in (
+        ("qwen3:8b", "qwen3:8b can't read pictures"),
+        ("openai/gpt-oss-120b", "pictures are only ever read by a local model"),
+    ):
+        with pytest.raises(LLMError) as caught:
+            registry.check(_with_picture(name))
+        assert (caught.value.code, caught.value.detail) == ("capability_missing", detail)
+    bare = estimate_tokens(_request("Read this receipt."))
+    assert estimate_tokens(_with_picture("gemma3:4b")) == bare + TOKENS_PER_IMAGE
+
+
+def test_a_message_holds_few_small_pictures() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        ChatMessage(role="user", content="x", images=(b"",))
+    with pytest.raises(ValidationError):
+        ChatMessage(role="user", content="x", images=(b"x" * (4 * 1024 * 1024 + 1),))
+    with pytest.raises(ValidationError):
+        ChatMessage(role="user", content="x", images=(b"x",) * 5)
 
 
 def test_think_refused_for_a_model_that_cannot() -> None:

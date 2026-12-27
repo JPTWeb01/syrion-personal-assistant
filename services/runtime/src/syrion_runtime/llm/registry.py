@@ -19,6 +19,7 @@ from syrion_runtime.llm.types import ChatRequest
 # message for the chat template. It errs towards refusing a request that might not fit.
 CHARS_PER_TOKEN = 3
 TOKENS_PER_MESSAGE = 8
+TOKENS_PER_IMAGE = 300  # Gemma 3 turns a picture into 256 tokens
 
 # "no": the model cannot reason first. "optional": it reasons only when asked (think on/off).
 # "always": it reasons before every reply and cannot be told not to (the Thinking-2507 builds);
@@ -51,6 +52,8 @@ class ModelSpec:
     free_requests_per_day: int = 0
     free_tokens_per_day: int | None = None
     limits_checked: str = ""
+    # Reads pictures as well as text (ADR-0065). Only a local model is ever sent one.
+    vision: bool = False
 
     @property
     def default_daily_requests(self) -> int:
@@ -79,7 +82,17 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
     ModelSpec(
         "qwen3:8b", "ollama", "Higher quality, short context", 4096, True, True, "optional", 5.20
     ),
-    ModelSpec("gemma3:4b", "ollama", "Long documents, no tools", 16384, False, True, "no", 2.70),
+    ModelSpec(
+        "gemma3:4b",
+        "ollama",
+        "Long documents and pictures, no tools",
+        16384,
+        False,
+        True,
+        "no",
+        2.70,
+        vision=True,
+    ),
     # Cloud models, free tier only (ADR-0021). Every request to one needs its own approval.
     # Groq's free plan allows 8,000 tokens a minute, so one request can't be larger than that.
     # Its Models page doesn't say which models call tools or give structured output, so both stay
@@ -161,7 +174,12 @@ def estimate_tokens(request: ChatRequest) -> int:
     chars += sum(len(json.dumps(t.model_dump())) for t in request.tools)
     if request.response_schema is not None:
         chars += len(json.dumps(request.response_schema))
-    return chars // CHARS_PER_TOKEN + TOKENS_PER_MESSAGE * len(request.messages)
+    images = sum(len(m.images) for m in request.messages)
+    return (
+        chars // CHARS_PER_TOKEN
+        + TOKENS_PER_MESSAGE * len(request.messages)
+        + TOKENS_PER_IMAGE * images
+    )
 
 
 class ModelRegistry:
@@ -188,6 +206,11 @@ class ModelRegistry:
             raise LLMError("capability_missing", f"{spec.name} cannot call tools")
         if request.response_schema is not None and not spec.structured:
             raise LLMError("capability_missing", f"{spec.name} has no structured output")
+        if any(m.images for m in request.messages):
+            if spec.cloud:
+                raise LLMError("capability_missing", "pictures are only ever read by a local model")
+            if not spec.vision:
+                raise LLMError("capability_missing", f"{spec.name} can't read pictures")
         if request.think and spec.thinking == "no":
             raise LLMError("capability_missing", f"{spec.name} has no thinking mode")
         needed = estimate_tokens(request) + request.max_tokens

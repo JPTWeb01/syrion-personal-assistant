@@ -5,6 +5,7 @@ import { currentMode } from "@/lib/mode";
 import { RelayChatSocket, currentLink } from "@/lib/relay/link";
 import { RelayJobsSocket } from "@/lib/relay/jobs-socket";
 import { remoteApi } from "@/lib/relay/remote-api";
+import { PC_MAX_BYTES, shrink } from "@/lib/receipts";
 
 type Schemas = components["schemas"];
 export type HealthResponse = Schemas["HealthResponse"];
@@ -55,6 +56,14 @@ export type MailItem = Schemas["MailItemResponse"];
 export type MailMessage = Schemas["MailMessageResponse"];
 export type MailVerdict = MailItem["verdict"];
 export type MailCategory = NonNullable<MailItem["category"]>;
+export type ReceiptsList = Schemas["ReceiptsResponse"];
+export type ReceiptItem = Schemas["ReceiptItemResponse"];
+export type Receipt = Schemas["ReceiptResponse"];
+export type AddedReceipt = Schemas["AddedReceiptResponse"];
+export type ReceiptChange = Schemas["ReceiptChange"];
+export type ReceiptStatus = Receipt["status"];
+export type ReceiptCategory = NonNullable<Receipt["category"]>;
+export type ReceiptPayment = Receipt["payment"];
 export type AppsStatus = Schemas["AppsResponse"];
 export type ListedApp = Schemas["AppResponse"];
 export type AppKind = ListedApp["kind"];
@@ -259,6 +268,35 @@ const localApi = {
   mailMessage: (id: string) =>
     request<MailMessage>("GET", `/api/mail/messages/${encodeURIComponent(id)}`),
   checkMail: () => request<MailCheck>("POST", "/api/mail/check"),
+  receipts: (status?: ReceiptStatus) =>
+    request<ReceiptsList>("GET", `/api/receipts${status ? `?status=${status}` : ""}`),
+  receipt: (id: string) => request<Receipt>("GET", `/api/receipts/${encodeURIComponent(id)}`),
+  /** A picture made smaller first (lib/receipts.ts), sent as it is rather than as JSON. */
+  addReceipt: async (picture: Blob): Promise<AddedReceipt> => {
+    const small = await shrink(picture, PC_MAX_BYTES);
+    const response = await fetch(`${RUNTIME_URL}/api/receipts`, {
+      method: "POST",
+      cache: "no-store",
+      credentials: "include",
+      headers: { "content-type": small.type || "image/jpeg" },
+      body: small,
+    });
+    const payload: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const code =
+        payload && typeof payload === "object" && "error" in payload
+          ? String((payload as { error: unknown }).error)
+          : `http_${response.status}`;
+      throw new ApiError(response.status, code);
+    }
+    return payload as AddedReceipt;
+  },
+  saveReceipt: (id: string, change: ReceiptChange) =>
+    request<Receipt>("POST", `/api/receipts/${encodeURIComponent(id)}`, change),
+  readReceiptAgain: (id: string) =>
+    request<Receipt>("POST", `/api/receipts/${encodeURIComponent(id)}/read`),
+  deleteReceipt: (id: string) =>
+    request<void>("POST", `/api/receipts/${encodeURIComponent(id)}/delete`),
   apps: () => request<AppsStatus>("GET", "/api/apps"),
   appShortcuts: () => request<Schemas["ShortcutsResponse"]>("GET", "/api/apps/shortcuts"),
   addAppOptions: (name: string, kind: AppKind, target: string) =>
@@ -483,6 +521,21 @@ const MAIL_MESSAGES: Record<string, string> = {
   not_found: "That message is gone: it was deleted after its keep days, or mail was disconnected.",
 };
 
+/** Refusals from the Receipts page (ADR-0065). */
+const RECEIPT_MESSAGES: Record<string, string> = {
+  not_a_picture: "That isn't a photo Syrion can read. Use a JPEG, PNG or WebP picture.",
+  bad_type: "That isn't a photo Syrion can read. Use a JPEG, PNG or WebP picture.",
+  too_small: "That picture is too small to read. Take the photo closer to the receipt.",
+  too_large: "That picture is too large. Take a smaller photo, or crop it to the receipt.",
+  empty: "That file is empty.",
+  not_found: "That receipt is gone: it was deleted. Reload the list.",
+  bad_date: "That date doesn't exist. Type it as YYYY-MM-DD, like 2026-12-20.",
+  not_received: "The PC didn't get the whole picture. Try again.",
+  pc_only: "Deleting a receipt works on the PC only.",
+  unavailable: "This PC's Syrion doesn't have Receipts yet. Update it on the PC.",
+  unknown_type: "This PC's Syrion doesn't have Receipts yet. Update it on the PC.",
+};
+
 const WEBSITE_MESSAGES: Record<string, string> = {
   bad_url: "That isn't a web address. Type something like example.com.",
   not_https: "Only https:// addresses are checked.",
@@ -543,6 +596,7 @@ export function describeError(
     | "brief"
     | "website"
     | "mail"
+    | "receipts"
     | "apps"
     | "wake"
     | null = null,
@@ -550,7 +604,7 @@ export function describeError(
   if (error instanceof ApiError) {
     // A route this runtime doesn't have yet answers 404 not_found: it is older than the dashboard.
     if (
-      (context === "apps" || context === "wake") &&
+      (context === "apps" || context === "wake" || context === "receipts") &&
       error.status === 404 &&
       error.code === "not_found"
     )
@@ -564,6 +618,7 @@ export function describeError(
       (context === "brief" && BRIEF_MESSAGES[error.code]) ||
       (context === "website" && WEBSITE_MESSAGES[error.code]) ||
       (context === "mail" && MAIL_MESSAGES[error.code]) ||
+      (context === "receipts" && RECEIPT_MESSAGES[error.code]) ||
       (context === "apps" && APPS_MESSAGES[error.code]) ||
       (context === "wake" && WAKE_MESSAGES[error.code]) ||
       MESSAGES[error.code];

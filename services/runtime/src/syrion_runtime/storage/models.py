@@ -609,3 +609,75 @@ class MailSender(Base):
     address: Mapped[str] = mapped_column(String(320), primary_key=True)
     first_seen: Mapped[int] = mapped_column(Integer)
     last_seen: Mapped[int] = mapped_column(Integer)
+
+
+RECEIPT_STATUSES = ("waiting", "read", "failed", "confirmed")
+RECEIPT_SOURCES = ("pc", "phone")
+RECEIPT_PAYMENTS = ("", "cash", "debit", "credit", "other")
+RECEIPT_CATEGORIES = (
+    "groceries",
+    "dining",
+    "fuel",
+    "transport",
+    "shopping",
+    "household",
+    "health",
+    "bills",
+    "entertainment",
+    "travel",
+    "other",
+)
+
+
+class Receipt(Base):
+    """One receipt the owner uploaded (ADR-0065): the cleaned picture and what was read from it.
+
+    The picture is stored as a plain JPEG saved again by the runtime, without its location or any
+    other hidden data. Amounts are whole cents, in the receipt's currency (CAD unless it says
+    otherwise). Receipts have no other copy, so backups keep them.
+    """
+
+    __tablename__ = "receipts"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('waiting', 'read', 'failed', 'confirmed')", name="ck_receipts_status"
+        ),
+        CheckConstraint("source IN ('pc', 'phone')", name="ck_receipts_source"),
+        CheckConstraint(
+            "payment IN ('', 'cash', 'debit', 'credit', 'other')", name="ck_receipts_payment"
+        ),
+        CheckConstraint(
+            "category IS NULL OR category IN ('groceries', 'dining', 'fuel', 'transport', "
+            "'shopping', 'household', 'health', 'bills', 'entertainment', 'travel', 'other')",
+            name="ck_receipts_category",
+        ),
+        Index("ix_receipts_added", "added_at"),
+        Index("ix_receipts_date", "date"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    added_at: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(8))
+    image: Mapped[bytes] = mapped_column(LargeBinary)  # JPEG, at most 1600 pixels a side
+    image_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(12))
+    merchant: Mapped[str] = mapped_column(String(120), server_default="")
+    date: Mapped[str | None] = mapped_column(String(10))  # YYYY-MM-DD
+    currency: Mapped[str] = mapped_column(String(3), server_default="CAD")
+    subtotal: Mapped[int | None] = mapped_column(Integer)  # cents
+    gst: Mapped[int | None] = mapped_column(Integer)
+    pst: Mapped[int | None] = mapped_column(Integer)  # PST, QST or RST
+    hst: Mapped[int | None] = mapped_column(Integer)
+    tip: Mapped[int | None] = mapped_column(Integer)
+    total: Mapped[int | None] = mapped_column(Integer)
+    payment: Mapped[str] = mapped_column(String(8), server_default="")
+    category: Mapped[str | None] = mapped_column(String(16))
+    items: Mapped[str] = mapped_column(Text, server_default="[]")  # JSON: [{"name", "amount"}]
+    note: Mapped[str] = mapped_column(String(500), server_default="")
+    warnings: Mapped[str] = mapped_column(Text, server_default="[]")  # JSON: plain sentences
+    read_by: Mapped[str | None] = mapped_column(String(64))  # the local model's name
+    tries: Mapped[int] = mapped_column(Integer, server_default="0")
+    confirmed_at: Mapped[int | None] = mapped_column(Integer)

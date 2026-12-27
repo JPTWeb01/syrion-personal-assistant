@@ -2,7 +2,7 @@
  * The dashboard's `api` on the relay's origin (ADR-0026). Signing in is the relay's; approvals,
  * the emergency stop, Job Finder's status (ADR-0031), the morning brief (ADR-0036) and voice
  * (ADR-0059) are sealed
- * requests to the PC, answered through the outbox. Everything else
+ * requests to the PC, answered through the outbox, and so are receipts (ADR-0065), sent in parts. Everything else
  * (audit, passkeys, usage, history, pairing) stays on the PC's own dashboard and is refused here
  * with `pc_only`, rather than half-working.
  */
@@ -10,7 +10,9 @@ import { ApiError } from "@/lib/errors";
 import { relay } from "@/lib/relay/client";
 import { currentLink, startLink, stopLink, type RelayLink } from "@/lib/relay/link";
 import { loadPhone } from "@/lib/relay/store";
+import { PHONE_MAX_BYTES, sendInParts, shrink } from "@/lib/receipts";
 import type {
+  AddedReceipt,
   Approval,
   ApprovalItem,
   ApproveResponse,
@@ -19,6 +21,9 @@ import type {
   CeremonyResponse,
   EngageResponse,
   JobsStatus,
+  Receipt,
+  ReceiptChange,
+  ReceiptsList,
   ResumeOptions,
   SessionResponse,
   StopStatus,
@@ -110,6 +115,16 @@ export const remoteApi = {
 
   /** The PC's speech models, for this phone's microphone and speaker (ADR-0059). */
   voiceStatus: async (): Promise<VoiceStatus> => await link().request<VoiceStatus>("voice.status"),
+
+  /** The PC's Receipts agent (ADR-0065): no picture view and no delete on the phone. */
+  receipts: (): Promise<ReceiptsList> => link().request<ReceiptsList>("receipts.list"),
+  receipt: (id: string): Promise<Receipt> => link().request<Receipt>("receipts.get", { id }),
+  addReceipt: async (picture: Blob): Promise<AddedReceipt> =>
+    sendInParts<AddedReceipt>(await shrink(picture, PHONE_MAX_BYTES)),
+  saveReceipt: (id: string, change: ReceiptChange): Promise<Receipt> =>
+    link().request<Receipt>("receipts.save", { id, ...change }),
+  readReceiptAgain: (id: string): Promise<Receipt> =>
+    link().request<Receipt>("receipts.read", { id }),
 
   resumeOptions: (): Promise<ResumeOptions> => link().request<ResumeOptions>("stop.resume.options"),
   resume: async (stop_id: string, credential: unknown): Promise<void> => {

@@ -22,6 +22,9 @@ Each request carries an ``rid`` the answer repeats:
   voice.status / voice.hear / voice.speak / voice.part
                                             the device's microphone and speaker with the PC's
                                             speech models (ADR-0059, relay_client/voice.py)
+  receipts.list / receipts.add / receipts.get / receipts.save / receipts.read
+                                            the Receipts agent: a picture in parts, then checking
+                                            and confirming (ADR-0065, relay_client/receipts.py)
 
 and ``chat {frame}`` drives a chat exactly like the dashboard's WebSocket: the same frames, the same
 checks, the same cloud cards. Its server frames go back as ``chat {frames}``, with deltas merged.
@@ -64,6 +67,7 @@ from syrion_runtime.gateway.errors import GatewayError
 from syrion_runtime.relay_client.brief import RemoteBrief
 from syrion_runtime.relay_client.devices import DeviceStore
 from syrion_runtime.relay_client.jobs import RemoteJobs, RemoteJobsError
+from syrion_runtime.relay_client.receipts import RemoteReceipts, RemoteReceiptsError
 from syrion_runtime.relay_client.voice import RemoteVoice, RemoteVoiceError
 from syrion_runtime.voice import VoiceError
 
@@ -190,6 +194,7 @@ class Dispatcher:
         jobs: RemoteJobs | None = None,
         brief: BriefService | None = None,
         voice: RemoteVoice | None = None,
+        receipts: RemoteReceipts | None = None,
     ) -> None:
         self._gateway = gateway
         self._stops = stops
@@ -201,6 +206,7 @@ class Dispatcher:
         self._jobs = jobs
         self._brief = RemoteBrief(brief) if brief is not None else None
         self._voice = voice
+        self._receipts = receipts
         self._chats: dict[str, tuple[RelaySocket, asyncio.Task[None]]] = {}
 
     # -- chat ------------------------------------------------------------------------------------
@@ -273,6 +279,7 @@ class Dispatcher:
             RemoteJobsError,
             RemoteVoiceError,
             VoiceError,
+            RemoteReceiptsError,
         ) as error:
             return {"type": "result", "rid": rid, "ok": False, "error": error.code}
         except ValueError:
@@ -418,6 +425,28 @@ class Dispatcher:
     def _voice_part(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
         return self._voice_or_refuse().part(device, message)
 
+    # -- receipts (ADR-0065) ----------------------------------------------------------------------
+
+    def _receipts_or_refuse(self) -> RemoteReceipts:
+        if self._receipts is None:
+            raise RemoteRefusedError("unavailable")
+        return self._receipts
+
+    def _receipts_list(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._receipts_or_refuse().list(device, message)
+
+    def _receipts_add(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._receipts_or_refuse().add(device, message)
+
+    def _receipts_get(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._receipts_or_refuse().get(device, message)
+
+    def _receipts_save(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._receipts_or_refuse().save(device, message)
+
+    def _receipts_read(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._receipts_or_refuse().read(device, message)
+
     def snapshot(self) -> dict[str, Any]:
         """The status every paired device sees, sealed per device."""
         stop = self._stops.status()
@@ -453,4 +482,9 @@ class Dispatcher:
         "voice.hear": _voice_hear,
         "voice.speak": _voice_speak,
         "voice.part": _voice_part,
+        "receipts.list": _receipts_list,
+        "receipts.add": _receipts_add,
+        "receipts.get": _receipts_get,
+        "receipts.save": _receipts_save,
+        "receipts.read": _receipts_read,
     }

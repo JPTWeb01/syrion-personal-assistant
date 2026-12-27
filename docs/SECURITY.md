@@ -654,6 +654,14 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   Suspicious mail is never indexed for Chat search, mail is never searched from the phone, the
   phone's brief gets counts only, the relay forwards no `/api/mail` route, and backups hold no
   mail.
+- The Receipts agent (ADR-0065) treats every uploaded picture as untrusted: only JPEG, PNG and
+  WebP are opened, a picture over 40 megapixels is refused before decoding, and every picture is
+  re-encoded as a plain JPEG at most 1600 px a side, so no EXIF (location, time, camera) is kept.
+  Only a local vision model (`gemma3:4b`) reads it, fenced as data, with no tools, its JSON answer
+  parsed strictly; the registry refuses pictures for cloud models. Rules flag what doesn't add up
+  and nothing counts until the owner confirms. A phone uploads through the relay's envelope in
+  parts and can correct and confirm, but never gets the picture back and cannot delete. The audit
+  log holds ids only. Receipts are kept in backups, which are protected as in section 11a.
 - The weekly project review (ADR-0040) is one R0 `projects.review` card approved on the PC. It
   reads only commit subjects from the last 7 days through offline git (no hooks, shell or
   network), never the working folder or a file, and leaves out subjects that look like a key.

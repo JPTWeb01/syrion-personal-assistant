@@ -30,6 +30,7 @@ from syrion_runtime.api import jobs as jobs_api
 from syrion_runtime.api import learning as learning_api
 from syrion_runtime.api import mail as mail_api
 from syrion_runtime.api import notes as notes_api
+from syrion_runtime.api import receipts as receipts_api
 from syrion_runtime.api import relay as relay_api
 from syrion_runtime.api import research as research_api
 from syrion_runtime.api import search as search_api
@@ -63,6 +64,7 @@ from syrion_runtime.mail.store import MailStore
 from syrion_runtime.mail.summarise import RuntimeModels
 from syrion_runtime.notes_agent import NotesAgent
 from syrion_runtime.productivity_agent import ProductivityAgent
+from syrion_runtime.receipts.service import ReceiptsService
 from syrion_runtime.relay_client import config as relay_config
 from syrion_runtime.relay_client.client import RelayClient
 from syrion_runtime.relay_client.devices import DeviceStore
@@ -72,6 +74,7 @@ from syrion_runtime.relay_client.integrity import Fetcher, IntegrityMonitor
 from syrion_runtime.relay_client.jobs import RemoteJobs
 from syrion_runtime.relay_client.pairing import PairingService
 from syrion_runtime.relay_client.policy import RelayPolicy
+from syrion_runtime.relay_client.receipts import RemoteReceipts
 from syrion_runtime.relay_client.voice import RemoteVoice
 from syrion_runtime.research_agent import ResearchAgent
 from syrion_runtime.search.indexer import VaultReader
@@ -291,6 +294,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             on_new=search.indexer.request,
         )
         app.state.mail = mail
+        # Receipts uploaded on the PC or a paired phone, read by a local vision model only and
+        # confirmed by the owner (ADR-0065).
+        receipts = ReceiptsService(
+            engine, stopped=stopped, models=RuntimeModels(app.state.local_ai)
+        )
+        app.state.receipts = receipts
         app.state.insights_agent = InsightsAgent(
             app.state.gateway,
             engine,
@@ -350,6 +359,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         mail_task: asyncio.Task[None] | None = (
             asyncio.create_task(mail.run()) if settings.mail_timer else None
         )
+        receipts_task: asyncio.Task[None] | None = (
+            asyncio.create_task(receipts.run()) if settings.receipts_reader else None
+        )
         http: RelayHttp | None = None
         fetcher: Fetcher | None = None
         if relay is not None and remote is not None:
@@ -382,7 +394,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            for task in (relay_task, site_task, websites_task, backup_task, mail_task):
+            for task in (
+                relay_task,
+                site_task,
+                websites_task,
+                backup_task,
+                mail_task,
+                receipts_task,
+            ):
                 if task is not None:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
@@ -448,6 +467,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     agents_api.install(app)
     websites_api.install(app)
     mail_api.install(app)
+    receipts_api.install(app)
     developer_api.install(app)
     tasks_api.install(app)
     research_api.install(app)
@@ -509,6 +529,7 @@ def _relay_client(
         jobs=RemoteJobs(state.jobs_agent, state.jobfinder, state.sources),
         brief=state.brief,
         voice=RemoteVoice(state.voice),
+        receipts=RemoteReceipts(state.receipts),
     )
 
     client = RelayClient(
