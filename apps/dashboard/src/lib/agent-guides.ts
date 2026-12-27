@@ -34,6 +34,17 @@ export const AGENT_GUIDES: Record<string, AgentGuide> = {
     ],
     tip: "Every read or change shows a card first: Approve with passkey, or Discard. The weekly review saves to 04_Reviews.",
   },
+  mail: {
+    href: "/mail/",
+    page: "Mail",
+    steps: [
+      "Press Check now, or wait: Syrion checks the decoy Gmail every 15 minutes.",
+      "Suspicious mail is listed first. Read why, and don't open its links or attachments.",
+      "Under Your mail, pick what to Show or a Category, or type in Search mail and press Search.",
+      "Press a message to open it: its sender checks, a summary and its links as plain text.",
+    ],
+    tip: "Connect the decoy account first with syrion mail connect, then turn the source on: see MAIL_SETUP.md.",
+  },
   jobs: {
     href: "/jobs/",
     page: "Jobs",
