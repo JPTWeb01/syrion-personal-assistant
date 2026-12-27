@@ -35,6 +35,9 @@ dependencies = [
     # Search scores every passage with one matrix product (Phase 10). It came in through the voice
     # packages already; named here because the runtime now uses it directly.
     "numpy>=2.5",
+    # Receipts (ADR-0065): every uploaded picture is opened, turned upright and saved again as a
+    # plain JPEG, so its location and other hidden data never reach the database or the model.
+    "pillow>=13",
 ]
 
 [dependency-groups]

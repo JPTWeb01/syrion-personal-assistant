@@ -149,6 +149,15 @@ AGENTS: tuple[AgentSpec, ...] = (
         frozenset(),
         reads=("Mail source",),
     ),
+    AgentSpec(
+        "receipts",
+        "Receipts",
+        "Reads the receipts you upload on the PC or your phone with a local vision model only, "
+        "fills in the shop, date, taxes and total in Canadian dollars, and flags anything that "
+        "doesn't add up. Nothing counts until you check and confirm it",
+        frozenset(),
+        reads=("Uploaded receipts",),
+    ),
 )
 
 
