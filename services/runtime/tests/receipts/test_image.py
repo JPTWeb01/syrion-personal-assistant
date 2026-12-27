@@ -86,6 +86,17 @@ def test_gifs_and_tiny_pictures_are_refused() -> None:
     assert tiny.value.code == "too_small"
 
 
+def test_a_signed_32_bit_tiff_is_never_opened() -> None:
+    """Pillow's ImageMath flaw (GHSA-rr9w-vmjp-9cg9) needs a mode-I image from a TIFF; CI's audit
+    skips that advisory because a TIFF is refused before it is decoded and ImageMath is never used.
+    """
+    buffer = io.BytesIO()
+    Image.new("I", (900, 900), -(2**31)).save(buffer, format="TIFF")
+    with pytest.raises(PictureError) as tiff:
+        clean(buffer.getvalue())
+    assert tiff.value.code == "not_a_picture"
+
+
 def test_a_cut_off_picture_is_refused() -> None:
     with pytest.raises(PictureError) as cut:
         clean(photo()[:400])
