@@ -971,6 +971,27 @@ export function Chat() {
     const text = spoken ?? draft;
     const content = text.trim();
     if (!content || replying) return;
+    // "/calendar dentist Friday 3pm" is a Calendar suggestion (ADR-0067), never sent to a model.
+    const forCalendar =
+      spoken === undefined ? /^\/calendar(?:\s+([\s\S]*))?$/i.exec(content) : null;
+    if (forCalendar) {
+      const what = (forCalendar[1] ?? "").trim();
+      if (!what) {
+        setNotice("Type what to add after /calendar, like: /calendar dentist Friday 3pm");
+        return;
+      }
+      try {
+        const event = await api.suggestEvent(what, "chat");
+        setDraft("");
+        draftByVoice.current = false;
+        setNotice(
+          `Suggested "${event.title}" for ${event.when}. Check it on the Calendar page, then press Add.`,
+        );
+      } catch (caught) {
+        setNotice(describeError(caught, "calendar"));
+      }
+      return;
+    }
     const target = models?.find((m) => m.name === to);
     // A spoken message that can't be sent is added to the box, so it isn't lost.
     const keepSpoken = () => {

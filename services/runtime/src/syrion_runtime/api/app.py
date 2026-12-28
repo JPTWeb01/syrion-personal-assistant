@@ -22,6 +22,7 @@ from syrion_runtime.api import apps as apps_api
 from syrion_runtime.api import auth as auth_api
 from syrion_runtime.api import backup as backup_api
 from syrion_runtime.api import brief as brief_api
+from syrion_runtime.api import calendar as calendar_api
 from syrion_runtime.api import career as career_api
 from syrion_runtime.api import chat as chat_api
 from syrion_runtime.api import developer as developer_api
@@ -51,6 +52,8 @@ from syrion_runtime.auth.service import system_clock
 from syrion_runtime.brief.permission import BriefPermission
 from syrion_runtime.brief.sections import readers as brief_readers
 from syrion_runtime.brief.service import BriefService
+from syrion_runtime.calendar_agent.service import CalendarService
+from syrion_runtime.calendar_agent.tools import calendar_tools, connector
 from syrion_runtime.career_agent import CareerAgent
 from syrion_runtime.chat import ChatStore
 from syrion_runtime.chat.cloud import CloudChat
@@ -68,6 +71,7 @@ from syrion_runtime.notes_agent import NotesAgent
 from syrion_runtime.productivity_agent import ProductivityAgent
 from syrion_runtime.receipts.service import ReceiptsService
 from syrion_runtime.relay_client import config as relay_config
+from syrion_runtime.relay_client.calendar import RemoteCalendar
 from syrion_runtime.relay_client.client import RelayClient
 from syrion_runtime.relay_client.devices import DeviceStore
 from syrion_runtime.relay_client.dispatch import Dispatcher, RelaySocket
@@ -199,6 +203,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     *study_tools(jobfinder, sources),
                     *prep_tools(jobfinder, sources, vault_reader),
                     *stack_prep_tools(jobfinder, sources, vault_reader),
+                    *calendar_tools(engine, secrets),
                 ]
             ),
             verifier=verifier,
@@ -304,6 +309,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.receipts = receipts
         # What was spent in a day, week, pay period or month, from confirmed receipts (ADR-0066).
         app.state.expenses = ExpensesService(engine)
+        # Events on the Syrion calendar in the decoy Google account, each one only after the
+        # owner approves its card; suggestions read by a local model only (ADR-0067).
+        calendar = CalendarService(
+            engine,
+            secrets,
+            app.state.gateway,
+            connector(engine, secrets),
+            stopped=stopped,
+            models=RuntimeModels(app.state.local_ai),
+        )
+        app.state.calendar = calendar
         app.state.insights_agent = InsightsAgent(
             app.state.gateway,
             engine,
@@ -366,6 +382,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         receipts_task: asyncio.Task[None] | None = (
             asyncio.create_task(receipts.run()) if settings.receipts_reader else None
         )
+        calendar_task: asyncio.Task[None] | None = (
+            asyncio.create_task(calendar.run()) if settings.calendar_timer else None
+        )
         http: RelayHttp | None = None
         fetcher: Fetcher | None = None
         if relay is not None and remote is not None:
@@ -405,6 +424,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 backup_task,
                 mail_task,
                 receipts_task,
+                calendar_task,
             ):
                 if task is not None:
                     task.cancel()
@@ -473,6 +493,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     mail_api.install(app)
     receipts_api.install(app)
     expenses_api.install(app)
+    calendar_api.install(app)
     developer_api.install(app)
     tasks_api.install(app)
     research_api.install(app)
@@ -536,6 +557,7 @@ def _relay_client(
         voice=RemoteVoice(state.voice),
         receipts=RemoteReceipts(state.receipts),
         expenses=state.expenses,
+        calendar=RemoteCalendar(state.calendar),
     )
 
     client = RelayClient(

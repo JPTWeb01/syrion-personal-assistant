@@ -33,6 +33,8 @@ from tests.gateway.support import FakeClock, FakeVerifier, evidence_for, make_pr
 
 # Every tool the runtime registers (tests/auth/test_approvals_api.py checks the real list).
 RUNTIME_TOOLS = (
+    "calendar.add_event",
+    "calendar.remove_event",
     "career.read_applications",
     "career.read_gaps",
     "career.read_prep",

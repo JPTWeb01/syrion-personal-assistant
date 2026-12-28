@@ -133,6 +133,8 @@ def test_secrets_have_sane_sizes(size: int) -> None:
         "mail",
         "mail-google2",
         "mail-gmail",
+        "calendar",
+        "calendar-google2",
     ],
 )
 def test_only_relay_and_mail_secret_names_are_allowed(name: str) -> None:
@@ -147,6 +149,8 @@ def test_the_mail_sign_in_has_a_secret_name_of_its_own() -> None:
     store = credentials.MemorySecretStore()
     store.set("mail-google", credentials.Secret(b"m" * 600))
     assert store.get("mail-google") == credentials.Secret(b"m" * 600)
+    store.set("calendar-google", credentials.Secret(b"c" * 600))
+    assert store.get("calendar-google") == credentials.Secret(b"c" * 600)
 
 
 def test_memory_secret_store_round_trip() -> None:

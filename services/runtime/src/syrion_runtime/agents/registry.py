@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from syrion_runtime.calendar_agent.tools import ADD_TOOL as CALENDAR_ADD
+from syrion_runtime.calendar_agent.tools import REMOVE_TOOL as CALENDAR_REMOVE
 from syrion_runtime.tools.career import TOOL as CAREER_READ
 from syrion_runtime.tools.cloud import TOOL as CLOUD_CHAT
 from syrion_runtime.tools.interview_prep import STACK_TOOL as CAREER_STACK_PREP
@@ -165,6 +167,15 @@ AGENTS: tuple[AgentSpec, ...] = (
         "by category, against a budget if you set one. It only counts; it never changes a receipt",
         frozenset(),
         reads=("Confirmed receipts",),
+    ),
+    AgentSpec(
+        "calendar",
+        "Calendar",
+        "Suggests events from what you type on the Calendar page or in Chat, warns of clashes, "
+        "and adds each one to the Syrion calendar in your decoy Google account only after you "
+        "approve its card",
+        frozenset({CALENDAR_ADD, CALENDAR_REMOVE}),
+        reads=("Free/busy times of the calendars the decoy can see",),
     ),
 )
 

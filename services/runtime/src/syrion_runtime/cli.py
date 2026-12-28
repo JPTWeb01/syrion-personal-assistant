@@ -34,6 +34,9 @@ are paired from the dashboard, and revoked here or there.
 keeps its sign-in in Credential Manager (ADR-0064); ``disconnect`` ends it at Google and deletes
 every message Syrion kept.
 
+``syrion calendar connect|disconnect|status`` connects the decoy account's Syrion calendar with
+two narrow permissions (ADR-0067); events reach it only after the owner approves each one.
+
 ``syrion voice setup`` downloads the speech-to-text model and the Piper voice once, pinned by
 revision and SHA-256 (ADR-0051); ``syrion voice status`` shows whether they are there.
 
@@ -84,6 +87,7 @@ from sqlalchemy import Engine, create_engine, inspect
 from syrion_runtime import config_file, credentials, doctor, updater, wizard
 from syrion_runtime.audit.chain import append_event, verify_chain
 from syrion_runtime.auth import AuthError, PasskeyAuth
+from syrion_runtime.calendar_agent import cli as calendar_cli
 from syrion_runtime.credentials import PROVIDERS, ApiKey, KeyStoreError, Secret
 from syrion_runtime.desktop import background, startup
 from syrion_runtime.desktop.controller import HOTKEY_LABEL, TrayController
@@ -755,6 +759,18 @@ def mail_command(args: argparse.Namespace) -> int:
         if args.mail_command == "keep":
             return mail_cli.keep(engine, args.days)
         return mail_cli.status(engine, credentials.default_secret_store())
+
+
+def calendar_command(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    with _engine(settings) as engine:
+        if args.calendar_command == "connect":
+            return calendar_cli.connect(
+                engine, credentials.default_secret_store(), args.client_file
+            )
+        if args.calendar_command == "disconnect":
+            return calendar_cli.disconnect(engine, credentials.default_secret_store())
+        return calendar_cli.status(engine, credentials.default_secret_store())
 
 
 def search_rebuild(settings: Settings) -> int:
@@ -1915,6 +1931,21 @@ def build_parser() -> argparse.ArgumentParser:
     mail_commands.add_parser("status", help="show the account, the last check and the counts")
     mail_keep = mail_commands.add_parser("keep", help="how many days messages are kept (7-365)")
     mail_keep.add_argument("days", type=int)
+    calendar = commands.add_parser(
+        "calendar", help="the Syrion calendar in the decoy Google account (ADR-0067)"
+    )
+    calendar_commands = calendar.add_subparsers(dest="calendar_command")
+    calendar_connect = calendar_commands.add_parser(
+        "connect", help="sign in to the decoy account and make the Syrion calendar there"
+    )
+    calendar_connect.add_argument(
+        "client_file",
+        type=Path,
+        nargs="?",
+        help="the Desktop app client JSON; Mail's client is reused when left out",
+    )
+    calendar_commands.add_parser("disconnect", help="end the calendar sign-in at Google")
+    calendar_commands.add_parser("status", help="show the account and the events")
     voice = commands.add_parser("voice", help="push-to-talk and spoken replies on this PC")
     voice_commands = voice.add_subparsers(dest="voice_command")
     voice_setup_command = voice_commands.add_parser(
@@ -2133,6 +2164,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return search_switch(settings, args.name, on=args.search_command == "on")
     if args.command == "mail":
         return mail_command(args)
+    if args.command == "calendar":
+        return calendar_command(args)
     if args.command == "voice":
         settings = get_settings()
         if args.voice_command == "setup":

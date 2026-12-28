@@ -67,6 +67,9 @@ export type ReceiptPayment = Receipt["payment"];
 export type Expenses = Schemas["ExpensesResponse"];
 export type ExpenseSettings = Schemas["ExpenseSettings"];
 export type ExpensePeriod = Expenses["period"];
+export type CalendarOverview = Schemas["CalendarResponse"];
+export type CalendarEvent = Schemas["CalendarEventResponse"];
+export type CalendarFields = Schemas["EventFields"];
 export type AppsStatus = Schemas["AppsResponse"];
 export type ListedApp = Schemas["AppResponse"];
 export type AppKind = ListedApp["kind"];
@@ -304,6 +307,23 @@ const localApi = {
     request<Expenses>("GET", `/api/expenses?${expensesQuery(period, offset)}`),
   saveExpenseSettings: (settings: ExpenseSettings) =>
     request<ExpenseSettings>("POST", "/api/expenses/settings", settings),
+  calendar: () => request<CalendarOverview>("GET", "/api/calendar"),
+  suggestEvent: (text: string, source: "pc" | "chat" = "pc") =>
+    request<CalendarEvent>("POST", "/api/calendar/suggest", { text, source }),
+  createEvent: (fields: CalendarFields) =>
+    request<CalendarEvent>("POST", "/api/calendar/events", fields),
+  saveEvent: (id: string, fields: CalendarFields) =>
+    request<CalendarEvent>("POST", `/api/calendar/${encodeURIComponent(id)}`, fields),
+  proposeEvent: (id: string) =>
+    request<CalendarEvent>("POST", `/api/calendar/${encodeURIComponent(id)}/propose`),
+  removeEvent: (id: string) =>
+    request<CalendarEvent>("POST", `/api/calendar/${encodeURIComponent(id)}/remove`),
+  withdrawEvent: (id: string) =>
+    request<CalendarEvent>("POST", `/api/calendar/${encodeURIComponent(id)}/withdraw`),
+  discardEvent: (id: string) =>
+    request<void>("POST", `/api/calendar/${encodeURIComponent(id)}/discard`),
+  saveBusyCalendars: (calendars: string[]) =>
+    request<{ busy: string[] }>("POST", "/api/calendar/busy", { calendars }),
   apps: () => request<AppsStatus>("GET", "/api/apps"),
   appShortcuts: () => request<Schemas["ShortcutsResponse"]>("GET", "/api/apps/shortcuts"),
   addAppOptions: (name: string, kind: AppKind, target: string) =>
@@ -547,6 +567,28 @@ const EXPENSE_MESSAGES: Record<string, string> = {
   unknown_type: "This PC's Syrion doesn't have Expenses yet. Update it on the PC.",
 };
 
+/** Refusals from the Calendar page (ADR-0067). */
+const CALENDAR_MESSAGES: Record<string, string> = {
+  not_connected: "Google Calendar isn't connected. On the PC, run: syrion calendar connect",
+  no_title: "Give the event a title.",
+  too_long: "That is too long. Shorten the title, place or notes.",
+  bad_date: "That date doesn't exist, or the event ends before it starts.",
+  bad_time: "Give both times, with the end after the start.",
+  bad_reminder: "Pick one of the reminder choices.",
+  bad_calendar: "Type each calendar as an email address, like me@gmail.com.",
+  no_text: "Type what to put on the calendar.",
+  not_found: "That event is gone. Reload the page.",
+  not_suggested: "That event is no longer a suggestion. Reload the page.",
+  not_editable: "Only a suggestion can be changed.",
+  not_discardable: "Only a suggestion can be thrown away.",
+  not_added: "That event isn't on Google Calendar.",
+  not_waiting: "That event isn't waiting for approval any more.",
+  stopped: "The emergency stop is on. Resume first.",
+  pc_only: "The calendars checked for clashes change on the PC only.",
+  unavailable: "This PC's Syrion doesn't have Calendar yet. Update it on the PC.",
+  unknown_type: "This PC's Syrion doesn't have Calendar yet. Update it on the PC.",
+};
+
 /** Refusals from the Receipts page (ADR-0065). */
 const RECEIPT_MESSAGES: Record<string, string> = {
   not_a_picture: "That isn't a photo Syrion can read. Use a JPEG, PNG or WebP picture.",
@@ -624,6 +666,7 @@ export function describeError(
     | "mail"
     | "receipts"
     | "expenses"
+    | "calendar"
     | "apps"
     | "wake"
     | null = null,
@@ -634,7 +677,8 @@ export function describeError(
       (context === "apps" ||
         context === "wake" ||
         context === "receipts" ||
-        context === "expenses") &&
+        context === "expenses" ||
+        context === "calendar") &&
       error.status === 404 &&
       error.code === "not_found"
     )
@@ -650,6 +694,7 @@ export function describeError(
       (context === "mail" && MAIL_MESSAGES[error.code]) ||
       (context === "receipts" && RECEIPT_MESSAGES[error.code]) ||
       (context === "expenses" && EXPENSE_MESSAGES[error.code]) ||
+      (context === "calendar" && CALENDAR_MESSAGES[error.code]) ||
       (context === "apps" && APPS_MESSAGES[error.code]) ||
       (context === "wake" && WAKE_MESSAGES[error.code]) ||
       MESSAGES[error.code];

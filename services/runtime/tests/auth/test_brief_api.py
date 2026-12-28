@@ -162,6 +162,7 @@ def test_the_agent_center_lists_every_agent(api: TestClient, device: SoftAuthent
     agents = {a["id"]: a for a in response.json()["agents"]}
     assert sorted(agents) == [
         "brief",
+        "calendar",
         "career",
         "chat",
         "developer",

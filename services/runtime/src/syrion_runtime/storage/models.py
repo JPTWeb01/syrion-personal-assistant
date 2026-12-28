@@ -681,3 +681,49 @@ class Receipt(Base):
     read_by: Mapped[str | None] = mapped_column(String(64))  # the local model's name
     tries: Mapped[int] = mapped_column(Integer, server_default="0")
     confirmed_at: Mapped[int | None] = mapped_column(Integer)
+
+
+CALENDAR_STATUSES = ("suggested", "waiting", "added", "removing", "removed", "discarded")
+CALENDAR_SOURCES = ("pc", "phone", "chat", "mail", "receipt")
+
+
+class CalendarEvent(Base):
+    """One calendar event Syrion suggested or the owner typed in (ADR-0067).
+
+    It goes on the Syrion calendar in the decoy Google account only after the owner approves its
+    card, and comes off the same way. Times are the PC's wall clock: ``start_time`` is HH:MM, or
+    NULL for an all-day event. The Google event's id is this row's id.
+    """
+
+    __tablename__ = "calendar_events"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('suggested', 'waiting', 'added', 'removing', 'removed', 'discarded')",
+            name="ck_calendar_events_status",
+        ),
+        CheckConstraint(
+            "source IN ('pc', 'phone', 'chat', 'mail', 'receipt')",
+            name="ck_calendar_events_source",
+        ),
+        Index("ix_calendar_events_start", "start_date"),
+        Index("ix_calendar_events_status", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    created_at: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(8))
+    status: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str] = mapped_column(String(200))
+    start_date: Mapped[str] = mapped_column(String(10))  # YYYY-MM-DD
+    start_time: Mapped[str | None] = mapped_column(String(5))  # HH:MM; NULL is all day
+    end_date: Mapped[str] = mapped_column(String(10))
+    end_time: Mapped[str | None] = mapped_column(String(5))
+    location: Mapped[str] = mapped_column(String(200), server_default="")
+    notes: Mapped[str] = mapped_column(String(1000), server_default="")
+    reminder: Mapped[int | None] = mapped_column(Integer)  # minutes before; NULL is none
+    read_by: Mapped[str | None] = mapped_column(String(64))  # the local model that read it
+    approval_id: Mapped[str | None] = mapped_column(String(32))
+    operation_hash: Mapped[str | None] = mapped_column(String(64))
+    problem: Mapped[str | None] = mapped_column(String(40))  # the last refusal's code
+    added_at: Mapped[int | None] = mapped_column(Integer)

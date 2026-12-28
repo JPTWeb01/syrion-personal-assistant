@@ -34,8 +34,8 @@ _KEY_PATTERN = re.compile(r"^[A-Za-z0-9_.~+/=-]{20,256}$")
 
 
 # The relay client's secrets: the device token and one entry per paired device; and the Mail
-# agent's Google sign-in (ADR-0064).
-_SECRET_NAME = re.compile(r"^(relay-(token|device-[0-9a-f]{32})|mail-google)$")
+# agent's and the Calendar agent's Google sign-ins (ADR-0064, ADR-0067).
+_SECRET_NAME = re.compile(r"^(relay-(token|device-[0-9a-f]{32})|mail-google|calendar-google)$")
 # Google allows refresh tokens up to 512 bytes, plus the client's id and secret; Credential
 # Manager holds at most 2,560 bytes in one generic credential.
 MAX_SECRET = 2048

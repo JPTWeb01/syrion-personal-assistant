@@ -1,6 +1,7 @@
 import {
   Bot,
   BriefcaseBusiness,
+  CalendarDays,
   ClipboardList,
   ChartColumn,
   Code,
@@ -32,6 +33,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/mail/", label: "Mail", icon: Mail },
   { href: "/receipts/", label: "Receipts", icon: Receipt, remote: true },
   { href: "/expenses/", label: "Expenses", icon: Wallet, remote: true },
+  { href: "/calendar/", label: "Calendar", icon: CalendarDays, remote: true },
   { href: "/jobs/", label: "Jobs", icon: BriefcaseBusiness, remote: true },
   { href: "/applications/", label: "Applications", icon: ClipboardList },
   { href: "/tasks/", label: "Tasks", icon: ListTodo },

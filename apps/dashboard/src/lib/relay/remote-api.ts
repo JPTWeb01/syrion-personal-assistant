@@ -2,7 +2,8 @@
  * The dashboard's `api` on the relay's origin (ADR-0026). Signing in is the relay's; approvals,
  * the emergency stop, Job Finder's status (ADR-0031), the morning brief (ADR-0036) and voice
  * (ADR-0059) are sealed
- * requests to the PC, answered through the outbox, and so are receipts (ADR-0065), sent in parts, and the Expenses report (ADR-0066). Everything else
+ * requests to the PC, answered through the outbox, and so are receipts (ADR-0065), sent in parts, the Expenses report (ADR-0066) and the Calendar
+ * agent's suggestions (ADR-0067). Everything else
  * (audit, passkeys, usage, history, pairing) stays on the PC's own dashboard and is refused here
  * with `pc_only`, rather than half-working.
  */
@@ -13,6 +14,9 @@ import { loadPhone } from "@/lib/relay/store";
 import { PHONE_MAX_BYTES, sendInParts, shrink } from "@/lib/receipts";
 import type {
   AddedReceipt,
+  CalendarEvent,
+  CalendarFields,
+  CalendarOverview,
   ExpensePeriod,
   Expenses,
   Approval,
@@ -131,6 +135,29 @@ export const remoteApi = {
   /** What was spent in a period (ADR-0066); the settings change on the PC only. */
   expenses: (period?: ExpensePeriod, offset = 0): Promise<Expenses> =>
     link().request<Expenses>("expenses.report", { ...(period ? { period } : {}), offset }),
+
+  /** The Calendar agent (ADR-0067); which calendars are checked for clashes changes on the PC. */
+  calendar: (): Promise<CalendarOverview> => link().request<CalendarOverview>("calendar.list"),
+  suggestEvent: async (text: string, source: "pc" | "chat" = "pc"): Promise<CalendarEvent> =>
+    (
+      await link().request<{ event: CalendarEvent }>("calendar.suggest", {
+        text,
+        chat: source === "chat",
+      })
+    ).event,
+  createEvent: async (fields: CalendarFields): Promise<CalendarEvent> =>
+    (await link().request<{ event: CalendarEvent }>("calendar.create", fields)).event,
+  saveEvent: async (id: string, fields: CalendarFields): Promise<CalendarEvent> =>
+    (await link().request<{ event: CalendarEvent }>("calendar.save", { id, ...fields })).event,
+  proposeEvent: async (id: string): Promise<CalendarEvent> =>
+    (await link().request<{ event: CalendarEvent }>("calendar.propose", { id })).event,
+  removeEvent: async (id: string): Promise<CalendarEvent> =>
+    (await link().request<{ event: CalendarEvent }>("calendar.remove", { id })).event,
+  withdrawEvent: async (id: string): Promise<CalendarEvent> =>
+    (await link().request<{ event: CalendarEvent }>("calendar.withdraw", { id })).event,
+  discardEvent: async (id: string): Promise<void> => {
+    await link().request("calendar.discard", { id });
+  },
 
   resumeOptions: (): Promise<ResumeOptions> => link().request<ResumeOptions>("stop.resume.options"),
   resume: async (stop_id: string, credential: unknown): Promise<void> => {

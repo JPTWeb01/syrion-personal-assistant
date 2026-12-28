@@ -107,6 +107,7 @@ runs in a worker thread of the runtime, one request at a time (ADR-0051).
 | `mail` | The Mail agent (ADR-0064): the read-only Gmail sign-in (`syrion mail`), a 15-minute check of the decoy account, plain-text parsing, the rule checks for Suspicious mail, sorting and summaries by a local model, and the Mail page's store. |
 | `receipts` | The Receipts agent (ADR-0065): cleaning an uploaded picture (Pillow, no EXIF kept), the background reader that gives waiting receipts to a local vision model, the rule checks, and the store behind the Receipts page and the relay's `receipts.*` messages. |
 | `expenses` | The Expenses agent (ADR-0066): the period arithmetic (day, week, pay period, month) and the report over confirmed CAD receipts behind the Expenses page, its CSV download and the relay's `expenses.report` message. |
+| `calendar_agent` | The Calendar agent (ADR-0067): the decoy account's calendar sign-in and Calendar API calls, turning a typed line into a suggestion with a local model, the clash check, the `calendar.add_event` and `calendar.remove_event` tools, the background step that runs approved cards, and the store behind the Calendar page, `syrion calendar` and the relay's `calendar.*` messages. |
 | `tools` | Allowlisted tool registry. Each tool declares a parameter schema, risk tier, data classes, reversibility, and an executor that runs only with a consumed approval. The files, Obsidian, Job Finder and project adapters are here, as is opening listed apps from the owner's own message (ADR-0056, ADR-0057). |
 | `search` | Chat search: the index, embeddings, retrieval, citations and its standing switches (ADR-0033, ADR-0054). |
 | `voice` | Speech to text, spoken replies and the wake listener (§10). |
@@ -254,6 +255,7 @@ Gemini; Groq's official `groq` SDK; Ollama's REST API.
 | Mail | PC, `syrion.db` | The decoy Gmail's messages as plain text with their verdicts, categories and summaries, kept 30 days by default; never in backups (ADR-0064) |
 | Receipts | PC, `syrion.db` | Each receipt's cleaned JPEG, what was read, the owner's corrections and its status; amounts in cents; kept in backups (ADR-0065) |
 | Expenses settings | PC, `syrion.db` (`runtime_meta`) | The period shown first, the week's first day, the pay schedule and budgets; totals are worked out from receipts, never stored; kept in backups (ADR-0066) |
+| Calendar events | PC, `syrion.db` (`calendar_events`, `runtime_meta`) | Suggestions and events Syrion added, their status and card, the Syrion calendar's id and the calendars checked for clashes; kept in backups. The events themselves live in Google, in the decoy account's Syrion calendar (ADR-0067) |
 | MySQL (relay) | Hostinger | Owner credential public keys, sessions, device token hash, encrypted envelopes with TTL |
 | Obsidian vault | PC, owner-chosen path | The owner's notes; agents read and write it with approval; Chat search, the morning brief and other owner-set switches only read it |
 

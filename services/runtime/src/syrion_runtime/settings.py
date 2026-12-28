@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     mail_timer: bool = True
     # Whether uploaded receipts are read in the background (ADR-0065); tests turn it off.
     receipts_reader: bool = True
+    # Whether approved calendar cards are run in the background (ADR-0067); tests turn it off.
+    # Opening the Calendar page runs them too.
+    calendar_timer: bool = True
     # The speech-to-text model (ADR-0051): base.en is fast on the processor, small.en more accurate.
     voice_model: Literal["base.en", "small.en"] = "base.en"
     # Whether a backup is made each day into the folder from `syrion backup set` (ADR-0052); tests

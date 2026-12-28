@@ -27,6 +27,10 @@ Each request carries an ``rid`` the answer repeats:
                                             and confirming (ADR-0065, relay_client/receipts.py)
   expenses.report {period?, offset?}        what was spent in a period, the newest 30 receipts;
                                             the settings change on the PC only (ADR-0066)
+  calendar.list / calendar.suggest / calendar.create / calendar.save / calendar.propose /
+  calendar.remove / calendar.withdraw / calendar.discard
+                                            the Calendar agent's suggestions and cards (ADR-0067,
+                                            relay_client/calendar.py)
 
 and ``chat {frame}`` drives a chat exactly like the dashboard's WebSocket: the same frames, the same
 checks, the same cloud cards. Its server frames go back as ``chat {frames}``, with deltas merged.
@@ -70,6 +74,7 @@ from syrion_runtime.gateway import (
 )
 from syrion_runtime.gateway.errors import GatewayError
 from syrion_runtime.relay_client.brief import RemoteBrief
+from syrion_runtime.relay_client.calendar import RemoteCalendar, RemoteCalendarError
 from syrion_runtime.relay_client.devices import DeviceStore
 from syrion_runtime.relay_client.jobs import RemoteJobs, RemoteJobsError
 from syrion_runtime.relay_client.receipts import RemoteReceipts, RemoteReceiptsError
@@ -209,6 +214,7 @@ class Dispatcher:
         voice: RemoteVoice | None = None,
         receipts: RemoteReceipts | None = None,
         expenses: ExpensesService | None = None,
+        calendar: RemoteCalendar | None = None,
     ) -> None:
         self._gateway = gateway
         self._stops = stops
@@ -222,6 +228,7 @@ class Dispatcher:
         self._voice = voice
         self._receipts = receipts
         self._expenses = expenses
+        self._calendar = calendar
         self._chats: dict[str, tuple[RelaySocket, asyncio.Task[None]]] = {}
 
     # -- chat ------------------------------------------------------------------------------------
@@ -296,6 +303,7 @@ class Dispatcher:
             VoiceError,
             RemoteReceiptsError,
             ExpensesError,
+            RemoteCalendarError,
         ) as error:
             return {"type": "result", "rid": rid, "ok": False, "error": error.code}
         except ValueError:
@@ -475,6 +483,37 @@ class Dispatcher:
         found = expenses_report(self._expenses, wanted.period, wanted.offset, EXPENSES_LIMIT)
         return found.model_dump(mode="json")
 
+    # -- calendar (ADR-0067) ----------------------------------------------------------------------
+
+    def _calendar_or_refuse(self) -> RemoteCalendar:
+        if self._calendar is None:
+            raise RemoteRefusedError("unavailable")
+        return self._calendar
+
+    def _calendar_list(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._calendar_or_refuse().list(device, message)
+
+    def _calendar_suggest(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._calendar_or_refuse().suggest(device, message)
+
+    def _calendar_create(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._calendar_or_refuse().create(device, message)
+
+    def _calendar_save(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._calendar_or_refuse().save(device, message)
+
+    def _calendar_propose(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._calendar_or_refuse().propose(device, message)
+
+    def _calendar_remove(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._calendar_or_refuse().remove(device, message)
+
+    def _calendar_withdraw(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._calendar_or_refuse().withdraw(device, message)
+
+    def _calendar_discard(self, device: str, message: dict[str, Any]) -> dict[str, Any]:
+        return self._calendar_or_refuse().discard(device, message)
+
     def snapshot(self) -> dict[str, Any]:
         """The status every paired device sees, sealed per device."""
         stop = self._stops.status()
@@ -516,4 +555,12 @@ class Dispatcher:
         "receipts.save": _receipts_save,
         "receipts.read": _receipts_read,
         "expenses.report": _expenses_report,
+        "calendar.list": _calendar_list,
+        "calendar.suggest": _calendar_suggest,
+        "calendar.create": _calendar_create,
+        "calendar.save": _calendar_save,
+        "calendar.propose": _calendar_propose,
+        "calendar.remove": _calendar_remove,
+        "calendar.withdraw": _calendar_withdraw,
+        "calendar.discard": _calendar_discard,
     }

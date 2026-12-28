@@ -56,6 +56,17 @@ export const AGENT_GUIDES: Record<string, AgentGuide> = {
     ],
     tip: "Reading needs the local picture model: run ollama pull gemma3:4b once on the PC.",
   },
+  calendar: {
+    href: "/calendar/",
+    page: "Calendar",
+    steps: [
+      'Type what to add in your own words, like "dentist Friday 3pm", and press Suggest. Or type /calendar and the event in Chat.',
+      "Check the suggestion's date, time, place and reminder. Press Change to fix anything.",
+      "Press Add to Google Calendar, then approve its card under Approvals. The card says if it clashes with anything.",
+      "To take an event off, press Remove from Google Calendar and approve that card too.",
+    ],
+    tip: "Events go on the Syrion calendar in the decoy account. Share it with your personal account to see them there.",
+  },
   expenses: {
     href: "/expenses/",
     page: "Expenses",

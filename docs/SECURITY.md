@@ -668,6 +668,14 @@ hashes. `api/.htaccess` routes everything to `index.php`, refuses plain HTTP and
   CSV download is PC only and formula-safe: a cell starting with `=`, `+`, `-`, `@`, a tab or a
   carriage return gets a leading `'`. A paired phone gets the report through the relay's envelope
   and cannot change settings.
+- The Calendar agent (ADR-0067) signs in to the decoy account only, with `calendar.app.created`
+  and `calendar.freebusy` (a wider grant is ended and refused), so Google lets it change only the
+  one "Syrion" calendar it made and see only busy times elsewhere; its refresh token is kept apart
+  from Mail's. A typed line is read by a local model only, fenced, with no tools, and its answer is
+  checked strictly. Each add or remove is an R1 card naming exactly one event by Syrion's own id
+  and the Syrion calendar's id; anything else in the operation is refused, at proposal and again
+  before it runs. Clashes are put on the card. The phone can propose but not change which
+  calendars are checked. The audit log holds ids only.
 - The weekly project review (ADR-0040) is one R0 `projects.review` card approved on the PC. It
   reads only commit subjects from the last 7 days through offline git (no hooks, shell or
   network), never the working folder or a file, and leaves out subjects that look like a key.

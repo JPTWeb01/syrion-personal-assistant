@@ -73,9 +73,12 @@ def test_the_runtime_gateway_can_approve_but_not_propose(api: TestClient) -> Non
     # obsidian.*, projects.read_repo and projects.review, the jobs agent jobfinder.read and
     # jobfinder.run, the career agent career.read_applications, career.read_gaps,
     # career.read_prep and career.read_stack_prep, the Developer agent developer.repo_status and
-    # the Productivity agent productivity.read_tasks and the Learning agent learning.read_study,
+    # the Productivity agent productivity.read_tasks, the Learning agent learning.read_study and
+    # the Calendar agent calendar.add_event and calendar.remove_event (ADR-0067),
     # each over its own socket), but no HTTP route can create or run one.
     assert sorted(_gateway(api)._registry.names()) == [
+        "calendar.add_event",
+        "calendar.remove_event",
         "career.read_applications",
         "career.read_gaps",
         "career.read_prep",

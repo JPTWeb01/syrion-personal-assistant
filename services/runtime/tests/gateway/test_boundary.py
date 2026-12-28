@@ -39,6 +39,8 @@ AGENTS = {
     "research_agent.py": {"propose", "execute", "cancel"},
     "insights_agent.py": {"propose", "execute", "cancel"},
     "learning_agent.py": {"propose", "execute", "cancel"},
+    # The Calendar agent (ADR-0067) also withdraws its own cards and expires overdue ones.
+    "calendar_agent/service.py": {"propose", "execute", "cancel", "get", "expire_stale"},
 }
 
 

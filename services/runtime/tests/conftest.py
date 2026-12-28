@@ -56,6 +56,7 @@ def settings(tmp_path: Path) -> Settings:
         wake_listener=False,
         mail_timer=False,
         receipts_reader=False,
+        calendar_timer=False,
     )
 
 

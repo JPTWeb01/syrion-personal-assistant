@@ -185,7 +185,7 @@ def new_pkce() -> Pkce:
     return Pkce(verifier, challenge, secrets.token_urlsafe(24))
 
 
-def authorize_url(client: Client, redirect_uri: str, pkce: Pkce) -> str:
+def authorize_url(client: Client, redirect_uri: str, pkce: Pkce, *, scope: str = SCOPE) -> str:
     return (
         AUTH_URL
         + "?"
@@ -194,7 +194,7 @@ def authorize_url(client: Client, redirect_uri: str, pkce: Pkce) -> str:
                 "client_id": client.client_id,
                 "redirect_uri": redirect_uri,
                 "response_type": "code",
-                "scope": SCOPE,
+                "scope": scope,
                 "code_challenge": pkce.challenge,
                 "code_challenge_method": "S256",
                 "state": pkce.state,
@@ -254,8 +254,15 @@ class LoopbackListener:
     def redirect_uri(self) -> str:
         return f"http://127.0.0.1:{self._server.server_address[1]}"
 
-    def wait(self, pkce: Pkce, *, timeout_s: float = SIGN_IN_WAIT_S) -> str:
-        """The authorization code, once Google answers with this sign-in's state."""
+    def wait(
+        self,
+        pkce: Pkce,
+        *,
+        timeout_s: float = SIGN_IN_WAIT_S,
+        check: Callable[[str], None] | None = None,
+    ) -> str:
+        """The authorization code, once Google answers with this sign-in's state. ``check`` judges
+        the permissions Google granted: Mail's read-only check unless another is given."""
         deadline = time.monotonic() + timeout_s
         try:
             while self._answer.query is None:
@@ -274,7 +281,7 @@ class LoopbackListener:
         if not code or len(code) > 1024:
             raise MailError("sign_in_refused", "Google sent no code")
         scope = (query.get("scope") or [""])[0]
-        check_scope(scope)
+        (check or check_scope)(scope)
         return code
 
 
@@ -312,14 +319,23 @@ def _problem(status: int, body: Any = None) -> MailError:
 
 
 class Http:
-    """One host's client: no proxy from the environment, no redirects, fixed headers."""
+    """One host's client: no proxy from the environment, no redirects, fixed headers.
+
+    A 404 or 410 answers ``NOT_FOUND`` and a 409 ``CONFLICT``; 200, 201 and 204 are success;
+    anything else is turned into an error by ``problem``."""
 
     def __init__(
-        self, base: str, *, transport: httpx2.BaseTransport | None, timeout_s: float
+        self,
+        base: str,
+        *,
+        transport: httpx2.BaseTransport | None,
+        timeout_s: float,
+        problem: Callable[[int, Any], MailError] | None = None,
     ) -> None:
         self._base = base
         self._transport = transport
         self._timeout = timeout_s
+        self._problem = problem or _problem
 
     def request(
         self,
@@ -329,6 +345,7 @@ class Http:
         token: str | None = None,
         form: dict[str, str] | None = None,
         params: dict[str, str] | None = None,
+        body: dict[str, Any] | None = None,
     ) -> Any:
         headers = dict(_HEADERS)
         if token is not None:
@@ -341,37 +358,79 @@ class Http:
             follow_redirects=False,
         ) as client:
             try:
-                answer = client.request(method, path, data=form, params=params, headers=headers)
+                answer = client.request(
+                    method, path, data=form, json=body, params=params, headers=headers
+                )
             except httpx2.TimeoutException:
                 raise MailError("google_timeout", "Google didn't answer in time") from None
             except httpx2.TransportError:
                 raise MailError("google_offline", "couldn't reach Google") from None
         try:
-            body = answer.json() if answer.content else {}
+            found = answer.json() if answer.content else {}
         except ValueError:
-            body = None
-        if answer.status_code == 404:
+            found = None
+        if answer.status_code in (404, 410):
             return _NOT_FOUND
-        if answer.status_code != 200:
-            raise _problem(answer.status_code, body)
-        if not isinstance(body, dict):
+        if answer.status_code == 409:
+            return CONFLICT
+        if answer.status_code not in (200, 201, 204):
+            raise self._problem(answer.status_code, found)
+        if not isinstance(found, dict):
             raise MailError("google_error", "Google's answer can't be read")
-        return body
+        return found
 
 
 _NOT_FOUND = object()
+NOT_FOUND = _NOT_FOUND
+CONFLICT = object()
+
+
+def id_token_email(id_token: object) -> str | None:
+    """The address in an OpenID id_token Google's token endpoint just returned over TLS (OpenID
+    Connect Core 3.1.3.7 lets a client that got it straight from the token endpoint skip checking
+    its signature). None unless Google says the address is verified."""
+    if not isinstance(id_token, str) or id_token.count(".") != 2 or len(id_token) > 8192:
+        return None
+    payload = id_token.split(".")[1]
+    try:
+        data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("email_verified") is not True:
+        return None
+    email = data.get("email")
+    if not isinstance(email, str) or not _ADDRESS.fullmatch(email):
+        return None
+    return email.lower()
 
 
 class Google:
     """Tokens from oauth2.googleapis.com. Transports are injected by the tests."""
 
     def __init__(
-        self, *, transport: httpx2.BaseTransport | None = None, timeout_s: float = TIMEOUT_S
+        self,
+        *,
+        transport: httpx2.BaseTransport | None = None,
+        timeout_s: float = TIMEOUT_S,
+        check: Callable[[str], None] = check_scope,
+        problem: Callable[[int, Any], MailError] | None = None,
     ) -> None:
-        self._http = Http("https://oauth2.googleapis.com", transport=transport, timeout_s=timeout_s)
+        self._http = Http(
+            "https://oauth2.googleapis.com",
+            transport=transport,
+            timeout_s=timeout_s,
+            problem=problem,
+        )
+        self._check = check
 
     def exchange(self, client: Client, code: str, redirect_uri: str, pkce: Pkce) -> str:
         """The refresh token for the code the listener received."""
+        return self.exchange_identity(client, code, redirect_uri, pkce)[0]
+
+    def exchange_identity(
+        self, client: Client, code: str, redirect_uri: str, pkce: Pkce
+    ) -> tuple[str, str | None]:
+        """The refresh token, and the verified address when ``openid email`` was asked for."""
         body = self._http.request(
             "POST",
             "/token",
@@ -386,11 +445,11 @@ class Google:
         )
         if body is _NOT_FOUND:
             raise MailError("google_error", "Google's token address wasn't found")
-        check_scope(str(body.get("scope", "")))
+        self._check(str(body.get("scope", "")))
         token = body.get("refresh_token")
         if not isinstance(token, str) or not _TOKEN.fullmatch(token):
             raise MailError("no_refresh_token", "Google didn't give a lasting sign-in")
-        return token
+        return token, id_token_email(body.get("id_token"))
 
     def access_token(self, sign_in: SignIn) -> tuple[str, float]:
         """A fresh access token and how many seconds it lasts."""
@@ -406,7 +465,7 @@ class Google:
         )
         if body is _NOT_FOUND:
             raise MailError("google_error", "Google's token address wasn't found")
-        check_scope(str(body.get("scope", "")))
+        self._check(str(body.get("scope", "")))
         token = body.get("access_token")
         lasts = body.get("expires_in", 3600)
         if not isinstance(token, str) or not _TOKEN.fullmatch(token):

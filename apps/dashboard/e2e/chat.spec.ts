@@ -323,6 +323,49 @@ test("a reply streams in with the chosen model shown", async ({ page }) => {
   expect(results.violations).toEqual([]);
 });
 
+test("/calendar makes a Calendar suggestion and sends nothing to a model", async ({ page }) => {
+  await signedIn(page);
+  const sent = await fakeSocket(page, () => undefined);
+  const asked: unknown[] = [];
+  await page.route("**/api/calendar/suggest", (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        id: "a".repeat(32),
+        status: "suggested",
+        source: "chat",
+        title: "Dentist",
+        start_date: "2027-01-08",
+        end_date: "2027-01-08",
+        start_time: "15:00",
+        end_time: "16:00",
+        location: "",
+        notes: "",
+        reminder: 30,
+        when: "Fri 8 Jan 2027, 3:00 PM to 4:00 PM",
+        problem: null,
+        approval_id: null,
+        read_by: null,
+        created_at: 0,
+        added_at: null,
+      },
+    });
+  });
+  await page.goto("/chat/");
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("/calendar");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Type what to add after /calendar")).toBeVisible();
+  await box.fill("/calendar dentist friday 3pm");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText('Suggested "Dentist" for Fri 8 Jan 2027, 3:00 PM to 4:00 PM.'),
+  ).toBeVisible();
+  await expect(box).toHaveValue("");
+  expect(asked).toEqual([{ text: "dentist friday 3pm", source: "chat" }]);
+  expect(sent).toEqual([]);
+});
+
 test("Auto is the default and each reply shows the model it picked", async ({ page }) => {
   await signedIn(page);
   const sent = await fakeSocket(page, (frame, ws) => {

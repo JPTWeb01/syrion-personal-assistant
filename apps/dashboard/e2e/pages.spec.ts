@@ -8,6 +8,7 @@ const PAGES = [
   { path: "/mail/", heading: "Mail" },
   { path: "/receipts/", heading: "Receipts" },
   { path: "/expenses/", heading: "Expenses" },
+  { path: "/calendar/", heading: "Calendar" },
   { path: "/jobs/", heading: "Jobs" },
   { path: "/applications/", heading: "Applications" },
   { path: "/tasks/", heading: "Tasks" },

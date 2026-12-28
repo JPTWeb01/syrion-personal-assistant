@@ -14,6 +14,7 @@ from syrion_runtime.brief.service import BriefService
 from syrion_runtime.credentials import MemorySecretStore, Secret
 from syrion_runtime.expenses.service import ExpensesService
 from syrion_runtime.gateway import EmergencyStops, PermissionGateway, ToolRegistry
+from syrion_runtime.relay_client.calendar import RemoteCalendar
 from syrion_runtime.relay_client.client import RelayClient
 from syrion_runtime.relay_client.devices import DeviceStore
 from syrion_runtime.relay_client.dispatch import ChatFactory, Dispatcher
@@ -71,6 +72,7 @@ class World:
     voice: RemoteVoice | None = None
     receipts: RemoteReceipts | None = None
     expenses: ExpensesService | None = None
+    calendar: RemoteCalendar | None = None
     policy: FakePolicy = field(default_factory=FakePolicy)
     _client: RelayClient | None = None
 
@@ -94,6 +96,7 @@ class World:
                 voice=self.voice,
                 receipts=self.receipts,
                 expenses=self.expenses,
+                calendar=self.calendar,
             )
             self._client = RelayClient(
                 http=self.http,

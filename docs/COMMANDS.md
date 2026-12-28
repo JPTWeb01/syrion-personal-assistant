@@ -103,6 +103,16 @@ See [MAIL_SETUP.md](MAIL_SETUP.md) to make the decoy account and its Google clie
 | `syrion mail keep DAYS` | Keeps mail for 7 to 365 days (30 at first) |
 | `syrion mail disconnect` | Ends the sign-in at Google and deletes every message Syrion kept |
 
+## Calendar
+
+See [CALENDAR_SETUP.md](CALENDAR_SETUP.md) to turn on the Calendar API and share the calendars first.
+
+| Command | What it does |
+|---|---|
+| `syrion calendar connect [FILE]` | Signs in to the decoy account for its own Syrion calendar and free/busy; reuses Mail's client when FILE is left out |
+| `syrion calendar status` | Shows the account, the Syrion calendar and the calendars checked for clashes |
+| `syrion calendar disconnect` | Ends the sign-in at Google and forgets the Syrion calendar; the events stay in Google |
+
 ## Apps
 
 | Command | What it does |
